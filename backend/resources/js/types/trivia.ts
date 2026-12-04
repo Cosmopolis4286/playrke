@@ -225,14 +225,57 @@ export interface WsQuestionClosed extends QuestionReveal {
   server_timestamp: number
 }
 
-/** Respuesta propia ya registrada para la pregunta en curso (restaurada al recargar). */
+/**
+ * Respuesta propia ya registrada para la pregunta en curso (restaurada al
+ * recargar). El resultado solo viene con la pregunta ya cerrada.
+ */
 export interface MyAnswer {
   question_id: string
   selected_option_index: number
-  is_correct: boolean
   is_late: boolean
+  is_correct?: boolean
+  points_earned?: number
+  correct_option_index?: number
+}
+
+/** Resultado individual de una pregunta, recibido al cerrarse. */
+export interface PlayerQuestionResult {
+  question_id: string
+  is_correct: boolean
   points_earned: number
   correct_option_index: number
+  current_score: number
+}
+
+/** Props de la página de juego (TriviaGameController::play). */
+export interface TriviaPlayProps {
+  room: {
+    id: string
+    code: string
+    title: string
+    potAmount: number
+    currentPlayers: number
+    maxPlayers: number
+  }
+  game: {
+    id: string
+    currentQuestion: number
+    totalQuestions: number
+    isPaused: boolean
+  }
+  question: Question | null
+  myAnswer: MyAnswer | null
+  reveal: QuestionReveal | null
+  score: number
+  /** Reloj del servidor al renderizar (ms epoch). */
+  serverNowMs: number
+  player: {
+    id: string
+    name: string
+    avatar?: string
+  }
+  powerUps: PowerUpsAvailable | null
+  isHost: boolean
 }
 
 // ── API response helpers ──────────────────────────────────────────────────────

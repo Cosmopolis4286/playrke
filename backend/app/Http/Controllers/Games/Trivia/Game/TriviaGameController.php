@@ -285,6 +285,9 @@ final class TriviaGameController extends Controller
         $question = null;
         $myAnswer = null;
         $reveal = null;
+        // Puntos de la pregunta en curso aún no revelada: se descuentan del
+        // puntaje mostrado para que su salto no delate si se acertó.
+        $pendingPoints = 0;
         if ($questionData) {
             $options = $questionData['options'] ?? [];
             if (is_string($options)) {
@@ -327,11 +330,20 @@ final class TriviaGameController extends Controller
                 $myAnswer = [
                     'question_id' => $questionId,
                     'selected_option_index' => (int) $answer->selected_option_index,
-                    'is_correct' => (bool) $answer->is_correct,
                     'is_late' => (bool) ($answer->is_late ?? false),
-                    'points_earned' => (int) $answer->points_earned,
-                    'correct_option_index' => $correctIndex,
                 ];
+
+                // El resultado solo se revela con la pregunta cerrada; antes
+                // permitiría pasarle la respuesta a quien aún no responde.
+                if ($closedAtMs !== null) {
+                    $myAnswer += [
+                        'is_correct' => (bool) $answer->is_correct,
+                        'points_earned' => (int) $answer->points_earned,
+                        'correct_option_index' => $correctIndex,
+                    ];
+                } else {
+                    $pendingPoints = (int) $answer->points_earned;
+                }
             }
 
             // Pregunta ya cerrada (fase de revelación) al cargar la página.
@@ -388,7 +400,7 @@ final class TriviaGameController extends Controller
             'score' => (int) ($pgsql->table('trivia_scores')
                 ->where('game_id', $gameId)
                 ->where('player_id', (string) $user->id)
-                ->value('final_score') ?? 0),
+                ->value('final_score') ?? 0) - $pendingPoints,
             // Reloj del servidor al renderizar: el cliente estima su desfase
             // y cuenta hacia deadlineMs con la hora del servidor.
             'serverNowMs' => (int) round(microtime(true) * 1000),

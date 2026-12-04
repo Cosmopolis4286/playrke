@@ -22,6 +22,7 @@ use App\Events\Games\Trivia\TriviaGameFinished;
 use App\Events\Games\Trivia\TriviaGameStarted;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
+use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\GameParticipation;
 use App\Models\User;
 use App\Services\Games\GameCompletionService;
@@ -226,6 +227,7 @@ class GameEngineService implements GameEngineInterface
             }
 
             $stats = TriviaQuestionStats::forQuestion($gameId, $questionId, count($options));
+            $correctOptionIndex = (int) ($current['correct_answer'] ?? $current['correct_option_index'] ?? 0);
 
             try {
                 broadcast(new TriviaQuestionClosed(
@@ -234,7 +236,7 @@ class GameEngineService implements GameEngineInterface
                     questionId: $questionId,
                     questionIndex: $state->currentQuestionIndex,
                     totalQuestions: $state->totalQuestions,
-                    correctOptionIndex: (int) ($current['correct_answer'] ?? $current['correct_option_index'] ?? 0),
+                    correctOptionIndex: $correctOptionIndex,
                     distribution: $stats['distribution'],
                     answeredCount: $stats['answered'],
                     playerCount: count($state->playerIds),
@@ -247,6 +249,10 @@ class GameEngineService implements GameEngineInterface
         } finally {
             $lock->release();
         }
+
+        // Resultado individual (acierto, puntos, puntaje) a cada jugador por su
+        // canal privado: recién ahora, con la respuesta correcta ya pública.
+        BroadcastTriviaQuestionResults::dispatch($gameId, $questionId, $correctOptionIndex);
 
         // Fuera del lock: con la cola 'sync' el job corre en el acto y
         // necesita tomar el mismo lock para avanzar.

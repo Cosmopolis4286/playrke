@@ -10,7 +10,6 @@ use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
 use App\Enums\Games\Common\GameSlug;
-use App\Events\Games\Trivia\TriviaAnswerResult;
 use App\Http\Controllers\Controller;
 use App\Models\BaseModel;
 use App\Services\Games\AntiCheatService;
@@ -271,27 +270,10 @@ final class TriviaAnswerController extends Controller
             $this->powerUps->clearDoublePointsFlag($gameId, $userId, $questionId);
         }
 
-        // ── 7. Obtener score acumulado tras confirmar la transacción ───────────
-
-        $currentScore = (int) ($pgsql->table('trivia_scores')
-            ->where('game_id', $gameId)
-            ->where('player_id', $userId)
-            ->value('final_score') ?? 0);
-
-        // ── 8. Broadcast resultado al canal privado del jugador ───────────────
-        try {
-            broadcast(new TriviaAnswerResult(
-                playerId: $userId,
-                gameId: $gameId,
-                questionId: $questionId,
-                isCorrect: $isCorrect,
-                pointsEarned: $points,
-                correctOptionIndex: $correctOptionIndex,
-                currentScore: $currentScore,
-            ));
-        } catch (Throwable $e) {
-            Log::warning('[TriviaAnswerController] broadcast falló: ' . $e->getMessage());
-        }
+        // El resultado (acierto, puntos, respuesta correcta) NO se devuelve aquí:
+        // revelarlo antes de cerrar la pregunta permitiría pasarle la respuesta
+        // a quien aún no responde. Cada jugador recibe su resultado por su
+        // canal privado al cerrarse la pregunta (BroadcastTriviaQuestionResults).
 
         // ── 9. Cierre anticipado: todos respondieron → revelación ─────────────
         // closeQuestion() anuncia la respuesta correcta a la sala y programa la
@@ -308,11 +290,8 @@ final class TriviaAnswerController extends Controller
         return response()->json([
             'success' => true,
             'question_id' => $questionId,
-            'is_correct' => $isCorrect,
+            'accepted' => true,
             'is_late' => $isLate,
-            'points_earned' => $points,
-            'correct_option_index' => $correctOptionIndex,
-            'current_score' => $currentScore,
         ]);
     }
 

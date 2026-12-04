@@ -9,9 +9,11 @@ use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
+use App\Events\Games\Trivia\TriviaAnswerResult;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Http\Middleware\RoleMiddleware;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
+use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -91,7 +93,14 @@ class TriviaQuestionLifecycleTest extends TestCase
         $questionId = (string) $current['question_id'];
 
         usleep(350_000); // por encima del mínimo humano anti-bot
-        $this->answer($this->players[0], $questionId, 2)->assertOk()->assertJson(['question_id' => $questionId, 'is_correct' => true]);
+        $this->answer($this->players[0], $questionId, 2)
+            ->assertOk()
+            ->assertJson(['question_id' => $questionId, 'accepted' => true])
+            // Nada que delate el resultado mientras otros siguen respondiendo.
+            ->assertJsonMissingPath('is_correct')
+            ->assertJsonMissingPath('correct_option_index')
+            ->assertJsonMissingPath('points_earned')
+            ->assertJsonMissingPath('current_score');
         Event::assertNotDispatched(TriviaQuestionClosed::class);
 
         $this->answer($this->players[1], $questionId, 1)->assertOk();
@@ -108,6 +117,29 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertSame($questionId, (string) $this->currentQuestion()['question_id']);
         Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_ADVANCE
             && $job->questionId === $questionId);
+        Queue::assertPushed(BroadcastTriviaQuestionResults::class, fn ($job) => $job->questionId === $questionId
+            && $job->correctOptionIndex === 2);
+    }
+
+    public function test_each_player_gets_their_own_result_only_when_the_question_closes() : void
+    {
+        Event::fake([TriviaAnswerResult::class]);
+        $questionId = (string) $this->currentQuestion()['question_id'];
+
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        $this->answer($this->players[1], $questionId, 1)->assertOk();
+
+        // Responder no emite el resultado: se envía en el cierre.
+        Event::assertNotDispatched(TriviaAnswerResult::class);
+
+        (new BroadcastTriviaQuestionResults($this->gameId, $questionId, 2))->handle();
+
+        Event::assertDispatchedTimes(TriviaAnswerResult::class, 2);
+        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[0]->id
+            && $e->isCorrect && $e->pointsEarned > 0 && $e->currentScore === $e->pointsEarned && $e->correctOptionIndex === 2);
+        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[1]->id
+            && ! $e->isCorrect && $e->pointsEarned === 0);
     }
 
     public function test_answers_and_power_ups_are_rejected_once_the_question_is_closed() : void
@@ -172,7 +204,7 @@ class TriviaQuestionLifecycleTest extends TestCase
         Event::assertDispatched(TriviaQuestionClosed::class, fn ($e) => $e->reason === 'timeout');
     }
 
-    public function test_play_page_restores_deadline_answer_and_score_after_reload() : void
+    public function test_play_page_restores_deadline_and_answer_after_reload_without_leaking_the_result() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];
 
@@ -189,8 +221,29 @@ class TriviaQuestionLifecycleTest extends TestCase
                 ->has('question.deadlineMs')
                 ->has('serverNowMs')
                 ->where('myAnswer.selected_option_index', 2)
-                ->where('myAnswer.is_correct', true)
+                ->missing('myAnswer.is_correct')
+                ->missing('myAnswer.correct_option_index')
                 ->where('reveal', null)
+                // Los puntos de la pregunta aún abierta no se reflejan.
+                ->where('score', 0));
+    }
+
+    public function test_play_page_shows_result_and_score_once_the_question_is_closed() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+
+        $this->actingAs($this->players[0])
+            ->get(route('trivia.play', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('myAnswer.is_correct', true)
+                ->where('myAnswer.correct_option_index', 2)
+                ->where('reveal.correct_option_index', 2)
+                ->where('reveal.distribution', [0, 0, 1, 0])
                 ->where('score', fn ($score) => $score > 0));
     }
 

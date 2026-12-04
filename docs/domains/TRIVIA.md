@@ -95,6 +95,13 @@ manualmente vía `TriviaServiceProvider::boot()` con `loadMigrationsFrom()`
      el lock de avance y emite `trivia.question.closed` con la respuesta
      correcta y la distribución por opción. Desde ese momento las respuestas
      y power-ups de esa pregunta se rechazan con 409.
+   - *Resultado oculto hasta el cierre*: responder solo devuelve la
+     confirmación (`accepted`); ni la respuesta ni `play()` revelan si se
+     acertó, los puntos o la opción correcta mientras la pregunta sigue
+     abierta (el puntaje mostrado descuenta esa pregunta), para que nadie
+     pueda pasarle la respuesta a quien aún no responde. Al cerrar, el job
+     `BroadcastTriviaQuestionResults` envía a cada jugador su resultado por
+     `trivia.player.{id}` (`trivia.answer.result`).
    - *Siguiente*: tras `trivia.game.reveal_seconds` (4 s por defecto) el job
      `AdvanceTriviaQuestion` en fase `advance` envía la siguiente pregunta o
      termina la partida. Una pausa durante la revelación se reprograma al
