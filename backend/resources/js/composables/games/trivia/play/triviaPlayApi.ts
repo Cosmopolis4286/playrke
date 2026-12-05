@@ -1,0 +1,57 @@
+import { getRoute } from '@js/routes/triviaRoutes'
+import type { PowerUpResponse, PowerUpType } from '@js/types/trivia'
+
+export interface ApiResult<T> {
+  ok: boolean
+  status: number
+  data: T
+}
+
+function headers(): Record<string, string> {
+  const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content ?? ''
+  return {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+    'X-CSRF-TOKEN': csrf
+  }
+}
+
+async function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: headers(),
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+  const data = await res.json().catch(() => ({ success: false })) as T
+  return { ok: res.ok, status: res.status, data }
+}
+
+/** Confirmación de respuesta: el resultado llega por el canal privado al cerrar la pregunta. */
+export interface AnswerAccepted {
+  success: boolean
+  message?: string
+  question_id?: string
+  accepted?: boolean
+  is_late?: boolean
+}
+
+/** Endpoints del juego en vivo de Trivia. */
+export const triviaPlayApi = {
+  submitAnswer(gameId: string, questionId: string, optionIndex: number, responseTimeMs: number) {
+    return postJson<AnswerAccepted>(getRoute('gameAnswer', { gameId }), {
+      question_id: questionId,
+      selected_option_index: optionIndex,
+      // Informativo: el servidor mide el tiempo real con su propio reloj.
+      response_time_ms: Math.max(0, Math.round(responseTimeMs))
+    })
+  },
+
+  usePowerUp(gameId: string, type: PowerUpType) {
+    return postJson<PowerUpResponse>(getRoute('gamePowerUp', { gameId }), { type })
+  },
+
+  setPaused(gameId: string, paused: boolean) {
+    return postJson<{ success: boolean }>(getRoute(paused ? 'gamePause' : 'gameResume', { gameId }))
+  }
+}

@@ -10,7 +10,6 @@ use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
 use App\Enums\Games\Common\GameSlug;
-use App\Events\Games\Trivia\TriviaAnswerResult;
 use App\Http\Controllers\Controller;
 use App\Models\BaseModel;
 use App\Services\Games\AntiCheatService;
@@ -94,6 +93,16 @@ final class TriviaAnswerController extends Controller
         $activeQuestionId = (string) ($questionData['question_id'] ?? $questionData['id'] ?? '');
         if ($questionId !== $activeQuestionId) {
             return response()->json(['success' => false, 'message' => 'Pregunta no activa.'], 422);
+        }
+
+        // Pregunta cerrada (fase de revelación): la respuesta correcta ya se
+        // anunció a la sala, aceptar respuestas ahora sería regalarla.
+        if (! empty($questionData['closed_at_ms'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'La pregunta ya cerró.',
+                'question_id' => $questionId,
+            ], 409);
         }
 
         // ── 4. Evitar doble respuesta ─────────────────────────────────────────
@@ -261,98 +270,29 @@ final class TriviaAnswerController extends Controller
             $this->powerUps->clearDoublePointsFlag($gameId, $userId, $questionId);
         }
 
-        // ── 7. Obtener score acumulado tras confirmar la transacción ───────────
+        // El resultado (acierto, puntos, respuesta correcta) NO se devuelve aquí:
+        // revelarlo antes de cerrar la pregunta permitiría pasarle la respuesta
+        // a quien aún no responde. Cada jugador recibe su resultado por su
+        // canal privado al cerrarse la pregunta (BroadcastTriviaQuestionResults).
 
-        $currentScore = (int) ($pgsql->table('trivia_scores')
-            ->where('game_id', $gameId)
-            ->where('player_id', $userId)
-            ->value('final_score') ?? 0);
-
-        // ── 8. Broadcast resultado al canal privado del jugador ───────────────
+        // ── 9. Cierre anticipado: todos respondieron → revelación ─────────────
+        // closeQuestion() anuncia la respuesta correcta a la sala y programa la
+        // siguiente pregunta tras la fase de revelación (ya no se salta directo).
         try {
-            broadcast(new TriviaAnswerResult(
-                playerId: $userId,
-                gameId: $gameId,
-                questionId: $questionId,
-                isCorrect: $isCorrect,
-                pointsEarned: $points,
-                correctOptionIndex: $correctOptionIndex,
-                currentScore: $currentScore,
-            ));
+            $this->gameEngine->closeQuestionIfEveryoneAnswered($gameId, $questionId);
         } catch (Throwable $e) {
-            Log::warning('[TriviaAnswerController] broadcast falló: ' . $e->getMessage());
-        }
-
-        // ── 9. Avance automático: todos respondieron → siguiente pregunta ─────
-        $this->maybeAdvanceQuestion($gameId, $gameState->roomId, $questionId, $gameState->playerIds, $pgsql);
-
-        return response()->json([
-            'success' => true,
-            'is_correct' => $isCorrect,
-            'is_late' => $isLate,
-            'points_earned' => $points,
-            'correct_option_index' => $correctOptionIndex,
-            'current_score' => $currentScore,
-        ]);
-    }
-
-    /**
-     * Si todos los jugadores activos ya respondieron la pregunta actual,
-     * envía la siguiente pregunta (o finaliza el juego si era la última).
-     */
-    private function maybeAdvanceQuestion(
-        string $gameId,
-        string $roomId,
-        string $questionId,
-        array $playerIds,
-        object $pgsql,
-    ) : void {
-        if (empty($playerIds)) {
-            return;
-        }
-
-        // Redis conserva la lista inicial de jugadores incluso después de que
-        // alguien abandona o es eliminado. Solo los participantes activos deben
-        // bloquear el avance automático de la pregunta.
-        $activePlayerIds = $pgsql->table('trivia_participants')
-            ->where('room_id', $roomId)
-            ->whereIn('user_id', $playerIds)
-            ->whereNull('deleted_at')
-            ->whereIn('status', ['registered', 'confirmed', 'playing'])
-            ->pluck('user_id')
-            ->map(fn ($id) => (string) $id)
-            ->all();
-
-        if (empty($activePlayerIds)) {
-            return;
-        }
-
-        $answeredCount = $pgsql->table('trivia_answers')
-            ->where('game_id', $gameId)
-            ->where('question_id', $questionId)
-            ->whereNull('deleted_at')
-            ->whereIn('player_id', $activePlayerIds)
-            ->distinct()
-            ->count('player_id');
-
-        if ($answeredCount < count($activePlayerIds)) {
-            return; // Todavía faltan respuestas de participantes activos
-        }
-
-        // Todos los participantes activos respondieron → avanzar
-        try {
-            $nextQuestion = $this->gameEngine->sendNextQuestion($gameId, $questionId);
-
-            if ($nextQuestion === null) {
-                // sendNextQuestion devuelve null cuando llama finishGame() internamente
-                Log::info('[TriviaAnswerController] Juego finalizado automáticamente', ['game_id' => $gameId]);
-            }
-        } catch (Throwable $e) {
-            Log::error('[TriviaAnswerController] Error avanzando pregunta', [
+            Log::error('[TriviaAnswerController] Error cerrando la pregunta', [
                 'game_id' => $gameId,
                 'error' => $e->getMessage(),
             ]);
         }
+
+        return response()->json([
+            'success' => true,
+            'question_id' => $questionId,
+            'accepted' => true,
+            'is_late' => $isLate,
+        ]);
     }
 
     private function upsertScore(

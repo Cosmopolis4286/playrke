@@ -1,0 +1,390 @@
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { router } from '@inertiajs/vue3'
+import { getEchoInstance } from '@js/plugins/echo'
+import { getRoute } from '@js/routes/triviaRoutes'
+import { useServerClock } from './useServerClock'
+import { triviaPlayApi } from './triviaPlayApi'
+import type {
+  Question, QuestionReveal, MyAnswer, PlayerQuestionResult, PowerUpsAvailable, PowerUpType, TriviaPlayProps,
+  WsQuestionSent, WsQuestionClosed, WsAnswerResult, WsGameCancelled, WsGameResumed
+} from '@js/types/trivia'
+
+/**
+ * Estados de la partida vistos por el jugador. Ciclo de cada pregunta:
+ * playing → answered (respuesta registrada, esperando al resto) → reveal
+ * (respuesta correcta y distribución de la sala) → siguiente | resultados.
+ */
+export type TriviaPlayStatus = 'waiting' | 'playing' | 'answered' | 'reveal' | 'paused' | 'cancelled' | 'finished'
+
+/** Cómo le fue al jugador en la pregunta revelada. */
+export type TriviaOutcome = 'correct' | 'wrong' | 'timeout'
+
+export interface TriviaPlayHooks {
+  /** Cada segundo de los últimos 5 de una pregunta abierta. */
+  onCountdownSecond?: (secondsLeft: number) => void
+  /** Al revelarse la respuesta de una pregunta. */
+  onReveal?: (outcome: TriviaOutcome) => void
+}
+
+/** Margen tras el momento esperado antes de recargar el estado desde el servidor. */
+const RESYNC_GRACE_MS = 8_000
+const WAITING_RESYNC_MS = 15_000
+
+/** Convierte el payload de una pregunta (WebSocket o props) al formato del cliente. */
+function toQuestion(raw: Record<string, any>): Question {
+  return {
+    ...raw,
+    id: raw.question_id ?? raw.id,
+    text: raw.question_text ?? raw.text,
+    image: raw.image_url ?? raw.image ?? null,
+    timeLimit: raw.time_limit_seconds ?? raw.timeLimit ?? 20,
+    points: raw.points ?? 100,
+    options: raw.options ?? [],
+    startedAtMs: raw.started_at_ms ?? raw.startedAtMs ?? null,
+    deadlineMs: raw.deadline_ms ?? raw.deadlineMs ?? null
+  } as Question
+}
+
+/**
+ * Estado y reglas del juego en vivo de Trivia: ciclo de cada pregunta, reloj
+ * alineado con el servidor, eventos en tiempo real, power-ups y pausa.
+ * La página solo compone la presentación a partir de lo que esto expone.
+ */
+export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {}) {
+  const clock = useServerClock(props.serverNowMs)
+
+  // ── Estado ──────────────────────────────────────────────────────────────────
+  const status          = ref<TriviaPlayStatus>(props.game.isPaused ? 'paused' : 'waiting')
+  const question        = ref<Question | null>(null)
+  const questionIndex   = ref(props.game.currentQuestion)
+  const totalQuestions  = ref(props.game.totalQuestions)
+  const selectedAnswer  = ref<number | null>(null)
+  const hasAnswered     = ref(false)
+  const isSubmitting    = ref(false)
+  const result          = ref<PlayerQuestionResult | null>(null)
+  const reveal          = ref<QuestionReveal | null>(null)
+  const score           = ref(props.score ?? 0)
+  const deadlineMs      = ref<number | null>(null)
+  const totalTime       = ref(0)
+  const pausedRemaining = ref<number | null>(null)
+  const cancelledReason = ref<string | null>(null)
+  const isTogglingPause = ref(false)
+
+  const powerUpsLeft       = ref<PowerUpsAvailable>({ ...(props.powerUps ?? {}) })
+  const hiddenOptions      = ref<number[]>([])
+  const doublePointsActive = ref(false)
+  const usingPowerUp       = ref<PowerUpType | null>(null)
+
+  let statusBeforePause: TriviaPlayStatus = status.value
+  let lastProgressAt = Date.now()
+  let resyncInFlight = false
+  let lastCountdownSecond: number | null = null
+
+  // ── Derivados ───────────────────────────────────────────────────────────────
+  const timeLeft = computed(() => {
+    if (pausedRemaining.value !== null) return Math.max(0, Math.ceil(pausedRemaining.value / 1000))
+    if (deadlineMs.value === null || status.value === 'reveal') return 0
+    return Math.max(0, Math.ceil((deadlineMs.value - clock.now.value) / 1000))
+  })
+
+  const revealLeft = computed(() =>
+    reveal.value ? Math.max(0, Math.ceil((reveal.value.next_question_at_ms - clock.now.value) / 1000)) : 0
+  )
+
+  /** Respuesta correcta: solo se conoce con la pregunta cerrada. */
+  const correctIndex = computed<number | null>(() =>
+    reveal.value?.correct_option_index ?? result.value?.correct_option_index ?? null
+  )
+
+  const outcome = computed<TriviaOutcome | null>(() => {
+    if (correctIndex.value === null) return null
+    if (selectedAnswer.value === null) return 'timeout'
+    return selectedAnswer.value === correctIndex.value ? 'correct' : 'wrong'
+  })
+
+  const isLastQuestion = computed(() =>
+    reveal.value?.is_last_question ?? (totalQuestions.value > 0 && questionIndex.value >= totalQuestions.value)
+  )
+
+  const canAnswer = computed(() => status.value === 'playing' && !hasAnswered.value && !isSubmitting.value)
+
+  // ── Ciclo de la pregunta ────────────────────────────────────────────────────
+  function markProgress(): void {
+    lastProgressAt = Date.now()
+  }
+
+  function loadQuestion(q: Question, index: number, total: number, mine?: MyAnswer | null, closed?: QuestionReveal | null): void {
+    question.value           = q
+    questionIndex.value      = index
+    totalQuestions.value     = total
+    selectedAnswer.value     = null
+    hasAnswered.value        = false
+    result.value             = null
+    reveal.value             = null
+    pausedRemaining.value    = null
+    hiddenOptions.value      = []
+    doublePointsActive.value = false
+    status.value             = 'playing'
+    totalTime.value          = q.timeLimit
+    // Sin vencimiento del servidor (payload antiguo): contar desde ahora.
+    deadlineMs.value         = q.deadlineMs ?? clock.serverNow() + q.timeLimit * 1000
+    lastCountdownSecond      = null
+    markProgress()
+
+    if (mine && mine.question_id === q.id) {
+      selectedAnswer.value = mine.selected_option_index >= 0 ? mine.selected_option_index : null
+      hasAnswered.value    = true
+      status.value         = 'answered'
+      if (mine.is_correct !== undefined && mine.correct_option_index !== undefined) {
+        result.value = {
+          question_id: mine.question_id,
+          is_correct: mine.is_correct,
+          points_earned: mine.points_earned ?? 0,
+          correct_option_index: mine.correct_option_index,
+          current_score: score.value
+        }
+      }
+    }
+
+    if (closed && closed.question_id === q.id) {
+      applyReveal(closed, false)
+    }
+
+    clock.tick()
+  }
+
+  function applyReveal(data: QuestionReveal, notify = true): void {
+    reveal.value      = data
+    hasAnswered.value = true
+    status.value      = 'reveal'
+    markProgress()
+    if (notify && outcome.value) hooks.onReveal?.(outcome.value)
+  }
+
+  /** Solo aplica un resultado si corresponde a la pregunta en pantalla. */
+  function applyResult(data: PlayerQuestionResult): void {
+    if (data.question_id !== question.value?.id) return
+    result.value = data
+    score.value  = data.current_score
+  }
+
+  function onClockTick(): void {
+    const now = clock.now.value
+
+    if (status.value === 'playing' && deadlineMs.value !== null) {
+      if (!hasAnswered.value && now >= deadlineMs.value) {
+        timeUp()
+      } else if (timeLeft.value <= 5 && timeLeft.value > 0 && timeLeft.value !== lastCountdownSecond) {
+        lastCountdownSecond = timeLeft.value
+        hooks.onCountdownSecond?.(timeLeft.value)
+      }
+    }
+
+    // Red de seguridad: si se perdió un evento en tiempo real (reconexión del
+    // WebSocket, pestaña suspendida), se recarga el estado desde el servidor.
+    const expectedNextAt =
+      status.value === 'reveal' && reveal.value ? reveal.value.next_question_at_ms
+        : (status.value === 'playing' || status.value === 'answered') ? deadlineMs.value
+          : null
+    const stalledFor = Date.now() - lastProgressAt
+
+    if (expectedNextAt !== null && now > expectedNextAt + RESYNC_GRACE_MS && stalledFor > RESYNC_GRACE_MS) {
+      resync()
+    } else if (status.value === 'waiting' && stalledFor > WAITING_RESYNC_MS) {
+      resync()
+    }
+  }
+
+  function resync(): void {
+    if (resyncInFlight) return
+    resyncInFlight = true
+    markProgress()
+    // Si la partida terminó, el servidor redirige a los resultados.
+    router.reload({
+      onSuccess: (page) => initFromProps(page.props as unknown as TriviaPlayProps),
+      onFinish: () => { resyncInFlight = false }
+    })
+  }
+
+  function initFromProps(p: TriviaPlayProps): void {
+    clock.sync(p.serverNowMs)
+    score.value = p.score ?? score.value
+    if (p.game.isPaused) {
+      status.value = 'paused'
+      return
+    }
+    if (p.question) {
+      loadQuestion(p.question, p.game.currentQuestion, p.game.totalQuestions, p.myAnswer, p.reveal)
+    } else {
+      status.value = 'waiting'
+    }
+  }
+
+  // ── Acciones del jugador ────────────────────────────────────────────────────
+  function selectAnswer(index: number): void {
+    if (!canAnswer.value) return
+    selectedAnswer.value = index
+    hasAnswered.value    = true
+    status.value         = 'answered'
+    void submitAnswer(index)
+  }
+
+  function timeUp(): void {
+    hasAnswered.value = true
+    status.value      = 'answered'
+    void submitAnswer(-1)
+  }
+
+  async function submitAnswer(optionIndex: number): Promise<void> {
+    if (isSubmitting.value || !question.value) return
+    isSubmitting.value = true
+
+    const current   = question.value
+    const startedAt = current.startedAtMs ?? (deadlineMs.value ?? clock.serverNow()) - totalTime.value * 1000
+
+    try {
+      // La confirmación no trae el resultado: llega por el canal privado al
+      // cerrarse la pregunta, para no revelar la respuesta antes de tiempo.
+      await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt)
+    } catch (err) {
+      console.warn('[Trivia] No se pudo enviar la respuesta:', err)
+    } finally {
+      isSubmitting.value = false
+    }
+  }
+
+  function hasPowerUp(type: PowerUpType): boolean {
+    return (powerUpsLeft.value[type] ?? 0) > 0
+  }
+
+  async function usePowerUp(type: PowerUpType): Promise<void> {
+    if (!canAnswer.value || usingPowerUp.value || !hasPowerUp(type) || !question.value) return
+    usingPowerUp.value = type
+    const questionId = question.value.id
+
+    try {
+      const { ok, data } = await triviaPlayApi.usePowerUp(props.game.id, type)
+      if (!ok || !data.success) {
+        console.warn('[Trivia] Power-up rechazado:', data.message)
+        return
+      }
+
+      powerUpsLeft.value = { ...powerUpsLeft.value, [type]: 0 }
+
+      // La pregunta pudo cambiar mientras viajaba la petición.
+      if (question.value?.id !== questionId) return
+
+      if (type === 'fifty_fifty' && data.hidden_indexes) {
+        hiddenOptions.value = data.hidden_indexes
+      } else if (type === 'double_points') {
+        doublePointsActive.value = true
+      } else if (type === 'extra_time' && data.bonus_ms && deadlineMs.value !== null) {
+        deadlineMs.value += data.bonus_ms
+        totalTime.value  += Math.round(data.bonus_ms / 1000)
+      } else if (type === 'skip') {
+        hasAnswered.value = true
+        status.value      = 'answered'
+      }
+    } catch (err) {
+      console.warn('[Trivia] Error usando power-up:', err)
+    } finally {
+      usingPowerUp.value = null
+    }
+  }
+
+  async function togglePause(): Promise<void> {
+    if (isTogglingPause.value) return
+    isTogglingPause.value = true
+    try {
+      await triviaPlayApi.setPaused(props.game.id, status.value !== 'paused')
+    } catch (err) {
+      console.warn('[Trivia] Error al pausar/reanudar:', err)
+    } finally {
+      isTogglingPause.value = false
+    }
+  }
+
+  // ── Tiempo real ─────────────────────────────────────────────────────────────
+  const echo          = getEchoInstance()
+  const roomChannel   = `trivia.room.${props.room.id}`
+  const playerChannel = `trivia.player.${props.player.id}`
+
+  function subscribe(): void {
+    try {
+      echo.channel(roomChannel)
+        .listen('.trivia.question.sent', (data: WsQuestionSent) => {
+          clock.sync(data.server_timestamp)
+          const q = toQuestion(data.question as unknown as Record<string, any>)
+          if (question.value?.id === q.id) return // duplicado
+          loadQuestion(q, data.question_index, data.total_questions)
+        })
+        .listen('.trivia.question.closed', (data: WsQuestionClosed) => {
+          clock.sync(data.server_timestamp)
+          if (data.question_id === question.value?.id) applyReveal(data)
+        })
+        .listen('.trivia.game.finished', () => {
+          status.value = 'finished'
+          window.location.href = getRoute('playResults', { gameId: props.game.id })
+        })
+        .listen('.trivia.game.cancelled', (data: WsGameCancelled) => {
+          status.value          = 'cancelled'
+          cancelledReason.value = data.reason
+        })
+        .listen('.trivia.game.paused', () => {
+          if (['paused', 'cancelled', 'finished'].includes(status.value)) return
+          statusBeforePause     = status.value
+          pausedRemaining.value = deadlineMs.value !== null ? Math.max(0, deadlineMs.value - clock.serverNow()) : null
+          status.value          = 'paused'
+          markProgress()
+        })
+        .listen('.trivia.game.resumed', (data: WsGameResumed) => {
+          if (status.value !== 'paused') return
+          clock.sync(data.server_timestamp)
+          if (data.deadline_ms) {
+            deadlineMs.value = data.deadline_ms
+          } else if (pausedRemaining.value !== null) {
+            deadlineMs.value = clock.serverNow() + pausedRemaining.value
+          }
+          pausedRemaining.value = null
+          status.value = statusBeforePause === 'paused' ? 'playing' : statusBeforePause
+          markProgress()
+        })
+
+      echo.private(playerChannel)
+        .listen('.trivia.answer.result', (data: WsAnswerResult) => applyResult({
+          question_id: data.question_id,
+          is_correct: data.is_correct,
+          points_earned: data.points_earned,
+          correct_option_index: data.correct_option_index,
+          current_score: data.current_score
+        }))
+    } catch (err) {
+      console.warn('[Trivia] Tiempo real no disponible:', err)
+    }
+  }
+
+  function unsubscribe(): void {
+    try { echo.leaveChannel(roomChannel) } catch { /* ya cerrado */ }
+    try { echo.leave(playerChannel) } catch { /* ya cerrado */ }
+  }
+
+  clock.onTick(onClockTick)
+
+  onMounted(() => {
+    subscribe()
+    initFromProps(props)
+  })
+
+  onUnmounted(unsubscribe)
+
+  return {
+    // estado
+    status, question, questionIndex, totalQuestions, selectedAnswer, hasAnswered, isSubmitting,
+    result, reveal, score, timeLeft, totalTime, revealLeft, cancelledReason, isTogglingPause,
+    powerUpsLeft, hiddenOptions, doublePointsActive, usingPowerUp,
+    // derivados
+    correctIndex, outcome, isLastQuestion, canAnswer,
+    // acciones
+    selectAnswer, usePowerUp, hasPowerUp, togglePause
+  }
+}

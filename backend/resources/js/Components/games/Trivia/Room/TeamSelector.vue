@@ -13,7 +13,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="ts-panel rounded-2xl shadow-sm border overflow-hidden">
+  <div class="ts-panel rounded-2xl shadow-sm border-[1px] overflow-hidden">
     <div class="h-1" :class="gameMode === 'duel' ? 'bg-gradient-to-r from-red-500 to-blue-500' : 'bg-gradient-to-r from-indigo-400 to-purple-500'" />
     <div class="p-4 space-y-4">
       <div class="text-center">
@@ -29,22 +29,24 @@ defineEmits<{
         <button
           v-for="team in teams"
           :key="team.id"
-          @click="$emit('update:selectedTeamId', team.id)"
           class="w-full p-3 rounded-xl border-2 transition-all text-left flex items-center gap-3"
           :class="selectedTeamId === team.id
-            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20'
-            : 'ts-team-border hover:border-indigo-300 dark:hover:border-indigo-700'
+            ? 'border-indigo-500 bg-indigo-900/20'
+            : 'ts-team-border hover:border-indigo-700'
           "
           :style="team.color ? { borderColor: selectedTeamId === team.id ? team.color : undefined } : {}"
+          @click="$emit('update:selectedTeamId', team.id)"
         >
           <div
-            class="w-10 h-10 rounded-lg flex items-center justify-center text-lg"
+            class="w-10 h-10 rounded-[0.5rem] flex items-center justify-center text-lg"
             :style="team.color ? { backgroundColor: team.color + '20', color: team.color } : {}"
           >
             {{ team.icon || '🏆' }}
           </div>
           <div class="flex-1">
-            <p class="font-medium ts-text">{{ team.name }}</p>
+            <p class="font-medium ts-text">
+              {{ team.name }}
+            </p>
             <p class="text-xs ts-text-muted">
               {{ team.currentPlayers }}/{{ team.maxPlayers }} jugadores
             </p>
@@ -58,7 +60,7 @@ defineEmits<{
         </button>
       </div>
 
-      <p v-if="!selectedTeamId" class="text-xs text-center text-amber-600 dark:text-amber-400">
+      <p v-if="!selectedTeamId" class="text-xs text-center text-amber-400">
         ⚠️ Debes seleccionar un equipo para continuar
       </p>
     </div>
