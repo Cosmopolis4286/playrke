@@ -517,6 +517,9 @@ final class TriviaGameController extends Controller
                 'rank' => $playerRank,
                 'totalPlayers' => $totalPlayers,
                 'wonPrize' => $wonPrize,
+                // Distingue "no ganaste" de "esta sala no tenía premio": en una
+                // sala gratuita el mensaje de "sin premio" no aplica.
+                'hasPrize' => (float) ($room->prize_amount ?? 0) > 0 || (float) ($room->entry_fee ?? 0) > 0,
             ],
             'player' => [
                 'id' => (string) $user->id,

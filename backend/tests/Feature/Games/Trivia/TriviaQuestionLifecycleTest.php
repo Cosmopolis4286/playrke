@@ -247,6 +247,23 @@ class TriviaQuestionLifecycleTest extends TestCase
                 ->where('score', fn ($score) => $score > 0));
     }
 
+    public function test_results_page_tells_free_rooms_apart_from_rooms_with_a_prize() : void
+    {
+        $this->actingAs($this->players[0])
+            ->get(route('trivia.play.results', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Games/Trivia/PlayResults')
+                ->where('game.hasPrize', false)
+                ->where('game.totalPlayers', fn ($n) => $n >= 0));
+
+        $this->room->update(['prize_amount' => 50]);
+
+        $this->actingAs($this->players[0])
+            ->get(route('trivia.play.results', $this->gameId))
+            ->assertInertia(fn ($page) => $page->where('game.hasPrize', true));
+    }
+
     public function test_play_page_does_not_leak_the_correct_answer_before_answering() : void
     {
         $this->actingAs($this->players[1])

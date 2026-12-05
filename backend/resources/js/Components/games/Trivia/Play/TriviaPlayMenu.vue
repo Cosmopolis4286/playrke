@@ -39,7 +39,7 @@ function togglePause(): void {
 
     <template v-if="open">
       <div class="fixed inset-0 z-20" aria-hidden="true" @click="open = false" />
-      <div class="absolute left-0 top-full z-30 mt-2 w-48 overflow-hidden rounded-xl border border-sky-500/50 bg-[#0b1a52] text-sm shadow-2xl" role="menu">
+      <div class="absolute left-0 top-full z-30 mt-2 w-48 overflow-hidden rounded-xl border-[1px] border-sky-500/50 bg-[#0b1a52] text-sm shadow-2xl" role="menu">
         <button
           v-if="props.isHost && (props.canPause || props.isPaused)"
           type="button"

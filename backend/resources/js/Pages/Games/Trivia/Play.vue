@@ -4,7 +4,7 @@ import { Head } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { useTriviaPlay } from '@js/composables/games/trivia/play/useTriviaPlay'
 import { useTriviaSounds } from '@js/composables/games/trivia/play/useTriviaSounds'
-import TriviaPlayHeader from '@js/Components/games/Trivia/Play/TriviaPlayHeader.vue'
+import TriviaArcadePage from '@js/Components/games/Trivia/Arcade/TriviaArcadePage.vue'
 import TriviaStatsPanel, { type TriviaStat } from '@js/Components/games/Trivia/Play/TriviaStatsPanel.vue'
 import TriviaRoundButton from '@js/Components/games/Trivia/Play/TriviaRoundButton.vue'
 import TriviaPlayMenu from '@js/Components/games/Trivia/Play/TriviaPlayMenu.vue'
@@ -107,124 +107,120 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
 <template>
   <Head title="El Poder del Saber" />
 
-  <div class="min-h-full bg-[#020a2b] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.18),transparent_60%)] px-3 py-4 text-white sm:px-6">
-    <div class="mx-auto flex max-w-2xl flex-col gap-5">
-      <TriviaPlayHeader />
-
-      <TriviaStatsPanel :stats="stats">
-        <template #left>
-          <TriviaRoundButton :label="sounds.enabled.value ? 'Silenciar sonido' : 'Activar sonido'" @click="sounds.toggle()">
-            <svg
-              viewBox="0 0 24 24"
-              class="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-            >
-              <path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" />
-              <template v-if="sounds.enabled.value">
-                <path d="M15.5 8.5a5 5 0 010 7" /><path d="M18.5 6a9 9 0 010 12" />
-              </template>
-              <path v-else d="M16 9l5 6M21 9l-5 6" />
-            </svg>
-          </TriviaRoundButton>
-          <TriviaPlayMenu
-            :is-host="isHost"
-            :is-paused="status === 'paused'"
-            :can-pause="!['cancelled', 'finished'].includes(status)"
-            :busy="isTogglingPause"
-            @toggle-pause="game.togglePause()"
-          />
-        </template>
-
-        <template #right>
-          <TriviaRoundButton label="50/50" :disabled="powerUpDisabled('fifty_fifty')" @click="game.usePowerUp('fifty_fifty')">
-            50/50
-          </TriviaRoundButton>
-          <TriviaRoundButton label="Saltar pregunta" :disabled="powerUpDisabled('skip')" @click="game.usePowerUp('skip')">
-            Salto
-          </TriviaRoundButton>
-        </template>
-      </TriviaStatsPanel>
-
-      <TriviaStateCard
-        v-if="status === 'paused'"
-        tone="warning"
-        icon="⏸️"
-        title="Partida en pausa"
-        text="La partida se reanudará en breve. Tu progreso está a salvo."
-      >
-        <button
-          v-if="isHost"
-          type="button"
-          class="rounded-lg bg-green-600 px-6 py-2 text-sm font-bold hover:bg-green-700 disabled:opacity-50"
-          :disabled="isTogglingPause"
-          @click="game.togglePause()"
-        >
-          ▶️ Reanudar partida
-        </button>
-      </TriviaStateCard>
-
-      <TriviaStateCard
-        v-else-if="status === 'cancelled'"
-        tone="danger"
-        icon="⚠️"
-        title="La partida ha sido cancelada"
-        :text="cancelledReason"
-      >
-        <a :href="getRoute('lobby')" class="inline-block rounded-lg bg-blue-600 px-6 py-2 text-sm font-bold hover:bg-blue-700">
-          Volver al lobby
-        </a>
-      </TriviaStateCard>
-
-      <template v-else-if="showQuestion && question">
-        <TriviaQuestionBanner
-          :text="question.text"
-          :time-left="status === 'reveal' ? null : timeLeft"
-        />
-
-        <div v-if="extraPowerUps.length" class="flex justify-center gap-3">
-          <TriviaRoundButton
-            v-for="powerUp in extraPowerUps"
-            :key="powerUp.type"
-            :label="powerUp.label"
-            :active="powerUp.type === 'double_points' && doublePointsActive"
-            :disabled="powerUpDisabled(powerUp.type)"
-            @click="game.usePowerUp(powerUp.type)"
+  <TriviaArcadePage>
+    <TriviaStatsPanel :stats="stats">
+      <template #left>
+        <TriviaRoundButton :label="sounds.enabled.value ? 'Silenciar sonido' : 'Activar sonido'" @click="sounds.toggle()">
+          <svg
+            viewBox="0 0 24 24"
+            class="h-6 w-6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
           >
-            {{ powerUp.label }}
-          </TriviaRoundButton>
-        </div>
-
-        <div class="space-y-3 sm:space-y-4">
-          <TriviaAnswerOption
-            v-for="(text, index) in question.options"
-            v-show="!hiddenOptions.includes(index)"
-            :key="index"
-            :letter="ANSWER_OPTIONS[index]?.letter ?? String(index + 1)"
-            :accent="ANSWER_OPTIONS[index]?.accent ?? '#a855f7'"
-            :text="text"
-            :state="optionState(index)"
-            :share="optionShare(index)"
-            :disabled="!canAnswer"
-            @select="game.selectAnswer(index)"
-          />
-        </div>
-
-        <TriviaRoundFeedback v-if="feedback" v-bind="feedback" />
-
-        <img
-          v-if="question.image"
-          :src="question.image"
-          alt="Imagen de la pregunta"
-          class="mx-auto max-h-48 w-full max-w-sm rounded-lg border border-slate-500/40 object-cover"
-        >
+            <path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" />
+            <template v-if="sounds.enabled.value">
+              <path d="M15.5 8.5a5 5 0 010 7" /><path d="M18.5 6a9 9 0 010 12" />
+            </template>
+            <path v-else d="M16 9l5 6M21 9l-5 6" />
+          </svg>
+        </TriviaRoundButton>
+        <TriviaPlayMenu
+          :is-host="isHost"
+          :is-paused="status === 'paused'"
+          :can-pause="!['cancelled', 'finished'].includes(status)"
+          :busy="isTogglingPause"
+          @toggle-pause="game.togglePause()"
+        />
       </template>
 
-      <TriviaStateCard v-else loading title="Esperando la siguiente pregunta…" />
+      <template #right>
+        <TriviaRoundButton label="50/50" :disabled="powerUpDisabled('fifty_fifty')" @click="game.usePowerUp('fifty_fifty')">
+          50/50
+        </TriviaRoundButton>
+        <TriviaRoundButton label="Saltar pregunta" :disabled="powerUpDisabled('skip')" @click="game.usePowerUp('skip')">
+          Salto
+        </TriviaRoundButton>
+      </template>
+    </TriviaStatsPanel>
 
-      <TriviaRoundCounter v-if="totalQuestions > 0" :current="questionIndex" :total="totalQuestions" />
-    </div>
-  </div>
+    <TriviaStateCard
+      v-if="status === 'paused'"
+      tone="warning"
+      icon="⏸️"
+      title="Partida en pausa"
+      text="La partida se reanudará en breve. Tu progreso está a salvo."
+    >
+      <button
+        v-if="isHost"
+        type="button"
+        class="rounded-[0.5rem] bg-green-600 px-6 py-2 text-sm font-bold hover:bg-green-700 disabled:opacity-50"
+        :disabled="isTogglingPause"
+        @click="game.togglePause()"
+      >
+        ▶️ Reanudar partida
+      </button>
+    </TriviaStateCard>
+
+    <TriviaStateCard
+      v-else-if="status === 'cancelled'"
+      tone="danger"
+      icon="⚠️"
+      title="La partida ha sido cancelada"
+      :text="cancelledReason"
+    >
+      <a :href="getRoute('lobby')" class="inline-block rounded-[0.5rem] bg-blue-600 px-6 py-2 text-sm font-bold hover:bg-blue-700">
+        Volver al lobby
+      </a>
+    </TriviaStateCard>
+
+    <template v-else-if="showQuestion && question">
+      <TriviaQuestionBanner
+        :text="question.text"
+        :time-left="status === 'reveal' ? null : timeLeft"
+      />
+
+      <div v-if="extraPowerUps.length" class="flex justify-center gap-3">
+        <TriviaRoundButton
+          v-for="powerUp in extraPowerUps"
+          :key="powerUp.type"
+          :label="powerUp.label"
+          :active="powerUp.type === 'double_points' && doublePointsActive"
+          :disabled="powerUpDisabled(powerUp.type)"
+          @click="game.usePowerUp(powerUp.type)"
+        >
+          {{ powerUp.label }}
+        </TriviaRoundButton>
+      </div>
+
+      <div class="space-y-3 sm:space-y-4">
+        <TriviaAnswerOption
+          v-for="(text, index) in question.options"
+          v-show="!hiddenOptions.includes(index)"
+          :key="index"
+          :letter="ANSWER_OPTIONS[index]?.letter ?? String(index + 1)"
+          :accent="ANSWER_OPTIONS[index]?.accent ?? '#a855f7'"
+          :text="text"
+          :state="optionState(index)"
+          :share="optionShare(index)"
+          :disabled="!canAnswer"
+          @select="game.selectAnswer(index)"
+        />
+      </div>
+
+      <TriviaRoundFeedback v-if="feedback" v-bind="feedback" />
+
+      <img
+        v-if="question.image"
+        :src="question.image"
+        alt="Imagen de la pregunta"
+        class="mx-auto max-h-48 w-full max-w-sm rounded-[0.5rem] border-[1px] border-slate-500/40 object-cover"
+      >
+    </template>
+
+    <TriviaStateCard v-else loading title="Esperando la siguiente pregunta…" />
+
+    <TriviaRoundCounter v-if="totalQuestions > 0" :current="questionIndex" :total="totalQuestions" />
+  </TriviaArcadePage>
 </template>

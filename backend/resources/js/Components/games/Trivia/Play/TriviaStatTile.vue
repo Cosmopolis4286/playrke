@@ -16,7 +16,7 @@ withDefaults(defineProps<{
       {{ label }}
     </p>
     <p
-      class="truncate rounded-lg border-2 border-sky-400/90 bg-[#03081f] px-2 py-1 text-center text-sm font-black tabular-nums tracking-wide shadow-[inset_0_0_12px_rgba(14,165,233,0.25)] sm:text-lg sm:tracking-[0.15em]"
+      class="truncate rounded-[0.5rem] border-2 border-sky-400/90 bg-[#03081f] px-2 py-1 text-center text-sm font-black tabular-nums tracking-wide shadow-[inset_0_0_12px_rgba(14,165,233,0.25)] sm:text-lg sm:tracking-[0.15em]"
       :class="tone === 'money' ? 'text-emerald-400' : 'text-cyan-100'"
       :title="String(value)"
     >
