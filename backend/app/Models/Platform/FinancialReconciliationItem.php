@@ -19,6 +19,8 @@ class FinancialReconciliationItem extends Model
     public const STATUS_RESOLVED = 'RESOLVED';
     /** Ronda de Bingo cerrada sin ganador con bote en dinero: decidir a mano su destino. */
     public const TYPE_BINGO_ROUND_NO_WINNER = 'BINGO_ROUND_NO_WINNER';
+    /** Premio de Bingo con todos los reintentos de acreditación agotados: requiere revisión manual. */
+    public const TYPE_BINGO_PRIZE_PAYOUT_EXHAUSTED = 'BINGO_PRIZE_PAYOUT_EXHAUSTED';
     /** No se pudo acreditar al creador su comisión al cerrar la sala. */
     public const TYPE_CREATOR_PAYOUT_FAILED = 'CREATOR_PAYOUT_FAILED';
 
