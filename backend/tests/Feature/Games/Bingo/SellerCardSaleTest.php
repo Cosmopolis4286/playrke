@@ -693,6 +693,114 @@ class SellerCardSaleTest extends TestCase
         $this->assertSame(1, $this->gameAlertsFor($agencyUser));
     }
 
+    // ─── Remesas agencia → comercializadora ──────────────────────────────────
+
+    /** @return array{0: User, 1: string, 2: float} agencia, id y saldo adeudado tras aprobar una venta */
+    private function agencyWithApprovedSale() : array
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
+
+        return [$agencyUser, $agencyId, $this->agencyBalance($agencyId)];
+    }
+
+    private function agencyBalance(string $agencyId) : float
+    {
+        $row = (new \App\Domains\Games\Bingo\Services\Remittance\AgencyRemittanceService())->balances(\App\Models\Roles\Subsidiary::findOrFail($agencyId))->first();
+
+        return (float) ($row['balance'] ?? 0);
+    }
+
+    /** @test */
+    public function the_agency_declares_a_remittance_and_the_commerce_confirms_it() : void
+    {
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+        $this->assertGreaterThan(0, $balance);
+        $half = round($balance / 2, 2);
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $half, 'reference' => 'TRF-1',
+        ])->assertOk();
+
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+        $this->assertSame('PENDING', $remittance->status);
+        // Lo declarado ya descuenta del saldo: no se puede remitir dos veces lo mismo.
+        $this->assertEqualsWithDelta($balance - $half, $this->agencyBalance($agencyId), 0.001);
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
+            ->assertOk();
+        $this->assertSame('CONFIRMED', $remittance->fresh()->status);
+
+        // Una remesa resuelta no vuelve a resolverse.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]))
+            ->assertStatus(422);
+    }
+
+    /** @test */
+    public function a_disputed_remittance_returns_to_the_agencys_balance() : void
+    {
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-2',
+        ])->assertOk();
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]), ['notes' => 'No llegó'])
+            ->assertOk();
+
+        $this->assertEqualsWithDelta($balance, $this->agencyBalance($agencyId), 0.001);
+    }
+
+    /** @test */
+    public function a_remittance_cannot_exceed_what_the_agency_owes() : void
+    {
+        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance + 1, 'reference' => 'TRF-3',
+        ])->assertStatus(422);
+
+        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::count());
+    }
+
+    /** @test */
+    public function only_the_agency_declares_and_only_its_own_commerce_resolves() : void
+    {
+        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-4',
+        ])->assertOk();
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+
+        $this->actingAs($this->commerceC)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => 1, 'reference' => 'X',
+        ])->assertForbidden();
+
+        // Otra comercializadora no puede confirmar la remesa ajena.
+        $this->actingAs($this->commerceD)
+            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
+            ->assertNotFound();
+
+        $this->assertSame('PENDING', $remittance->fresh()->status);
+    }
+
+    /** @test */
+    public function the_remittance_page_renders_for_agency_and_commerce() : void
+    {
+        [$agencyUser] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->get(route('bingo-remittances.index'))->assertOk();
+        $this->actingAs($this->commerceC)->get(route('bingo-remittances.index'))->assertOk();
+    }
+
     // ─── Mis comisiones ──────────────────────────────────────────────────────
 
     /**
