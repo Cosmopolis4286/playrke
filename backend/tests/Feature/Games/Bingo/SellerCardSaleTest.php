@@ -801,6 +801,50 @@ class SellerCardSaleTest extends TestCase
         $this->actingAs($this->commerceC)->get(route('bingo-remittances.index'))->assertOk();
     }
 
+    /** @test */
+    public function the_commerce_can_reverse_an_agency_approved_payment_and_the_agency_debt_drops() : void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+        $this->assertGreaterThan(0, $balance);
+        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
+
+        // La agencia no revierte sus propias aprobaciones.
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'me equivoqué'])
+            ->assertForbidden();
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'El dinero nunca llegó'])
+            ->assertOk();
+
+        $payment->refresh();
+        $this->assertSame('REJECTED', $payment->payment_status);
+        $this->assertSame('commerce', $payment->reviewed_by_role);
+        $this->assertStringContainsString('Revertido', $payment->description);
+        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count());
+        $this->assertEqualsWithDelta(0.0, $this->agencyBalance($agencyId), 0.001);
+        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
+
+        // Ya revertido: no se puede revertir dos veces.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'otra vez'])
+            ->assertStatus(422);
+    }
+
+    /** @test */
+    public function another_commerce_cannot_reverse_a_payment_outside_its_network() : void
+    {
+        $this->agencyWithApprovedSale();
+        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
+
+        $this->actingAs($this->commerceD)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'intento ajeno'])
+            ->assertForbidden();
+
+        $this->assertSame('APPROVED', $payment->fresh()->payment_status);
+    }
+
     // ─── Mis comisiones ──────────────────────────────────────────────────────
 
     /**

@@ -179,6 +179,72 @@ final class BingoCardPaymentReviewService
             return $locked->fresh();
         });
 
+        $this->dispatchRefund($updated);
+
+        $this->notifySeller($updated, 'REJECTED', $adminNotes);
+
+        return $updated;
+    }
+
+    /**
+     * Revierte un pago APPROVED (corrección de la comercializadora/admin cuando
+     * una agencia aprobó por error o el dinero nunca llegó): anula los cartones
+     * y reembolsa el lote igual que un rechazo. Se bloquea si el lote ya tiene
+     * un premio en curso o pagado, para no duplicar dinero.
+     *
+     * El saldo de la agencia (AgencyRemittanceService::balances) solo cuenta pagos
+     * APPROVED, así que la reversión reduce lo que debe remitir.
+     */
+    public function reverse(BingoCardPayment $payment, string $reason, ?string $reviewerUserId = null, ?string $reviewerRole = null) : BingoCardPayment
+    {
+        $updated = DB::transaction(function() use ($payment, $reason, $reviewerUserId, $reviewerRole) {
+            $locked = BingoCardPayment::where('id', $payment->id)->lockForUpdate()->first();
+
+            if (! $locked || $locked->payment_status !== 'APPROVED') {
+                throw new DomainException('Solo se pueden revertir pagos en estado APPROVED.');
+            }
+
+            if (! $locked->card_lot_id) {
+                throw new DomainException('Este pago no tiene un lote de cartones asociado.');
+            }
+
+            $hasActivePrize = BingoCardPrize::where('card_lot_id', $locked->card_lot_id)
+                ->whereIn('prize_status', self::REJECTION_BLOCKING_PRIZE_STATUSES)
+                ->exists();
+
+            if ($hasActivePrize) {
+                throw new DomainException(
+                    'Este lote ya tiene un premio en curso o pagado — no se puede revertir automáticamente. '
+                    . 'Resuelve manualmente el reembolso para no duplicar el pago del premio.',
+                );
+            }
+
+            $locked->update([
+                'payment_status' => 'REJECTED',
+                'processed_at' => now(),
+                'reviewed_by_user_id' => $reviewerUserId,
+                'reviewed_by_role' => $reviewerRole,
+                'description' => trim(($locked->description ?? '') . ' — Revertido por ' . $this->reviewerLabel($reviewerRole) . ": {$reason}"),
+            ]);
+
+            BingoCard::where('card_lot_id', $locked->card_lot_id)
+                ->where('status', BingoCard::STATUS_ACTIVE)
+                ->update(['status' => BingoCard::STATUS_CANCELLED]);
+
+            return $locked->fresh();
+        });
+
+        $this->dispatchRefund($updated);
+        $this->notifySeller($updated, 'REJECTED', $reason);
+
+        return $updated;
+    }
+
+    /**
+     * Encola el reembolso del lote; si el broker falla deja una tarea recuperable.
+     */
+    private function dispatchRefund(BingoCardPayment $updated) : void
+    {
         try {
             BingoCardLotRefundJob::dispatch((string) $updated->card_lot_id, (string) $updated->room_id)
                 ->onQueue('bingo-refunds');
@@ -223,10 +289,6 @@ final class BingoCardPaymentReviewService
                 'error' => $e->getMessage(),
             ]);
         }
-
-        $this->notifySeller($updated, 'REJECTED', $adminNotes);
-
-        return $updated;
     }
 
     private function reviewerLabel(?string $role) : string
