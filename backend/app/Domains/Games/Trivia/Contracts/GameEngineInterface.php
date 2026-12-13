@@ -23,6 +23,19 @@ interface GameEngineInterface
     public function cancelGame(string $gameId, string $reason) : void;
 
     /**
+     * Cerrar la pregunta activa: deja de aceptar respuestas, revela a la sala
+     * la respuesta correcta y programa la siguiente pregunta. Idempotente:
+     * devuelve false si la pregunta ya no es la activa o ya estaba cerrada.
+     */
+    public function closeQuestion(string $gameId, string $questionId, string $reason) : bool;
+
+    /**
+     * Cerrar la pregunta solo si todos los participantes activos ya
+     * respondieron (o la saltaron).
+     */
+    public function closeQuestionIfEveryoneAnswered(string $gameId, string $questionId) : bool;
+
+    /**
      * Finalizar el juego y calcular resultados finales.
      */
     public function finishGame(string $gameId) : GameStateDTO;
@@ -46,19 +59,6 @@ interface GameEngineInterface
      * Enviar la siguiente pregunta a todos los jugadores.
      */
     public function sendNextQuestion(string $gameId, ?string $expectedQuestionId = null) : ?QuestionDTO;
-
-    /**
-     * Cerrar la pregunta activa: deja de aceptar respuestas, revela a la sala
-     * la respuesta correcta y programa la siguiente pregunta. Idempotente:
-     * devuelve false si la pregunta ya no es la activa o ya estaba cerrada.
-     */
-    public function closeQuestion(string $gameId, string $questionId, string $reason) : bool;
-
-    /**
-     * Cerrar la pregunta solo si todos los participantes activos ya
-     * respondieron (o la saltaron).
-     */
-    public function closeQuestionIfEveryoneAnswered(string $gameId, string $questionId) : bool;
 
     /**
      * Iniciar un nuevo juego en una sala.
