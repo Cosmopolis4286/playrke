@@ -845,6 +845,56 @@ class SellerCardSaleTest extends TestCase
         $this->assertSame('APPROVED', $payment->fresh()->payment_status);
     }
 
+    // ─── Cierre de caja diario ───────────────────────────────────────────────
+
+    /** @test */
+    public function cash_closing_requires_reviewing_pending_cash_and_records_the_difference() : void
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+        $payment->update(['payment_method' => 'cash']);
+
+        $body = [
+            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
+            'currency_id' => (string) $payment->currency_id, 'counted' => 0,
+        ];
+
+        // Con efectivo sin revisar no se cierra.
+        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), $body)->assertStatus(422);
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
+
+        $expected = (float) $payment->payment_amount;
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-cash-closings.close'), ['counted' => $expected - 2, 'notes' => 'faltan 2'] + $body)
+            ->assertOk()
+            ->assertJsonPath('difference', -2);
+
+        // Un día se cierra una sola vez.
+        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), ['counted' => $expected] + $body)->assertStatus(422);
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Cash\BingoCashClosing::count());
+
+        $this->actingAs($agencyUser)->get(route('bingo-cash-closings.index'))->assertOk();
+    }
+
+    /** @test */
+    public function cash_closing_is_limited_to_the_reviewers_own_network() : void
+    {
+        [, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $currencyId = (string) BingoCardPayment::firstOrFail()->currency_id;
+
+        $this->actingAs($this->commerceD)->postJson(route('bingo-cash-closings.close'), [
+            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
+            'currency_id' => $currencyId, 'counted' => 0,
+        ])->assertForbidden();
+    }
+
     // ─── Mis comisiones ──────────────────────────────────────────────────────
 
     /**
