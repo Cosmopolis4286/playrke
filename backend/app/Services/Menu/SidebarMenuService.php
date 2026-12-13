@@ -81,6 +81,12 @@ class SidebarMenuService
                     'permission' => 'games.bingo.payments.review',
                     'badge_counter' => 'pendingBingoCardPaymentsCount',
                 ],
+                'agency_remittances' => [
+                    'title' => 'Remesas',
+                    'route' => 'bingo-remittances.index',
+                    // Agencia: declara lo que remite; comercializadora: confirma.
+                    'permission' => 'games.bingo.payments.review',
+                ],
                 'my_games' => [
                     'title' => 'Mis Partidas',
                     'route' => 'bingo.my-games',

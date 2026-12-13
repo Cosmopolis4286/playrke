@@ -294,6 +294,21 @@ route_group('bingo/card-payments', 'bingo-card-payments.', ['auth', 'multiPermis
 ]);
 
 /*
+ * Remesas de la agencia a su comercializadora (ver BingoRemittanceController):
+ * la agencia declara, la comercializadora confirma o disputa, admin solo lee.
+ * Mismo permiso que la cola de pagos; el alcance fino vive en el controlador.
+ */
+route_group('bingo/remittances', 'bingo-remittances.', ['auth', 'multiPermission:games.manage,games.bingo.payments.review'], \App\Http\Controllers\Games\Bingo\Payment\BingoRemittanceController::class, [
+    'index' => ['method' => 'get', 'uri' => '', 'action' => 'index'],
+    'store' => ['method' => 'post', 'uri' => '', 'action' => 'store'],
+    'proof' => ['method' => 'get', 'uri' => '{remittance}/proof', 'action' => 'proof'],
+    'confirm' => ['method' => 'post', 'uri' => '{remittance}/confirm', 'action' => 'confirm'],
+    'dispute' => ['method' => 'post', 'uri' => '{remittance}/dispute', 'action' => 'dispute'],
+    'account-store' => ['method' => 'post', 'uri' => 'accounts', 'action' => 'accountStore'],
+    'account-toggle' => ['method' => 'patch', 'uri' => 'accounts/{account}/toggle', 'action' => 'accountToggle'],
+]);
+
+/*
  * Premios en revisión (suspendidos o con reintentos agotados): solo admin
  * (games.manage). La cola se muestra en la página de bingo/card-payments.
  */
