@@ -291,6 +291,7 @@ route_group('bingo/card-payments', 'bingo-card-payments.', ['auth', 'multiPermis
     'proof' => ['method' => 'get',  'uri' => '{payment}/proof', 'action' => 'proof'],
     'approve' => ['method' => 'post', 'uri' => '{payment}/approve', 'action' => 'approve'],
     'reject' => ['method' => 'post', 'uri' => '{payment}/reject',  'action' => 'reject'],
+    'reverse' => ['method' => 'post', 'uri' => '{payment}/reverse', 'action' => 'reverse'],
 ]);
 
 /*

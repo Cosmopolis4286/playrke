@@ -235,6 +235,25 @@ final class BingoCardPaymentReviewController extends Controller
     }
 
     /**
+     * Corrección: la comercializadora (o admin) revierte un pago ya aprobado,
+     * p. ej. aprobado por una agencia sin que el dinero llegara. La agencia no
+     * puede revertir sus propias aprobaciones.
+     */
+    public function reverse(Request $request, BingoCardPayment $payment) : JsonResponse
+    {
+        abort_if($this->reviewerRole() === 'subsidiary', 403);
+        $this->assertCanReview($payment);
+
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:300']]);
+
+        return $this->handleServiceJson(function() use ($payment, $data) {
+            $updated = $this->reviewService->reverse($payment, $data['reason'], (string) Auth::id(), $this->reviewerRole());
+
+            return ['data' => $updated];
+        });
+    }
+
+    /**
      * Regla de la comercializadora para los pagos que siguen pendientes
      * cuando inicia el sorteo (BingoPendingPaymentStartService):
      * rechazarlos con reembolso o mantenerlos en revisión.
