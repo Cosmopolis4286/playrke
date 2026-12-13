@@ -2,7 +2,6 @@
 defineProps<{
   allowLateJoin: boolean
   showLeaderboard: boolean
-  publicRoom: boolean
   allowPowerups: boolean
   pauseDisconnectThresholdPercent: number
 }>()
@@ -10,7 +9,6 @@ defineProps<{
 defineEmits<{
   'update:allowLateJoin': [value: boolean]
   'update:showLeaderboard': [value: boolean]
-  'update:publicRoom': [value: boolean]
   'update:allowPowerups': [value: boolean]
   'update:pauseDisconnectThresholdPercent': [value: number]
 }>()
@@ -44,18 +42,6 @@ defineEmits<{
         />
         <span class="ml-2 text-sm ass-text-secondary">
           Mostrar clasificación en tiempo real
-        </span>
-      </label>
-
-      <label class="flex items-center">
-        <input
-          :checked="publicRoom"
-          type="checkbox"
-          class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-          @change="$emit('update:publicRoom', ($event.target as HTMLInputElement).checked)"
-        />
-        <span class="ml-2 text-sm ass-text-secondary">
-          Sala pública (visible en el lobby)
         </span>
       </label>
 

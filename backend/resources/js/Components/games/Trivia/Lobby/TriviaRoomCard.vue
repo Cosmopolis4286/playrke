@@ -59,6 +59,7 @@ const mode = computed(() => GAME_MODES[props.room.game_mode])
             {{ room.title }}
           </p>
           <code class="font-mono text-[10px] text-slate-500">{{ room.code }}</code>
+          <span v-if="room.visibility === 'private'" class="ml-1.5 rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">🔒 Privada</span>
         </div>
         <span
           class="inline-flex shrink-0 items-center gap-1 rounded-full border-[1px] px-2 py-0.5 text-[10px] font-bold"

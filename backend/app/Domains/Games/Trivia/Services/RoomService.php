@@ -60,9 +60,14 @@ class RoomService implements RoomServiceInterface
         $gameModeId = $config['game_mode_id'] ?? null;
         $teamsConfig = $config['teams_config'] ?? null;
 
+        $visibility = $this->resolveVisibility($config['visibility'] ?? null);
+
         // Crear en base de datos
         $room = TriviaRoom::create([
-            'code' => $config['code'] ?? $this->generateRoomCode(),
+            'code' => $config['code'] ?? ($visibility === TriviaRoom::VISIBILITY_PRIVATE
+                ? app(TriviaPrivateRoomAccess::class)->generateCode()
+                : $this->generateRoomCode()),
+            'visibility' => $visibility,
             'title' => $config['title'] ?? 'Sala de Trivia',
             'description' => $config['description'] ?? null,
             'category' => $config['category'] ?? null,
@@ -437,6 +442,29 @@ class RoomService implements RoomServiceInterface
     }
 
     /**
+     * Emite un código de acceso nuevo para una sala privada: el enlace y el
+     * código anteriores dejan de servir (quien ya está dentro sigue dentro).
+     *
+     * @throws TriviaRoomException si la sala no es privada o ya no está en espera
+     */
+    public function regenerateAccessCode(string $roomId) : RoomDTO
+    {
+        $room = TriviaRoom::findOrFail($roomId);
+
+        if (! $room->isPrivate()) {
+            throw TriviaRoomException::roomNotPrivate();
+        }
+
+        if ($room->status !== 'waiting') {
+            throw TriviaRoomException::notEditableWhileActive();
+        }
+
+        $room->update(['code' => app(TriviaPrivateRoomAccess::class)->generateCode()]);
+
+        return $this->refreshRoomCache($roomId);
+    }
+
+    /**
      * Actualizar configuración de sala.
      */
     public function updateRoomConfig(string $roomId, array $config) : RoomDTO
@@ -471,6 +499,16 @@ class RoomService implements RoomServiceInterface
         }
         if (isset($config['max_players'])) {
             $updateData['max_players'] = $config['max_players'];
+        }
+        if (isset($config['visibility'])) {
+            $visibility = $this->resolveVisibility($config['visibility']);
+            $updateData['visibility'] = $visibility;
+
+            // Al volverse privada, el código actual ya pudo verse en el lobby:
+            // se emite uno nuevo, largo y no listado.
+            if ($visibility === TriviaRoom::VISIBILITY_PRIVATE && ! $room->isPrivate()) {
+                $updateData['code'] = app(TriviaPrivateRoomAccess::class)->generateCode();
+            }
         }
         if (array_key_exists('entry_fee', $config)) {
             $updateData['entry_fee'] = $config['entry_fee'];
@@ -511,20 +549,7 @@ class RoomService implements RoomServiceInterface
 
         $room->update($updateData);
 
-        // Invalidar el cache antes de releer: getRoom() prioriza Redis, que
-        // en este punto todavía tiene el DTO de antes del update — sin este
-        // borrado, getRoom() devuelve (y vuelve a guardar) el valor viejo,
-        // dejando la actualización invisible para cualquiera que lea vía Redis.
-        try {
-            Redis::del(self::KEY_PREFIX . $roomId);
-        } catch (Throwable) {
-            // Redis no disponible — getRoom() caerá al fallback de BD de todas formas.
-        }
-
-        $roomDto = $this->getRoom($roomId);
-        $this->saveRoomToRedis($roomDto);
-
-        return $roomDto;
+        return $this->refreshRoomCache($roomId);
     }
 
     /**
@@ -596,6 +621,33 @@ class RoomService implements RoomServiceInterface
         } while (TriviaRoom::where('code', $code)->exists());
 
         return $code;
+    }
+
+    /**
+     * Invalidar el cache antes de releer: getRoom() prioriza Redis, que tras un
+     * update todavía tiene el DTO de antes — sin este borrado, getRoom()
+     * devuelve (y vuelve a guardar) el valor viejo, dejando el cambio invisible
+     * para cualquiera que lea vía Redis.
+     */
+    private function refreshRoomCache(string $roomId) : RoomDTO
+    {
+        try {
+            Redis::del(self::KEY_PREFIX . $roomId);
+        } catch (Throwable) {
+            // Redis no disponible — getRoom() caerá al fallback de BD de todas formas.
+        }
+
+        $roomDto = $this->getRoom($roomId);
+        $this->saveRoomToRedis($roomDto);
+
+        return $roomDto;
+    }
+
+    private function resolveVisibility(?string $visibility) : string
+    {
+        return $visibility === TriviaRoom::VISIBILITY_PRIVATE
+            ? TriviaRoom::VISIBILITY_PRIVATE
+            : TriviaRoom::VISIBILITY_PUBLIC;
     }
 
     /**

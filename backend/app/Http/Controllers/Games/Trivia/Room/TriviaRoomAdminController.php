@@ -10,6 +10,7 @@ use App\Domains\Games\Trivia\Exceptions\Room\TriviaRoomException;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaRoomRefundService;
+use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Trivia\UpdateRoomRequest;
 use App\Models\Game;
@@ -230,6 +231,24 @@ final class TriviaRoomAdminController extends Controller
     }
 
     /**
+     * Sala privada: emitir un código de acceso nuevo.
+     * POST /trivia-rooms/{id}/regenerate-code
+     */
+    public function regenerateCode(string $id)
+    {
+        $room = TriviaRoom::findOrFail($id);
+        $this->authorize('update', $room);
+
+        try {
+            $this->roomService->regenerateAccessCode($id);
+        } catch (DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->back()->with('success', 'Código nuevo emitido. El enlace anterior ya no funciona.');
+    }
+
+    /**
      * Ver detalle de sala (con jugadores en tiempo real).
      */
     public function show(string $id) : Response
@@ -246,6 +265,11 @@ final class TriviaRoomAdminController extends Controller
 
         return Inertia::render('Games/Trivia/Admin/RoomsShow', [
             'room' => $room,
+            // Datos de invitación (solo salas privadas): el enlace lleva el código.
+            'invite' => $room->isPrivate() ? [
+                'code' => $room->code,
+                'url' => route('trivia.room.wait', ['code' => $room->code], true),
+            ] : null,
             'roomState' => $roomDto?->toArray(),
             'players' => array_map(fn ($p) => $p->toArray(), $players),
             'playerCount' => count($players),
@@ -264,6 +288,7 @@ final class TriviaRoomAdminController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
             'category' => 'nullable|string|max:50',
+            'visibility' => 'nullable|in:public,private',
             'game_mode' => ['required', \Illuminate\Validation\Rule::exists('mysql.game_modes', 'id')],
             'teams_config' => 'nullable|array',
             'teams_config.team_count' => 'nullable|integer|min:2|max:10',
@@ -322,6 +347,7 @@ final class TriviaRoomAdminController extends Controller
         try {
             $roomDto = $this->roomService->createRoom([
                 'host_id' => (string) auth()->id(),
+                'visibility' => $validated['visibility'] ?? 'public',
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
                 'category' => $validated['category'] ?? null,
@@ -346,7 +372,9 @@ final class TriviaRoomAdminController extends Controller
 
             return redirect()
                 ->route('trivia-rooms-admin.index')
-                ->with('success', 'Sala creada exitosamente. Código: ' . $roomDto->code);
+                ->with('success', ($validated['visibility'] ?? 'public') === 'private'
+                    ? 'Sala privada creada. Comparte su enlace o el código: ' . $roomDto->code
+                    : 'Sala creada exitosamente. Código: ' . $roomDto->code);
         } catch (Exception $e) {
             return redirect()
                 ->back()
@@ -392,6 +420,7 @@ final class TriviaRoomAdminController extends Controller
 
         try {
             $this->roomService->updateRoomConfig($id, [
+                'visibility' => $validated['visibility'] ?? null,
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
                 'category' => $validated['category'] ?? null,

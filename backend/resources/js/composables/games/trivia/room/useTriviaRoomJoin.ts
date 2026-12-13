@@ -95,7 +95,8 @@ export function useTriviaRoomJoin(deps: JoinDeps) {
           'X-Requested-With': 'XMLHttpRequest',
           'X-CSRF-TOKEN':     csrf,
         },
-        body: JSON.stringify({ team_id: selectedTeamId.value }),
+        // El código acompaña siempre: las salas privadas lo exigen y las públicas lo ignoran.
+        body: JSON.stringify({ team_id: selectedTeamId.value, code: room.code }),
       })
 
       const data = await res.json().catch(() => ({}))

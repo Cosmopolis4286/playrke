@@ -6,6 +6,8 @@ export interface LobbyRoom {
   description: string | null
   category: string | null
   status: 'waiting' | 'playing'
+  /** private: no sale en el lobby de los demás jugadores. */
+  visibility?: 'public' | 'private'
   game_mode: 'free_for_all' | 'teams' | 'duel'
   max_players: number
   current_players: number

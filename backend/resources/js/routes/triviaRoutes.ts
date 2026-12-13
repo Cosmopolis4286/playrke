@@ -12,6 +12,7 @@ export const triviaRoutes = {
     roomsEdit:    '/trivia-rooms/{id}/edit',
     roomsUpdate:  '/trivia-rooms/{id}',
     roomsDestroy: '/trivia-rooms/{id}',
+    roomsRegenerateCode: '/trivia-rooms/{id}/regenerate-code',
     participantsDispute: '/trivia-rooms/{roomId}/participants/{participantId}/dispute',
 
     // ── Admin: Banco de Preguntas ────────────────────────
@@ -27,6 +28,7 @@ export const triviaRoutes = {
 
     // ── Usuario: páginas de juego ────────────────────────
     lobby:       '/trivia/lobby',
+    joinCode:    '/trivia/join-code',
     roomLobby:    '/trivia/room/{code}/lobby',
     stats:       '/trivia/stats',
     leaderboard: '/trivia/leaderboard',

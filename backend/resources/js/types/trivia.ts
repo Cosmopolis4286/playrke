@@ -17,6 +17,8 @@ export interface Room {
   description?: string
   category?: string
   hostId: string
+  /** private: fuera del lobby, se entra con el código. */
+  visibility?: 'public' | 'private'
   status: 'waiting' | 'playing' | 'paused' | 'finished' | 'cancelled'
   gameMode?: GameMode
   maxPlayers: number

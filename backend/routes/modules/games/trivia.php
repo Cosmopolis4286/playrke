@@ -33,6 +33,8 @@ Route::prefix('trivia-rooms')->name('trivia-rooms-admin.')->middleware(['auth', 
     Route::put('/{id}', [TriviaRoomAdminController::class, 'update'])->name('update');
     Route::delete('/{id}', [TriviaRoomAdminController::class, 'destroy'])->name('destroy');
     Route::post('/{id}/force-close', [TriviaRoomAdminController::class, 'forceClose'])->name('force-close');
+    // Sala privada: emite un código nuevo (el enlace anterior deja de servir).
+    Route::post('/{id}/regenerate-code', [TriviaRoomAdminController::class, 'regenerateCode'])->name('regenerate-code');
 
     // Disputar/revertir un premio ya pagado (prize_status=claimed → disputed)
     Route::post('/{roomId}/participants/{participantId}/dispute', [TriviaPrizeDisputeController::class, 'store'])
@@ -87,8 +89,12 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
 // ── Players, admins y superadmins: lobby y sala de espera (solo observar) ─────
 Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'role:player,admin,superadmin'])->group(function() {
     Route::get('/lobby', [TriviaGameController::class, 'lobby'])->name('lobby');
-    Route::get('/room/{code}/lobby', [TriviaGameController::class, 'waitingRoom'])->name('room.wait');
-    Route::get('/room/{code}/state', [TriviaGameController::class, 'roomState'])->name('room.state');
+    // El código de una sala privada es su invitación: se limitan las consultas
+    // por código para que no se pueda adivinar probando.
+    Route::get('/room/{code}/lobby', [TriviaGameController::class, 'waitingRoom'])->middleware('throttle:60,1')->name('room.wait');
+    Route::get('/room/{code}/state', [TriviaGameController::class, 'roomState'])->middleware('throttle:120,1')->name('room.state');
+    // "Tengo un código": resuelve el código a su sala (los fallos se bloquean por usuario).
+    Route::post('/join-code', [TriviaGameController::class, 'joinByCode'])->middleware('throttle:20,1')->name('join-code');
 });
 
 // ── Todos los usuarios autenticados: alias de compatibilidad con el sidebar ────

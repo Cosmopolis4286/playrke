@@ -36,9 +36,11 @@ final class TriviaRoomException extends DomainException
         return new self("El banco tiene {$available} pregunta(s) activa(s) y la sala pide {$required}. Agrega preguntas o baja la cantidad.", 422);
     }
 
-    /**
-     * El nickname no cumple la longitud mínima/máxima requerida.
-     */
+    public static function invalidAccessCode() : self
+    {
+        return new self('Código de sala no válido.', 403);
+    }
+
     public static function invalidNickname() : self
     {
         return new self('El nickname debe tener entre 2 y 30 caracteres', 422);
@@ -106,6 +108,14 @@ final class TriviaRoomException extends DomainException
     }
 
     /**
+     * El nickname no cumple la longitud mínima/máxima requerida.
+     */
+    public static function roomNotPrivate() : self
+    {
+        return new self('Solo las salas privadas tienen código de acceso.', 422);
+    }
+
+    /**
      * Quien solicita iniciar el juego no es el anfitrión de la sala
      * (inicio manual — el inicio automático del sistema no pasa por aquí).
      */
@@ -128,5 +138,10 @@ final class TriviaRoomException extends DomainException
     public static function teamNotFound() : self
     {
         return new self('El equipo seleccionado no existe en esta sala', 404);
+    }
+
+    public static function tooManyCodeAttempts(int $minutes) : self
+    {
+        return new self("Demasiados intentos con códigos inválidos. Inténtalo de nuevo en {$minutes} min.", 429);
     }
 }

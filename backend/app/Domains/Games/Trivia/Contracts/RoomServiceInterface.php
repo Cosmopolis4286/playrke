@@ -55,6 +55,11 @@ interface RoomServiceInterface
     public function listPlayers(string $roomId) : array;
 
     /**
+     * Emitir un código de acceso nuevo para una sala privada en espera.
+     */
+    public function regenerateAccessCode(string $roomId) : RoomDTO;
+
+    /**
      * Actualizar configuración de la sala.
      */
     public function updateRoomConfig(string $roomId, array $config) : RoomDTO;
