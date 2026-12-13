@@ -127,6 +127,20 @@ final class ExternalPlayerLinkService
      * @param array $data Requiere: gameId, roomId, playerPhone, country,
      *                    creator, currency. Opcionales: roomUser, playerName, playerLastName.
      */
+    /**
+     * Vigencia del enlace: N días desde que la sala inicia (o desde hoy si ya
+     * inició/no tiene hora). Contada solo desde la compra, un enlace vendido
+     * para una sala de dentro de más de N días llegaba muerto al sorteo.
+     * `bingo:expire-external-links` lo acorta al terminar la sala.
+     */
+    private function expirationFor(string $roomId) : \Illuminate\Support\Carbon
+    {
+        $startsAt = (int) \Illuminate\Support\Facades\DB::table('bingo_rooms_config')->where('room_id', $roomId)->value('unix_date');
+        $base = $startsAt > now()->timestamp ? \Illuminate\Support\Carbon::createFromTimestamp($startsAt) : now();
+
+        return $base->addDays(ExternalPlayerLinkSettings::expirationDays());
+    }
+
     public function resolveOrCreatePlayer(array $data) : array
     {
         $roomUser = $data['roomUser'] ?? null;
@@ -193,7 +207,7 @@ final class ExternalPlayerLinkService
                 'identification' => null,
                 'phone' => (string) $playerPhone,
                 'purchase_code_id' => (string) $purchaseCode,
-                'expiration_date' => now()->addDays(ExternalPlayerLinkSettings::expirationDays()),
+                'expiration_date' => $this->expirationFor((string) $data['roomId']),
             ];
 
             $player = ExternalPlayer::create($dataPlayer);

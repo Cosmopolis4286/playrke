@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
+import { useTurnstile } from '@js/composables/common/useTurnstile'
 import '@fortawesome/fontawesome-free/css/all.min.css'
 
 /**
@@ -36,7 +37,7 @@ const props = defineProps<{
 
 const http = axios.create({
   baseURL: `/comprar/${props.token}`,
-  headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+  headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
 })
 
 // Página pública: siempre oscura, como la vitrina de salas.
@@ -59,22 +60,47 @@ const busy = ref(false)
 const access = reactive({
   country_id: props.countries.length === 1 ? props.countries[0].id : '',
   phone: '',
-  code: '',
+  code: ''
 })
 const buyer = reactive({ name: '', remainingUses: 0, expiresAt: '' as string | null })
 
+// Turnstile: el widget vive en el paso del código y se vuelve a montar cada
+// vez que se regresa a él (el contenedor se destruye al cambiar de paso).
+const { siteKey, token: turnstileToken, render: renderTurnstile, reset: resetTurnstile } = useTurnstile()
+const turnstileContainer = ref<HTMLElement | null>(null)
+
+async function mountTurnstile(): Promise<void> {
+  await nextTick()
+  if (turnstileContainer.value) await renderTurnstile(turnstileContainer.value)
+}
+
+onMounted(mountTurnstile)
+watch(step, (s) => { if (s === 'verify') void mountTurnstile() })
+
 async function verify(): Promise<void> {
   error.value = null
+  if (siteKey && !turnstileToken.value) {
+    error.value = 'Completa la verificación de seguridad.'
+    return
+  }
   busy.value = true
   try {
-    const { data } = await http.post('/verify', { ...access, code: access.code.trim() })
+    const { data } = await http.post('/verify', {
+      ...access,
+      code: access.code.trim(),
+      'cf-turnstile-response': turnstileToken.value || undefined
+    })
     buyer.name = data.buyer_name
     buyer.remainingUses = data.remaining_uses
     buyer.expiresAt = data.expires_at
     step.value = 'buy'
     await loadRooms()
   } catch (e: any) {
-    error.value = e?.response?.data?.message ?? 'No pudimos verificar tu código. Inténtalo de nuevo.'
+    error.value = e?.response?.data?.message
+      ?? e?.response?.data?.errors?.['cf-turnstile-response']?.[0]
+      ?? 'No pudimos verificar tu código. Inténtalo de nuevo.'
+    // El token de Turnstile es de un solo uso: pedir uno nuevo tras cada intento.
+    resetTurnstile()
   } finally {
     busy.value = false
   }
@@ -130,7 +156,7 @@ const purchase = reactive({
   paymentMethod: 'mobile_payment' as 'mobile_payment' | 'bank_transfer',
   receiptNumber: '',
   receiptImage: null as File | null,
-  paid: false,
+  paid: false
 })
 const QUICK = [1, 2, 5, 10]
 
@@ -237,14 +263,16 @@ function closesAt(r: BuyRoom): string | null {
   <main class="bbw">
     <div class="bbw__wrap">
       <header class="bbw__header">
-        <h1><i class="fas fa-ticket-alt"></i> Compra tus cartones</h1>
+        <h1><i class="fas fa-ticket-alt" /> Compra tus cartones</h1>
         <p>
-          Con <strong>{{ sellerName }}</strong><template v-if="commerceName && commerceName !== sellerName"> · {{ commerceName }}</template>
+          Con <strong>{{ sellerName }}</strong><template v-if="commerceName && commerceName !== sellerName">
+            · {{ commerceName }}
+          </template>
         </p>
       </header>
 
       <div v-if="error" class="bbw__alert bbw__alert--error" role="alert">
-        <i class="fas fa-exclamation-circle"></i><span>{{ error }}</span>
+        <i class="fas fa-exclamation-circle" /><span>{{ error }}</span>
       </div>
 
       <!-- ── Paso 1: código ── -->
@@ -255,13 +283,31 @@ function closesAt(r: BuyRoom): string | null {
         </p>
         <form @submit.prevent="verify">
           <label class="bbw__label" for="bbw-country">País</label>
-          <select id="bbw-country" v-model="access.country_id" class="bbw__input" required>
-            <option value="" disabled>Elige tu país</option>
-            <option v-for="c in countries" :key="c.id" :value="c.id">{{ c.name }}</option>
+          <select
+            id="bbw-country"
+            v-model="access.country_id"
+            class="bbw__input"
+            required
+          >
+            <option value="" disabled>
+              Elige tu país
+            </option>
+            <option v-for="c in countries" :key="c.id" :value="c.id">
+              {{ c.name }}
+            </option>
           </select>
 
           <label class="bbw__label" for="bbw-phone">Tu teléfono</label>
-          <input id="bbw-phone" v-model="access.phone" class="bbw__input" type="tel" inputmode="tel" autocomplete="tel" placeholder="El mismo con el que compraste" required />
+          <input
+            id="bbw-phone"
+            v-model="access.phone"
+            class="bbw__input"
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
+            placeholder="El mismo con el que compraste"
+            required
+          >
 
           <label class="bbw__label" for="bbw-code">Código de compra</label>
           <input
@@ -273,11 +319,13 @@ function closesAt(r: BuyRoom): string | null {
             autocapitalize="characters"
             placeholder="Ej. K7M2PQ9R"
             required
-          />
+          >
 
-          <button type="submit" class="bbw__btn bbw__btn--primary" :disabled="busy">
-            <span v-if="busy" class="spinner-border spinner-border-sm"></span>
-            <i v-else class="fas fa-unlock"></i> Continuar
+          <div v-if="siteKey" ref="turnstileContainer" class="bbw__turnstile" />
+
+          <button type="submit" class="bbw__btn bbw__btn--primary" :disabled="busy || (!!siteKey && !turnstileToken)">
+            <span v-if="busy" class="spinner-border spinner-border-sm" />
+            <i v-else class="fas fa-unlock" /> Continuar
           </button>
         </form>
       </section>
@@ -287,15 +335,27 @@ function closesAt(r: BuyRoom): string | null {
         <div class="bbw__buyer">
           <span>Hola, <strong>{{ buyer.name || 'cliente' }}</strong></span>
           <span class="bbw__muted">Te quedan {{ buyer.remainingUses }} compra(s) con tu código</span>
-          <button type="button" class="bbw__link" @click="exit">Salir</button>
+          <button type="button" class="bbw__link" @click="exit">
+            Salir
+          </button>
         </div>
 
         <section class="bbw__card">
           <h2>1. Elige la sala</h2>
-          <input v-model="date" class="bbw__input" type="date" :min="today" aria-label="Fecha de la sala" />
+          <input
+            v-model="date"
+            class="bbw__input"
+            type="date"
+            :min="today"
+            aria-label="Fecha de la sala"
+          >
 
-          <p v-if="loadingRooms" class="bbw__muted">Cargando salas…</p>
-          <p v-else-if="!rooms.length" class="bbw__muted">No hay salas a la venta para esta fecha.</p>
+          <p v-if="loadingRooms" class="bbw__muted">
+            Cargando salas…
+          </p>
+          <p v-else-if="!rooms.length" class="bbw__muted">
+            No hay salas a la venta para esta fecha.
+          </p>
           <div v-else class="bbw__rooms">
             <button
               v-for="r in rooms"
@@ -316,14 +376,46 @@ function closesAt(r: BuyRoom): string | null {
         <section v-if="selectedRoom" class="bbw__card">
           <h2>2. Cartones y pago</h2>
 
-          <p v-if="loadingPrice" class="bbw__muted">Calculando precio…</p>
+          <p v-if="loadingPrice" class="bbw__muted">
+            Calculando precio…
+          </p>
           <template v-else-if="price">
             <label class="bbw__label">Cantidad de cartones</label>
             <div class="bbw__qty">
-              <button type="button" class="bbw__step" :disabled="purchase.cardCount <= 1" @click="setCount(purchase.cardCount - 1)">−</button>
-              <input :value="purchase.cardCount" type="number" min="1" max="40" class="bbw__input bbw__input--qty" @change="setCount(Number(($event.target as HTMLInputElement).value))" />
-              <button type="button" class="bbw__step" :disabled="purchase.cardCount >= 40" @click="setCount(purchase.cardCount + 1)">+</button>
-              <button v-for="n in QUICK" :key="n" type="button" class="bbw__chip" :class="{ 'bbw__chip--on': purchase.cardCount === n }" @click="setCount(n)">{{ n }}</button>
+              <button
+                type="button"
+                class="bbw__step"
+                :disabled="purchase.cardCount <= 1"
+                @click="setCount(purchase.cardCount - 1)"
+              >
+                −
+              </button>
+              <input
+                :value="purchase.cardCount"
+                type="number"
+                min="1"
+                max="40"
+                class="bbw__input bbw__input--qty"
+                @change="setCount(Number(($event.target as HTMLInputElement).value))"
+              >
+              <button
+                type="button"
+                class="bbw__step"
+                :disabled="purchase.cardCount >= 40"
+                @click="setCount(purchase.cardCount + 1)"
+              >
+                +
+              </button>
+              <button
+                v-for="n in QUICK"
+                :key="n"
+                type="button"
+                class="bbw__chip"
+                :class="{ 'bbw__chip--on': purchase.cardCount === n }"
+                @click="setCount(n)"
+              >
+                {{ n }}
+              </button>
             </div>
 
             <div class="bbw__total">
@@ -333,29 +425,59 @@ function closesAt(r: BuyRoom): string | null {
 
             <label class="bbw__label">¿Cómo pagaste?</label>
             <div class="bbw__chips">
-              <button type="button" class="bbw__chip" :class="{ 'bbw__chip--on': purchase.paymentMethod === 'mobile_payment' }" @click="purchase.paymentMethod = 'mobile_payment'">
-                <i class="fas fa-mobile-alt"></i> Pago móvil
+              <button
+                type="button"
+                class="bbw__chip"
+                :class="{ 'bbw__chip--on': purchase.paymentMethod === 'mobile_payment' }"
+                @click="purchase.paymentMethod = 'mobile_payment'"
+              >
+                <i class="fas fa-mobile-alt" /> Pago móvil
               </button>
-              <button type="button" class="bbw__chip" :class="{ 'bbw__chip--on': purchase.paymentMethod === 'bank_transfer' }" @click="purchase.paymentMethod = 'bank_transfer'">
-                <i class="fas fa-university"></i> Transferencia
+              <button
+                type="button"
+                class="bbw__chip"
+                :class="{ 'bbw__chip--on': purchase.paymentMethod === 'bank_transfer' }"
+                @click="purchase.paymentMethod = 'bank_transfer'"
+              >
+                <i class="fas fa-university" /> Transferencia
               </button>
             </div>
-            <p class="bbw__muted">Paga el total a los datos de pago que te dio {{ sellerName }} y sube el comprobante.</p>
+            <p class="bbw__muted">
+              Paga el total a los datos de pago que te dio {{ sellerName }} y sube el comprobante.
+            </p>
 
             <label class="bbw__label" for="bbw-ref">Número de referencia</label>
-            <input id="bbw-ref" v-model="purchase.receiptNumber" class="bbw__input" maxlength="100" autocomplete="off" placeholder="Ej. 00123456" />
+            <input
+              id="bbw-ref"
+              v-model="purchase.receiptNumber"
+              class="bbw__input"
+              maxlength="100"
+              autocomplete="off"
+              placeholder="Ej. 00123456"
+            >
 
             <label class="bbw__label" for="bbw-file">Foto del comprobante (JPG o PNG, máx. 2 MB)</label>
-            <input id="bbw-file" class="bbw__input" type="file" accept="image/png,image/jpeg" @change="onFile" />
+            <input
+              id="bbw-file"
+              class="bbw__input"
+              type="file"
+              accept="image/png,image/jpeg"
+              @change="onFile"
+            >
 
             <label class="bbw__check">
-              <input v-model="purchase.paid" type="checkbox" />
+              <input v-model="purchase.paid" type="checkbox">
               <span>Ya pagué <strong>{{ price.currency_symbol }} {{ money(total) }}</strong>.</span>
             </label>
 
-            <button type="button" class="bbw__btn bbw__btn--primary" :disabled="!canSubmit" @click="submit">
-              <span v-if="busy" class="spinner-border spinner-border-sm"></span>
-              <i v-else class="fas fa-check"></i> Comprar {{ purchase.cardCount }} cartón(es)
+            <button
+              type="button"
+              class="bbw__btn bbw__btn--primary"
+              :disabled="!canSubmit"
+              @click="submit"
+            >
+              <span v-if="busy" class="spinner-border spinner-border-sm" />
+              <i v-else class="fas fa-check" /> Comprar {{ purchase.cardCount }} cartón(es)
             </button>
           </template>
         </section>
@@ -363,17 +485,26 @@ function closesAt(r: BuyRoom): string | null {
 
       <!-- ── Listo ── -->
       <section v-else-if="step === 'done' && result" class="bbw__card bbw__card--done">
-        <i class="fas fa-check-circle bbw__done-icon"></i>
+        <i class="fas fa-check-circle bbw__done-icon" />
         <h2>¡Recibimos tu compra!</h2>
         <p>{{ result.message }}</p>
         <a v-if="result.playerLink" :href="result.playerLink" class="bbw__btn bbw__btn--primary">
-          <i class="fas fa-th"></i> Ver mis cartones
+          <i class="fas fa-th" /> Ver mis cartones
         </a>
-        <p class="bbw__muted">Guarda ese enlace: ahí verás tus cartones y el sorteo.</p>
-        <button v-if="buyer.remainingUses > 0" type="button" class="bbw__btn" @click="buyAgain">
+        <p class="bbw__muted">
+          Guarda ese enlace: ahí verás tus cartones y el sorteo.
+        </p>
+        <button
+          v-if="buyer.remainingUses > 0"
+          type="button"
+          class="bbw__btn"
+          @click="buyAgain"
+        >
           Comprar más ({{ buyer.remainingUses }} compra(s) disponibles)
         </button>
-        <p v-else class="bbw__muted">Usaste todas las compras de tu código. Pídele uno nuevo a {{ sellerName }}.</p>
+        <p v-else class="bbw__muted">
+          Usaste todas las compras de tu código. Pídele uno nuevo a {{ sellerName }}.
+        </p>
       </section>
     </div>
   </main>
@@ -411,6 +542,7 @@ function closesAt(r: BuyRoom): string | null {
   font-size: 15px;
 }
 .bbw__input:focus { outline: 2px solid #818cf8; outline-offset: 1px; }
+.bbw__turnstile { margin: 14px 0 4px; display: flex; justify-content: center; }
 .bbw__input--code { text-transform: uppercase; letter-spacing: 3px; font-family: ui-monospace, monospace; }
 .bbw__input--qty { width: 70px; text-align: center; }
 .bbw__btn {

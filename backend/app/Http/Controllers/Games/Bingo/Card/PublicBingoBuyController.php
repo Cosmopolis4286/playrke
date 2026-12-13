@@ -197,6 +197,14 @@ final class PublicBingoBuyController extends Controller
             'country_id' => ['required', 'string'],
             'phone' => ['required', 'string', 'max:25'],
             'code' => ['required', 'string', 'max:20'],
+            // Turnstile ANTES de contar intentos: un bot sin captcha resuelto no
+            // llega a bloquear (por teléfono) a un comprador legítimo, y adivinar
+            // códigos exige resolver un challenge por intento. Falla abierto sin
+            // TURNSTILE_SECRET_KEY (local/testing).
+            'cf-turnstile-response' => [
+                config('services.turnstile.secret_key') ? 'required' : 'nullable',
+                new \App\Rules\CloudflareTurnstile($request->ip()),
+            ],
         ]);
 
         $max = (int) config('sellers.purchase_codes.max_failed_attempts');
