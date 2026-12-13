@@ -88,7 +88,8 @@ final class BingoCardPaymentReviewController extends Controller
                 'room.status:id,code,label',
                 'room.config:id,room_id,unix_date',
                 'seller:id,username,first_name,last_name',
-                'externalPlayer:id,first_name,last_name,phone',
+                'externalPlayer:id,first_name,last_name,phone,link,country_id',
+                'externalPlayer.country:id,iso_code_2',
                 'cardLot:id,card_count,commerce_id',
                 'currency',
             ])
@@ -124,6 +125,8 @@ final class BingoCardPaymentReviewController extends Controller
                 'external_player' => $p->externalPlayer ? [
                     'name' => trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}"),
                     'phone' => $p->externalPlayer->phone,
+                    'country_iso2' => $p->externalPlayer->country?->iso_code_2,
+                    'game_url' => $p->externalPlayer->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
                 ] : null,
                 'card_count' => $p->cardLot?->card_count,
                 'payment_amount' => (float) $p->payment_amount,
@@ -190,14 +193,13 @@ final class BingoCardPaymentReviewController extends Controller
             : collect();
 
         // Pagos aprobados en los últimos días, para poder corregirlos (revertir).
-        // La agencia no revierte sus propias aprobaciones: no ve la lista.
-        $recentApproved = $this->reviewerRole() === 'subsidiary'
-            ? collect()
-            : BingoCardPayment::query()
+        // La agencia ve la lista (para avisar al comprador) pero no puede revertir.
+        $canReverse = $this->reviewerRole() !== 'subsidiary';
+        $recentApproved = BingoCardPayment::query()
                 ->where('payment_status', 'APPROVED')
                 ->where('processed_at', '>=', now()->subDays(3))
                 ->when($allowed !== null, fn ($q) => $q->whereIn('seller_user_id', $allowed))
-                ->with(['room:id,uuid_code', 'seller:id,username', 'externalPlayer:id,first_name,last_name', 'currency'])
+                ->with(['room:id,uuid_code', 'seller:id,username', 'externalPlayer:id,first_name,last_name,phone,link,country_id', 'externalPlayer.country:id,iso_code_2', 'cardLot:id,card_count', 'currency'])
                 ->latest('processed_at')
                 ->limit(50)
                 ->get()
@@ -206,10 +208,15 @@ final class BingoCardPaymentReviewController extends Controller
                     'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
                     'seller_name' => $p->seller?->username,
                     'buyer' => $p->externalPlayer ? trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}") : null,
+                    'phone' => $p->externalPlayer?->phone,
+                    'country_iso2' => $p->externalPlayer?->country?->iso_code_2,
+                    'game_url' => $p->externalPlayer?->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
+                    'card_count' => $p->cardLot?->card_count,
                     'amount_label' => $p->currency
                         ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
                         : number_format((float) $p->payment_amount, 2, ',', '.'),
                     'reviewed_by_role' => $p->reviewed_by_role,
+                    'can_reverse' => $canReverse,
                     'processed_at' => $p->processed_at?->toIso8601String(),
                 ])
                 ->values();
