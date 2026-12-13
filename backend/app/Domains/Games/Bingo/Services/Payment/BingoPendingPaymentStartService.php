@@ -109,6 +109,8 @@ final class BingoPendingPaymentStartService
 
         $result = ['rejected' => 0, 'kept' => 0, 'failed' => 0];
 
+        $this->flagWithoutReviewer($payments);
+
         foreach ($this->groupByReviewer($payments) as $reviewerUserId => $byRoom) {
             $policy = Commerce::where('user_id', $reviewerUserId)->value('pending_payment_policy') ?? Commerce::PENDING_POLICY_KEEP;
 
@@ -151,6 +153,37 @@ final class BingoPendingPaymentStartService
         }
 
         return $result;
+    }
+
+    /**
+     * Pagos pendientes cuyo vendedor ya no tiene comercializadora resoluble
+     * (jerarquía rota o vendedor reasignado): groupByReviewer() los descartaba
+     * en silencio, así que ni se rechazaban ni se avisaba a nadie y el
+     * comprador quedaba con cartones ocultos para siempre. Se marcan y se abre
+     * una alerta de conciliación para que un admin decida.
+     *
+     * @param Collection<int, BingoCardPayment> $payments
+     */
+    private function flagWithoutReviewer(Collection $payments) : void
+    {
+        foreach ($payments as $payment) {
+            if ($this->reviewerUserId($payment) !== null) {
+                continue;
+            }
+
+            BingoCardPayment::whereKey($payment->id)->whereNull('pending_at_start_at')->update(['pending_at_start_at' => now()]);
+
+            app(\App\Services\Platform\FinancialReconciliationService::class)->record(
+                type: \App\Models\Platform\FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER,
+                message: "El pago #{$payment->id} de la sala #{$payment->room_id} sigue pendiente tras iniciar el sorteo y no tiene comercializadora que lo revise: aprobarlo o rechazarlo a mano.",
+                amount: (float) $payment->payment_amount,
+                currencyId: $payment->currency_id ? (string) $payment->currency_id : null,
+                roomId: (string) $payment->room_id,
+                lotId: $payment->card_lot_id ? (string) $payment->card_lot_id : null,
+                idempotencyKey: "bingo-payment-no-reviewer-{$payment->id}",
+                details: ['payment_id' => (string) $payment->id, 'seller_user_id' => (string) $payment->seller_user_id],
+            );
+        }
     }
 
     /** @return array{alerted: int, rejected: int, kept: int, failed: int} */

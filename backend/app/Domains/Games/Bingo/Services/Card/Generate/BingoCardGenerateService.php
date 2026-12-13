@@ -187,7 +187,25 @@ final class BingoCardGenerateService
         //    chequeo de duplicado antes de que ninguno comiteara. Sin
         //    comprobante (efectivo) no hay nada que deduplicar.
         if ($receiptNumber === null) {
-            $result = $this->runSaleTransaction($cardOrder);
+            // Efectivo: sin comprobante no hay dedupe natural, y un doble clic o
+            // un reintento de red registraba (y cobraba comisión por) dos ventas.
+            // Una venta idéntica dentro de la misma ventana se rechaza.
+            $dedupeKey = 'bingo:pos-dedupe:' . sha1(implode('|', [
+                Auth::id(), $room->id, preg_replace('/\D+/', '', (string) $dto->playerPhone), $dto->cardCount, $dto->paymentMethod,
+            ]));
+
+            if (! Cache::add($dedupeKey, 1, 8)) {
+                throw BingoCardGenerateException::duplicateSubmission();
+            }
+
+            try {
+                $result = $this->runSaleTransaction($cardOrder);
+            } catch (Throwable $e) {
+                // La venta no se registró: el vendedor puede reintentar de inmediato.
+                Cache::forget($dedupeKey);
+
+                throw $e;
+            }
         } else {
             $networkUserIds = $commerceModel->networkUserIds();
             $lock = Cache::lock('bingo:receipt:' . $commerce . ':' . sha1($receiptNumber), 30);
