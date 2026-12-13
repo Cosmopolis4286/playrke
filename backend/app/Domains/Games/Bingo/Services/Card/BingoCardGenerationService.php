@@ -30,6 +30,9 @@ use Throwable;
  */
 final class BingoCardGenerationService
 {
+    /** Comprobantes escritos en la venta en curso; se borran si la transacción se revierte. */
+    private array $storedProofs = [];
+
     private BingoCardManagementService $cardManagement;
     private CommissionCalculationService $commissionCalculation;
     private RoomMetricsService $roomMetrics;
@@ -60,9 +63,22 @@ final class BingoCardGenerationService
     {
         // El lockForUpdate solo protege si existe una transacción activa.
         // Encerrar el flujo completo evita ventas/contadores parciales concurrentes.
-        return DB::transaction(function () use ($cardOrder) : array {
-            return $this->generateCardsWithinTransaction($cardOrder);
-        }, 3);
+        $this->storedProofs = [];
+
+        try {
+            return DB::transaction(function () use ($cardOrder) : array {
+                // Un reintento por deadlock vuelve a guardar el comprobante: el
+                // archivo del intento revertido ya no tiene fila que lo referencie.
+                $this->purgeStoredProofs();
+
+                return $this->generateCardsWithinTransaction($cardOrder);
+            }, 3);
+        } catch (Throwable $e) {
+            // Rollback: el comprobante ya está en disco pero su fila no existe.
+            $this->purgeStoredProofs();
+
+            throw $e;
+        }
     }
 
     private function generateCardsWithinTransaction(array $cardOrder) : array
@@ -237,13 +253,20 @@ final class BingoCardGenerationService
             // ExternalPlayerParticipation, patrón polimórfico manual como Audit,
             // pensado para reusarse en otros juegos además de Bingo).
             if (isset($cardOrder['externalPlayerId']) && $cardOrder['externalPlayerId']) {
-                foreach ($cardIds as $cardId) {
-                    \App\Models\Roles\Player\External\ExternalPlayerParticipation::recordFor(
-                        $cardOrder['externalPlayerId'],
-                        \App\Domains\Games\Bingo\Models\Card\BingoCard::class,
-                        $cardId,
-                    );
-                }
+                // Un solo INSERT para todo el lote (antes uno por cartón, con la
+                // fila de la sala bloqueada durante toda la venta).
+                $now = now();
+                \App\Models\Roles\Player\External\ExternalPlayerParticipation::insert(array_map(
+                    fn ($cardId) => [
+                        'id' => \App\Models\Roles\Player\External\ExternalPlayerParticipation::generateSnowflakeId(),
+                        'external_player_id' => $cardOrder['externalPlayerId'],
+                        'participable_type' => \App\Domains\Games\Bingo\Models\Card\BingoCard::class,
+                        'participable_id' => json_encode($cardId),
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ],
+                    $cardIds,
+                ));
             }
 
             // Los contadores de participantes/cartones se reconstruyen desde los lotes
@@ -278,6 +301,19 @@ final class BingoCardGenerationService
         } catch (Throwable $e) {
             throw new DomainException('Error en generación de cartones: ' . $e->getMessage());
         }
+    }
+
+    private function purgeStoredProofs() : void
+    {
+        foreach ($this->storedProofs as $path) {
+            try {
+                \Illuminate\Support\Facades\Storage::disk(BingoCardPayment::PROOF_DISK)->delete($path);
+            } catch (Throwable $e) {
+                Log::warning('No se pudo borrar un comprobante huérfano', ['path' => $path, 'error' => $e->getMessage()]);
+            }
+        }
+
+        $this->storedProofs = [];
     }
 
     /**
@@ -323,6 +359,8 @@ final class BingoCardGenerationService
                 if (! $paymentProof) {
                     throw new RuntimeException('No se pudo almacenar el comprobante.');
                 }
+
+                $this->storedProofs[] = $paymentProof;
             }
 
             // El pago de un ExternalPlayer (comprador sin cuenta, vía vendedor)

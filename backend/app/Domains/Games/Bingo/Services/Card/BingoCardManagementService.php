@@ -145,7 +145,7 @@ class BingoCardManagementService
     {
         // Hash opaco de trazabilidad — NO es un identificador de deduplicación de números.
         // microtime() garantiza unicidad entre cartones del mismo lote aunque los números coincidan.
-        $data = $roomId . $roomUserId . json_encode($numbers) . microtime(true);
+        $data = $roomId . $roomUserId . json_encode($numbers) . microtime(true) . bin2hex(random_bytes(8));
 
         return hash('sha256', $data);
     }
@@ -153,7 +153,8 @@ class BingoCardManagementService
     private function generateSerialNumber() : string
     {
         // Str::uuid() usa random_bytes() — entropía criptográfica, sin colisiones bajo carga concurrente.
-        // uniqid() tenía resolución de microsegundos: dos workers en el mismo µs generaban el mismo serial.
-        return 'BINGO-' . strtoupper(substr(\Illuminate\Support\Str::uuid()->toString(), 0, 13));
+        // 16 dígitos hex (64 bits): con 12 (48 bits) la paradoja del cumpleaños hacía
+        // probable una colisión (y una compra fallida por el índice único) a ~10^7 cartones.
+        return 'BINGO-' . strtoupper(substr(\Illuminate\Support\Str::uuid()->toString(), 0, 18));
     }
 }

@@ -45,6 +45,21 @@ class RetryFailedBingoPrizePayoutsCommand extends Command
                     'count' => $exhausted,
                     'max_attempts' => PrizePayoutRetryPolicy::MAX_ATTEMPTS,
                 ]);
+
+                // Un premio que agotó los reintentos no puede quedarse solo en el
+                // log: el ganador no cobra hasta que alguien lo resuelva. La alerta
+                // es idempotente por premio, así que no se duplica cada 5 minutos.
+                BingoCardPrize::whereIn('id', $exhaustedPrizeIds)->get()->each(
+                    fn (BingoCardPrize $prize) => app(\App\Services\Platform\FinancialReconciliationService::class)->record(
+                        type: \App\Models\Platform\FinancialReconciliationItem::TYPE_BINGO_PRIZE_PAYOUT_EXHAUSTED,
+                        message: "El premio #{$prize->id} de la sala #{$prize->room_id} agotó los reintentos de pago: acreditarlo o resolverlo a mano.",
+                        amount: (float) $prize->local_amount,
+                        currencyId: $prize->currency_id ? (string) $prize->currency_id : null,
+                        roomId: (string) $prize->room_id,
+                        idempotencyKey: "bingo-prize-payout-exhausted-{$prize->id}",
+                        details: ['card_prize_id' => (string) $prize->id, 'prize_status' => $prize->prize_status],
+                    ),
+                );
             }
 
             // 'processing' incluido: payout() reconoce estados intermedios y

@@ -63,4 +63,24 @@ class BingoHardeningTest extends TestCase
             }
         }
     }
+
+    #[Test]
+    public function serial_y_hash_de_los_cartones_son_unicos_y_con_64_bits_de_entropia() : void
+    {
+        $service = app(\App\Domains\Games\Bingo\Services\Card\BingoCardManagementService::class);
+        $serial = new \ReflectionMethod($service, 'generateSerialNumber');
+        $hash = new \ReflectionMethod($service, 'generateCardHash');
+
+        $serials = [];
+        $hashes = [];
+        for ($i = 0; $i < 500; $i++) {
+            $serials[] = $serial->invoke($service);
+            $hashes[] = $hash->invoke($service, '1', '2', [[1, 2]]);
+        }
+
+        $this->assertCount(500, array_unique($serials));
+        $this->assertCount(500, array_unique($hashes), 'Mismos números y microtime: el hash no puede repetirse');
+        $this->assertMatchesRegularExpression('/^BINGO-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}$/', $serials[0]);
+        $this->assertLessThanOrEqual(30, strlen($serials[0]), 'Cabe en la columna serial_number');
+    }
 }
