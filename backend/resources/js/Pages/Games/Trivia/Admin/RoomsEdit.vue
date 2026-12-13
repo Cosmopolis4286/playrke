@@ -9,6 +9,7 @@ import { useTriviaPrizeRules } from '@js/composables/games/trivia/admin/useTrivi
 import { useTriviaRoomEditValidation } from '@js/composables/games/trivia/admin/useTriviaRoomEditValidation'
 import FeeByCurrencyEditor from '@js/Components/games/Trivia/Admin/RoomForm/FeeByCurrencyEditor.vue'
 import PrizeConfigSection from '@js/Components/games/Trivia/Admin/RoomForm/PrizeConfigSection.vue'
+import RoomVisibilityField from '@js/Components/games/Trivia/Admin/RoomForm/RoomVisibilityField.vue'
 import ScheduledAtField from '@js/Components/games/Trivia/Admin/RoomForm/ScheduledAtField.vue'
 
 interface Currency { id: string; symbol: string; name: string; iso_code: string }
@@ -26,7 +27,11 @@ const { feeByCurrency, toggleCurrency, getCurrencyById, setFee } =
 const { prizePayouts, addPrizePayout, removePrizePayout } =
   useTriviaPrizePayouts(initPrizePayoutsFromRoom(props.room))
 
+// Una sala que ya era privada conserva su código al guardar.
+const wasPrivate = (props.room as Record<string, any>).visibility === 'private'
+
 const form = useForm({
+  visibility: (wasPrivate ? 'private' : 'public') as 'public' | 'private',
   title: props.room.title,
   description: props.room.description || '',
   category: props.room.category || '',
@@ -192,6 +197,8 @@ const submit = () => {
             </datalist>
             <p v-if="form.errors.category" class="mt-1 text-sm text-red-600">{{ form.errors.category }}</p>
           </div>
+
+          <RoomVisibilityField v-model="form.visibility" :changes-code="!wasPrivate" />
 
           <!-- Max Players -->
           <div>

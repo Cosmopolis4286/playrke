@@ -7,6 +7,7 @@ import { useTriviaFeeByCurrency } from '@js/composables/games/trivia/admin/useTr
 import { useTriviaPrizePayouts, type PrizePayout } from '@js/composables/games/trivia/admin/useTriviaPrizePayouts'
 import { useTriviaPrizeRules } from '@js/composables/games/trivia/admin/useTriviaPrizeRules'
 import GameModeSection from '@js/Components/games/Trivia/Admin/RoomForm/GameModeSection.vue'
+import RoomVisibilityField from '@js/Components/games/Trivia/Admin/RoomForm/RoomVisibilityField.vue'
 import GameSettingsSection from '@js/Components/games/Trivia/Admin/RoomForm/GameSettingsSection.vue'
 import FeeByCurrencyEditor from '@js/Components/games/Trivia/Admin/RoomForm/FeeByCurrencyEditor.vue'
 import PrizeConfigSection from '@js/Components/games/Trivia/Admin/RoomForm/PrizeConfigSection.vue'
@@ -28,6 +29,7 @@ const { feeByCurrency, toggleCurrency, getCurrencyById, setFee } = useTriviaFeeB
 const { prizePayouts, addPrizePayout, removePrizePayout } = useTriviaPrizePayouts()
 
 const form = useForm({
+  visibility: 'public' as 'public' | 'private',
   title: '',
   description: '',
   category: '',
@@ -53,7 +55,6 @@ const form = useForm({
   settings: {
     allow_late_join: false,
     show_leaderboard: true,
-    public_room: true,
     allow_powerups: false,
     pause_disconnect_threshold_percent: 0,
   },
@@ -193,6 +194,8 @@ const submit = () => {
             <p class="mt-1 text-xs rc-text-muted">Opcional. Escribe o elige una categoría existente.</p>
           </div>
 
+          <RoomVisibilityField v-model="form.visibility" />
+
           <GameModeSection
             :game-modes="gameModes"
             :game-mode="form.game_mode"
@@ -296,12 +299,10 @@ const submit = () => {
           <AdvancedSettingsSection
             :allow-late-join="form.settings.allow_late_join"
             :show-leaderboard="form.settings.show_leaderboard"
-            :public-room="form.settings.public_room"
             :allow-powerups="form.settings.allow_powerups"
             :pause-disconnect-threshold-percent="form.settings.pause_disconnect_threshold_percent"
             @update:allow-late-join="form.settings.allow_late_join = $event"
             @update:show-leaderboard="form.settings.show_leaderboard = $event"
-            @update:public-room="form.settings.public_room = $event"
             @update:allow-powerups="form.settings.allow_powerups = $event"
             @update:pause-disconnect-threshold-percent="form.settings.pause_disconnect_threshold_percent = $event"
           />

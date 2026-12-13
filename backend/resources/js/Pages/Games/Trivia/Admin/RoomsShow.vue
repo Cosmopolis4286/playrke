@@ -4,6 +4,7 @@ import axios from 'axios'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { showToast } from '@js/utils/toast'
+import RoomInvitePanel from '@js/Components/games/Trivia/Admin/RoomInvitePanel.vue'
 
 interface RoomShowPlayer {
   player_id: string
@@ -27,6 +28,8 @@ const props = defineProps<{
   players: RoomShowPlayer[]
   playerCount: number
   winners: RoomWinner[]
+  /** Enlace y código de invitación; solo existe en salas privadas. */
+  invite: { code: string; url: string } | null
 }>()
 
 const disputeForm = useForm({ reason: '' })
@@ -168,6 +171,15 @@ const formatTime = (timestamp: number | null) => {
           </button>
         </div>
       </div>
+
+      <RoomInvitePanel
+        v-if="invite"
+        class="mb-6"
+        :room-id="String(room.id)"
+        :room-title="room.title"
+        :invite="invite"
+        :can-regenerate="room.status === 'waiting'"
+      />
 
       <!-- Stats Grid -->
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
@@ -326,8 +338,8 @@ const formatTime = (timestamp: number | null) => {
             </h3>
             <div class="space-y-3 text-sm">
               <div class="flex justify-between">
-                <span class="rs-text-muted">Pública:</span>
-                <span class="font-medium">{{ room.settings?.public_room ? 'Sí' : 'No' }}</span>
+                <span class="rs-text-muted">Visibilidad:</span>
+                <span class="font-medium">{{ room.visibility === 'private' ? '🔒 Privada' : 'Pública' }}</span>
               </div>
               <div class="flex justify-between">
                 <span class="rs-text-muted">Permitir tarde:</span>

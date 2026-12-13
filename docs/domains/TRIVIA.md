@@ -120,6 +120,36 @@ manualmente vía `TriviaServiceProvider::boot()` con `loadMigrationsFrom()`
 
 ---
 
+## Salas privadas
+
+Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
+
+- **El código es la invitación.** Las privadas usan un código de 8 caracteres
+  (31 símbolos sin 0/O/1/I/L, ≈ 8,5·10¹¹ combinaciones) generado por
+  `TriviaPrivateRoomAccess`; las públicas conservan el de 6. El enlace
+  `/trivia/room/{código}/lobby` es la invitación.
+- **Fuera del lobby.** `lobby()` oculta las privadas (lista, categorías,
+  contadores y búsqueda por código) salvo a su anfitrión y a quien ya está
+  inscrito.
+- **"Tengo un código".** `POST /trivia/join-code` resuelve el código (ignora
+  mayúsculas, espacios y guiones) y lleva a la sala de espera.
+- **Unirse exige el código.** `POST /trivia-game/room/{id}/join` verifica el
+  código de las salas privadas: el id de sala es predecible y no prueba nada.
+  Entran sin código el anfitrión, los administradores y quien ya estaba dentro.
+- **Anti-adivinación.** 5 códigos inválidos bloquean al usuario 15 min (también
+  por la vía de unirse por id); acertar limpia el contador. Las rutas de la
+  sala de espera tienen `throttle`.
+- **Administración.** Crear/editar elige la visibilidad. Al volver privada una
+  sala pública se emite un código nuevo (el anterior ya pudo verse en el lobby).
+  El detalle de una privada muestra el enlace y el código, con copiar y
+  compartir por WhatsApp/Telegram, y "Emitir código nuevo" (solo en espera)
+  invalida el enlace anterior. El ajuste antiguo `settings.public_room` no hacía
+  nada y se eliminó.
+- **Quién crea salas.** Hoy solo administradores; que un jugador cree sus
+  propias salas gratuitas es el paso siguiente.
+
+---
+
 ## Comandos de mantenimiento (cron)
 
 | Comando | Frecuencia | Función |

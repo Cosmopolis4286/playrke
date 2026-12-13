@@ -91,6 +91,19 @@ class QuestionDTO
     }
 
     /**
+     * Instante (ms epoch del servidor) en que vence el tiempo base de la
+     * pregunta, sin bonus individuales (power-up extra_time).
+     */
+    public function deadlineMs() : ?int
+    {
+        if ($this->serverTimestampMs === null) {
+            return null;
+        }
+
+        return (int) round($this->serverTimestampMs + $this->timeLimitSeconds * 1000);
+    }
+
+    /**
      * Versión segura para enviar a clientes (sin respuesta correcta).
      */
     public function forClient() : array
@@ -110,19 +123,6 @@ class QuestionDTO
             'started_at_ms' => $this->serverTimestampMs !== null ? (int) round($this->serverTimestampMs) : null,
             'deadline_ms' => $this->deadlineMs(),
         ];
-    }
-
-    /**
-     * Instante (ms epoch del servidor) en que vence el tiempo base de la
-     * pregunta, sin bonus individuales (power-up extra_time).
-     */
-    public function deadlineMs() : ?int
-    {
-        if ($this->serverTimestampMs === null) {
-            return null;
-        }
-
-        return (int) round($this->serverTimestampMs + $this->timeLimitSeconds * 1000);
     }
 
     /**

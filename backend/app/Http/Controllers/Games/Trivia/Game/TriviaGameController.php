@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Games\Trivia\Game;
 use App\Domains\Games\Trivia\Actions\JoinRoomAction;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\RoomService;
+use App\Domains\Games\Trivia\Services\TriviaPrivateRoomAccess;
 use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
@@ -68,6 +69,16 @@ final class TriviaGameController extends Controller
         }
 
         // Validar equipo si el modo lo requiere
+        // Sala privada: el código es la invitación. Quien ya estaba inscrito
+        // pasó antes; el anfitrión y los administradores entran siempre.
+        try {
+            app(TriviaPrivateRoomAccess::class)->assertCanJoin($room, $user, $request->input('code'));
+        } catch (DomainException $e) {
+            return $request->expectsJson()
+                ? response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus())
+                : back()->with('error', $e->getMessage());
+        }
+
         $teamId = $request->input('team_id') ?: null;
         if ($room->usesTeams() && ! $teamId) {
             return $request->expectsJson()
@@ -117,6 +128,23 @@ final class TriviaGameController extends Controller
     }
 
     /**
+     * "Tengo un código": lleva a la sala de espera de la sala con ese código.
+     * POST /trivia/join-code
+     */
+    public function joinByCode(Request $request) : \Illuminate\Http\RedirectResponse
+    {
+        $validated = $request->validate(['code' => ['required', 'string', 'max:32']]);
+
+        try {
+            $room = app(TriviaPrivateRoomAccess::class)->resolveByCode(Auth::user(), $validated['code']);
+        } catch (DomainException $e) {
+            return back()->withErrors(['code' => $e->getMessage()]);
+        }
+
+        return redirect()->route('trivia.room.wait', ['code' => $room->code]);
+    }
+
+    /**
      * Display the trivia lobby for players.
      * Muestra todas las salas en espera/jugando, agrupadas por categoría.
      * GET /trivia/lobby
@@ -129,9 +157,25 @@ final class TriviaGameController extends Controller
         $category = $request->get('category', '');
 
         // ── Salas activas ─────────────────────────────────────────────────────
+        // Las salas privadas solo las ve quien las creó o ya está inscrito; al
+        // resto no se les muestra ni aparecen al buscar por código o categoría.
+        $userId = (string) Auth::id();
+        $visibleToUser = function($q) use ($userId) : void {
+            $q->where('visibility', 'public')
+                ->orWhere('host_id', $userId)
+                ->orWhereIn('id', function($sub) use ($userId) : void {
+                    $sub->select('room_id')
+                        ->from('trivia_participants')
+                        ->where('user_id', $userId)
+                        ->whereNull('deleted_at')
+                        ->where('status', '!=', 'abandoned');
+                });
+        };
+
         $query = $pgsql->table('trivia_rooms')
             ->whereNull('deleted_at')
             ->whereIn('status', ['waiting', 'playing'])
+            ->where($visibleToUser)
             ->orderByRaw("CASE WHEN status = 'waiting' THEN 0 ELSE 1 END")
             ->orderBy('created_at', 'desc');
 
@@ -154,6 +198,7 @@ final class TriviaGameController extends Controller
             'description',
             'category',
             'status',
+            'visibility',
             'game_mode_id',
             'max_players',
             'question_count',
@@ -220,6 +265,7 @@ final class TriviaGameController extends Controller
         $categories = $pgsql->table('trivia_rooms')
             ->whereNull('deleted_at')
             ->whereIn('status', ['waiting', 'playing'])
+            ->where($visibleToUser)
             ->whereNotNull('category')
             ->distinct()
             ->orderBy('category')
@@ -228,9 +274,9 @@ final class TriviaGameController extends Controller
 
         // ── Stats rápidas ─────────────────────────────────────────────────────
         $stats = [
-            'waiting' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'waiting')->count(),
-            'playing' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'playing')->count(),
-            'total' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->whereIn('status', ['waiting', 'playing'])->count(),
+            'waiting' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'waiting')->where($visibleToUser)->count(),
+            'playing' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'playing')->where($visibleToUser)->count(),
+            'total' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->whereIn('status', ['waiting', 'playing'])->where($visibleToUser)->count(),
         ];
 
         return Inertia::render('Games/Trivia/Lobby', [
@@ -772,7 +818,8 @@ final class TriviaGameController extends Controller
         return Inertia::render('Games/Trivia/WaitingRoom', [
             'room' => [
                 'id' => (string) $roomDto->roomId,
-                'code' => $roomDto->code,
+                'code' => $room->code,
+                'visibility' => $room->visibility ?? 'public',
                 'title' => $roomDto->title,
                 'description' => $room->description,
                 'category' => $room->category ?? null,

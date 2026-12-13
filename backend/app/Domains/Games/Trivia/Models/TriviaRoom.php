@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class TriviaRoom extends BaseModel
 {
+    public const VISIBILITY_PRIVATE = 'private';
+
+    public const VISIBILITY_PUBLIC = 'public';
     /**
      * game_mode ya no es columna de BD (ver gameModeCode()/getGameModeAttribute
      * más abajo) — se mantiene como atributo serializado para no romper el
@@ -50,6 +53,7 @@ class TriviaRoom extends BaseModel
         'category',
         'host_id',
         'status', // 'waiting', 'playing', 'closed', 'cancelled'
+        'visibility', // 'public' (listada en el lobby) | 'private' (solo con código)
         'game_mode_id', // referencia blanda a game_modes.id (MySQL) — sin FK física, cross-database
         'teams_config',       // jsonb
         'max_players',
@@ -171,6 +175,14 @@ class TriviaRoom extends BaseModel
     public function isDuelMode() : bool
     {
         return $this->gameModeCode() === 'DUEL';
+    }
+
+    /**
+     * Sala privada: fuera del lobby, se entra solo con su código.
+     */
+    public function isPrivate() : bool
+    {
+        return $this->visibility === self::VISIBILITY_PRIVATE;
     }
 
     /**

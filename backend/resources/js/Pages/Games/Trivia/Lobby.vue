@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { Head, router } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import debounce from 'lodash/debounce'
 import { getRoute } from '@js/routes/triviaRoutes'
 import TriviaArcadePage from '@js/Components/games/Trivia/Arcade/TriviaArcadePage.vue'
 import TriviaStateCard from '@js/Components/games/Trivia/Play/TriviaStateCard.vue'
 import TriviaLobbyStats from '@js/Components/games/Trivia/Lobby/TriviaLobbyStats.vue'
 import TriviaLobbyFilters from '@js/Components/games/Trivia/Lobby/TriviaLobbyFilters.vue'
+import TriviaJoinByCode from '@js/Components/games/Trivia/Lobby/TriviaJoinByCode.vue'
 import TriviaRoomCard from '@js/Components/games/Trivia/Lobby/TriviaRoomCard.vue'
 import { categoryIcon, groupByCategory, UNCATEGORIZED, type LobbyRoom } from '@js/Components/games/Trivia/Lobby/triviaLobby'
 
@@ -16,6 +17,10 @@ const props = defineProps<{
   stats: { waiting: number; playing: number; total: number }
   filters: { search: string; category: string }
 }>()
+
+// Error de "Tengo un código" (código inválido o usuario bloqueado).
+const page = usePage()
+const codeError = computed(() => (page.props.errors as Record<string, string> | undefined)?.code ?? null)
 
 const search = ref(props.filters.search ?? '')
 const category = ref(props.filters.category ?? '')
@@ -43,6 +48,8 @@ const openRoom = (room: LobbyRoom) => router.get(getRoute('roomLobby', { code: r
 
   <TriviaArcadePage width="wide">
     <TriviaLobbyStats :total="stats.total" :waiting="stats.waiting" :playing="stats.playing" />
+
+    <TriviaJoinByCode :error="codeError" />
 
     <TriviaLobbyFilters
       v-model:search="search"

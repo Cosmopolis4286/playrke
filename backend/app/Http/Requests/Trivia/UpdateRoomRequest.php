@@ -48,6 +48,7 @@ class UpdateRoomRequest extends FormRequest
     public function rules() : array
     {
         return [
+            'visibility' => ['nullable', 'in:public,private'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'category' => ['nullable', 'string', 'max:50'],

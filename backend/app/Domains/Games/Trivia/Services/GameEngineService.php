@@ -90,95 +90,6 @@ class GameEngineService implements GameEngineInterface
     }
 
     /**
-     * Finalizar juego.
-     * Sincroniza trivia_participants, actualiza skill ratings, distribuye premios
-     * y emite el evento broadcast a todos los jugadores.
-     */
-    public function finishGame(string $gameId) : GameStateDTO
-    {
-        // Lo llaman el avance de preguntas (job y HTTP), FinishGameAction y
-        // trivia:auto-finish-stale-games. Sin serializar, dos llamadas casi
-        // simultáneas veían el estado "no terminado" y ambas cerraban la
-        // partida: ranking, scores y reparto de premios dos veces. La segunda
-        // espera el lock y encuentra la partida ya terminada.
-        $lock = Cache::lock("trivia:game:{$gameId}:finish", 120);
-        $lock->block(30);
-
-        try {
-            return $this->finishGameLocked($gameId);
-        } finally {
-            $lock->release();
-        }
-    }
-
-    /**
-     * Obtener pregunta actual.
-     */
-    public function getCurrentQuestion(string $gameId) : ?QuestionDTO
-    {
-        $questionData = $this->stateRepository->getCurrentQuestion($gameId);
-
-        if (! $questionData) {
-            return null;
-        }
-
-        return QuestionDTO::fromArray($questionData);
-    }
-
-    /**
-     * Obtener estado actual.
-     */
-    public function getGameState(string $gameId) : GameStateDTO
-    {
-        $state = $this->stateRepository->getState($gameId);
-
-        if (! $state) {
-            throw TriviaGameException::gameNotFound();
-        }
-
-        return $state;
-    }
-
-    /**
-     * Verificar si juego está activo.
-     */
-    public function isGameActive(string $gameId) : bool
-    {
-        $state = $this->stateRepository->getState($gameId);
-
-        return $state && $state->isActive();
-    }
-
-    /**
-     * Enviar siguiente pregunta.
-     */
-    public function sendNextQuestion(string $gameId, ?string $expectedQuestionId = null) : ?QuestionDTO
-    {
-        // Serialize advances across HTTP requests and timeout jobs. The expected
-        // question ID makes the operation idempotent: a caller that waited for
-        // another advance cannot accidentally skip the newly sent question.
-        $lock = Cache::lock("trivia:game:{$gameId}:advance-question", 30);
-
-        if (! $lock->get()) {
-            return null;
-        }
-
-        try {
-            if ($expectedQuestionId !== null) {
-                $current = $this->stateRepository->getCurrentQuestion($gameId);
-
-                if (! TriviaQuestionAdvanceGuard::matchesExpectedQuestion($expectedQuestionId, $current)) {
-                    return null;
-                }
-            }
-
-            return $this->sendNextQuestionLocked($gameId);
-        } finally {
-            $lock->release();
-        }
-    }
-
-    /**
      * {@inheritDoc}
      *
      * Ciclo de una pregunta: abierta → cerrada (fase de revelación) → siguiente.
@@ -304,6 +215,95 @@ class GameEngineService implements GameEngineInterface
         }
 
         return $this->closeQuestion($gameId, $questionId, 'all_answered');
+    }
+
+    /**
+     * Finalizar juego.
+     * Sincroniza trivia_participants, actualiza skill ratings, distribuye premios
+     * y emite el evento broadcast a todos los jugadores.
+     */
+    public function finishGame(string $gameId) : GameStateDTO
+    {
+        // Lo llaman el avance de preguntas (job y HTTP), FinishGameAction y
+        // trivia:auto-finish-stale-games. Sin serializar, dos llamadas casi
+        // simultáneas veían el estado "no terminado" y ambas cerraban la
+        // partida: ranking, scores y reparto de premios dos veces. La segunda
+        // espera el lock y encuentra la partida ya terminada.
+        $lock = Cache::lock("trivia:game:{$gameId}:finish", 120);
+        $lock->block(30);
+
+        try {
+            return $this->finishGameLocked($gameId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Obtener pregunta actual.
+     */
+    public function getCurrentQuestion(string $gameId) : ?QuestionDTO
+    {
+        $questionData = $this->stateRepository->getCurrentQuestion($gameId);
+
+        if (! $questionData) {
+            return null;
+        }
+
+        return QuestionDTO::fromArray($questionData);
+    }
+
+    /**
+     * Obtener estado actual.
+     */
+    public function getGameState(string $gameId) : GameStateDTO
+    {
+        $state = $this->stateRepository->getState($gameId);
+
+        if (! $state) {
+            throw TriviaGameException::gameNotFound();
+        }
+
+        return $state;
+    }
+
+    /**
+     * Verificar si juego está activo.
+     */
+    public function isGameActive(string $gameId) : bool
+    {
+        $state = $this->stateRepository->getState($gameId);
+
+        return $state && $state->isActive();
+    }
+
+    /**
+     * Enviar siguiente pregunta.
+     */
+    public function sendNextQuestion(string $gameId, ?string $expectedQuestionId = null) : ?QuestionDTO
+    {
+        // Serialize advances across HTTP requests and timeout jobs. The expected
+        // question ID makes the operation idempotent: a caller that waited for
+        // another advance cannot accidentally skip the newly sent question.
+        $lock = Cache::lock("trivia:game:{$gameId}:advance-question", 30);
+
+        if (! $lock->get()) {
+            return null;
+        }
+
+        try {
+            if ($expectedQuestionId !== null) {
+                $current = $this->stateRepository->getCurrentQuestion($gameId);
+
+                if (! TriviaQuestionAdvanceGuard::matchesExpectedQuestion($expectedQuestionId, $current)) {
+                    return null;
+                }
+            }
+
+            return $this->sendNextQuestionLocked($gameId);
+        } finally {
+            $lock->release();
+        }
     }
 
     /**

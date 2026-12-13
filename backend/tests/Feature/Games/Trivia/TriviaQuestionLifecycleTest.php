@@ -33,10 +33,10 @@ class TriviaQuestionLifecycleTest extends TestCase
 
     private string $gameId;
 
-    private TriviaRoom $room;
-
     /** @var array<int, User> */
     private array $players;
+
+    private TriviaRoom $room;
 
     protected function setUp() : void
     {
@@ -76,70 +76,14 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->gameId = app(StartGameAction::class)->execute((string) $this->room->id, null, [])->gameId;
     }
 
-    public function test_room_time_per_question_overrides_question_default_and_deadline_is_sent() : void
+    public function test_advance_phase_sends_the_next_question_after_reveal() : void
     {
-        $current = $this->currentQuestion();
-
-        $this->assertSame(30, (int) $current['time_limit_seconds']);
-
-        Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_CLOSE
-            && $job->questionId === (string) $current['question_id']);
-    }
-
-    public function test_last_answer_closes_question_with_reveal_instead_of_jumping_to_next() : void
-    {
-        Event::fake([TriviaQuestionClosed::class]);
-        $current = $this->currentQuestion();
-        $questionId = (string) $current['question_id'];
-
-        usleep(350_000); // por encima del mínimo humano anti-bot
-        $this->answer($this->players[0], $questionId, 2)
-            ->assertOk()
-            ->assertJson(['question_id' => $questionId, 'accepted' => true])
-            // Nada que delate el resultado mientras otros siguen respondiendo.
-            ->assertJsonMissingPath('is_correct')
-            ->assertJsonMissingPath('correct_option_index')
-            ->assertJsonMissingPath('points_earned')
-            ->assertJsonMissingPath('current_score');
-        Event::assertNotDispatched(TriviaQuestionClosed::class);
-
-        $this->answer($this->players[1], $questionId, 1)->assertOk();
-
-        Event::assertDispatched(TriviaQuestionClosed::class, function (TriviaQuestionClosed $e) use ($questionId) {
-            return $e->questionId === $questionId
-                && $e->correctOptionIndex === 2
-                && $e->distribution === [0, 1, 1, 0]
-                && $e->answeredCount === 2
-                && $e->reason === 'all_answered';
-        });
-
-        // La siguiente pregunta llega después de la revelación, no en el acto.
-        $this->assertSame($questionId, (string) $this->currentQuestion()['question_id']);
-        Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_ADVANCE
-            && $job->questionId === $questionId);
-        Queue::assertPushed(BroadcastTriviaQuestionResults::class, fn ($job) => $job->questionId === $questionId
-            && $job->correctOptionIndex === 2);
-    }
-
-    public function test_each_player_gets_their_own_result_only_when_the_question_closes() : void
-    {
-        Event::fake([TriviaAnswerResult::class]);
         $questionId = (string) $this->currentQuestion()['question_id'];
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
 
-        usleep(350_000);
-        $this->answer($this->players[0], $questionId, 2)->assertOk();
-        $this->answer($this->players[1], $questionId, 1)->assertOk();
+        $this->runJob(new AdvanceTriviaQuestion($this->gameId, $questionId, AdvanceTriviaQuestion::PHASE_ADVANCE));
 
-        // Responder no emite el resultado: se envía en el cierre.
-        Event::assertNotDispatched(TriviaAnswerResult::class);
-
-        (new BroadcastTriviaQuestionResults($this->gameId, $questionId, 2))->handle();
-
-        Event::assertDispatchedTimes(TriviaAnswerResult::class, 2);
-        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[0]->id
-            && $e->isCorrect && $e->pointsEarned > 0 && $e->currentScore === $e->pointsEarned && $e->correctOptionIndex === 2);
-        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[1]->id
-            && ! $e->isCorrect && $e->pointsEarned === 0);
+        $this->assertNotSame($questionId, (string) $this->currentQuestion()['question_id']);
     }
 
     public function test_answers_and_power_ups_are_rejected_once_the_question_is_closed() : void
@@ -153,29 +97,6 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->actingAs($this->players[0])
             ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])
             ->assertStatus(409);
-    }
-
-    public function test_close_question_is_idempotent() : void
-    {
-        Event::fake([TriviaQuestionClosed::class]);
-        $questionId = (string) $this->currentQuestion()['question_id'];
-        $engine = app(GameEngineInterface::class);
-
-        $this->assertTrue($engine->closeQuestion($this->gameId, $questionId, 'timeout'));
-        $this->assertFalse($engine->closeQuestion($this->gameId, $questionId, 'timeout'));
-        $this->assertFalse($engine->closeQuestion($this->gameId, 'otra-pregunta', 'timeout'));
-
-        Event::assertDispatchedTimes(TriviaQuestionClosed::class, 1);
-    }
-
-    public function test_advance_phase_sends_the_next_question_after_reveal() : void
-    {
-        $questionId = (string) $this->currentQuestion()['question_id'];
-        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
-
-        $this->runJob(new AdvanceTriviaQuestion($this->gameId, $questionId, AdvanceTriviaQuestion::PHASE_ADVANCE));
-
-        $this->assertNotSame($questionId, (string) $this->currentQuestion()['question_id']);
     }
 
     public function test_close_phase_waits_for_a_pending_extra_time_bonus() : void
@@ -202,6 +123,86 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->runJob(new AdvanceTriviaQuestion($this->gameId, $questionId));
 
         Event::assertDispatched(TriviaQuestionClosed::class, fn ($e) => $e->reason === 'timeout');
+    }
+
+    public function test_close_question_is_idempotent() : void
+    {
+        Event::fake([TriviaQuestionClosed::class]);
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        $engine = app(GameEngineInterface::class);
+
+        $this->assertTrue($engine->closeQuestion($this->gameId, $questionId, 'timeout'));
+        $this->assertFalse($engine->closeQuestion($this->gameId, $questionId, 'timeout'));
+        $this->assertFalse($engine->closeQuestion($this->gameId, 'otra-pregunta', 'timeout'));
+
+        Event::assertDispatchedTimes(TriviaQuestionClosed::class, 1);
+    }
+
+    public function test_each_player_gets_their_own_result_only_when_the_question_closes() : void
+    {
+        Event::fake([TriviaAnswerResult::class]);
+        $questionId = (string) $this->currentQuestion()['question_id'];
+
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        $this->answer($this->players[1], $questionId, 1)->assertOk();
+
+        // Responder no emite el resultado: se envía en el cierre.
+        Event::assertNotDispatched(TriviaAnswerResult::class);
+
+        (new BroadcastTriviaQuestionResults($this->gameId, $questionId, 2))->handle();
+
+        Event::assertDispatchedTimes(TriviaAnswerResult::class, 2);
+        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[0]->id
+            && $e->isCorrect && $e->pointsEarned > 0 && $e->currentScore === $e->pointsEarned && $e->correctOptionIndex === 2);
+        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[1]->id
+            && ! $e->isCorrect && $e->pointsEarned === 0);
+    }
+
+    public function test_last_answer_closes_question_with_reveal_instead_of_jumping_to_next() : void
+    {
+        Event::fake([TriviaQuestionClosed::class]);
+        $current = $this->currentQuestion();
+        $questionId = (string) $current['question_id'];
+
+        usleep(350_000); // por encima del mínimo humano anti-bot
+        $this->answer($this->players[0], $questionId, 2)
+            ->assertOk()
+            ->assertJson(['question_id' => $questionId, 'accepted' => true])
+            // Nada que delate el resultado mientras otros siguen respondiendo.
+            ->assertJsonMissingPath('is_correct')
+            ->assertJsonMissingPath('correct_option_index')
+            ->assertJsonMissingPath('points_earned')
+            ->assertJsonMissingPath('current_score');
+        Event::assertNotDispatched(TriviaQuestionClosed::class);
+
+        $this->answer($this->players[1], $questionId, 1)->assertOk();
+
+        Event::assertDispatched(TriviaQuestionClosed::class, function(TriviaQuestionClosed $e) use ($questionId) {
+            return $e->questionId === $questionId
+                && $e->correctOptionIndex === 2
+                && $e->distribution === [0, 1, 1, 0]
+                && $e->answeredCount === 2
+                && $e->reason === 'all_answered';
+        });
+
+        // La siguiente pregunta llega después de la revelación, no en el acto.
+        $this->assertSame($questionId, (string) $this->currentQuestion()['question_id']);
+        Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_ADVANCE
+            && $job->questionId === $questionId);
+        Queue::assertPushed(BroadcastTriviaQuestionResults::class, fn ($job) => $job->questionId === $questionId
+            && $job->correctOptionIndex === 2);
+    }
+
+    public function test_play_page_does_not_leak_the_correct_answer_before_answering() : void
+    {
+        $this->actingAs($this->players[1])
+            ->get(route('trivia.play', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('myAnswer', null)
+                ->where('reveal', null)
+                ->missing('question.correctOptionIndex'));
     }
 
     public function test_play_page_restores_deadline_and_answer_after_reload_without_leaking_the_result() : void
@@ -264,23 +265,14 @@ class TriviaQuestionLifecycleTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('game.hasPrize', true));
     }
 
-    public function test_play_page_does_not_leak_the_correct_answer_before_answering() : void
+    public function test_room_time_per_question_overrides_question_default_and_deadline_is_sent() : void
     {
-        $this->actingAs($this->players[1])
-            ->get(route('trivia.play', $this->gameId))
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->where('myAnswer', null)
-                ->where('reveal', null)
-                ->missing('question.correctOptionIndex'));
-    }
+        $current = $this->currentQuestion();
 
-    private function currentQuestion() : array
-    {
-        $current = app(GameStateRepositoryInterface::class)->getCurrentQuestion($this->gameId);
-        $this->assertNotNull($current);
+        $this->assertSame(30, (int) $current['time_limit_seconds']);
 
-        return $current;
+        Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_CLOSE
+            && $job->questionId === (string) $current['question_id']);
     }
 
     private function answer(User $player, string $questionId, int $option)
@@ -290,6 +282,14 @@ class TriviaQuestionLifecycleTest extends TestCase
             'selected_option_index' => $option,
             'response_time_ms' => 400,
         ]);
+    }
+
+    private function currentQuestion() : array
+    {
+        $current = app(GameStateRepositoryInterface::class)->getCurrentQuestion($this->gameId);
+        $this->assertNotNull($current);
+
+        return $current;
     }
 
     private function runJob(AdvanceTriviaQuestion $job) : void

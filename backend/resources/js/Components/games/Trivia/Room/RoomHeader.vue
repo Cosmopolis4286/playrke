@@ -54,6 +54,11 @@ const status = computed(() => statusMap[props.room.status] ?? statusMap.waiting)
             <span :class="['text-[11px] font-semibold uppercase tracking-wider', status.text]">
               {{ status.label }}
             </span>
+            <span
+              v-if="room.visibility === 'private'"
+              class="ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold bg-violet-400/15 text-violet-300"
+              title="Sala privada: solo entra quien tiene el enlace o el código"
+            >🔒 Privada</span>
           </div>
 
           <h1 class="text-xl font-bold rh-text leading-tight truncate">
