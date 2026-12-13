@@ -11,6 +11,7 @@ import TableWithFilterBridge from '@js/Components/Common/Table/TableWithFilterBr
 import PrizeReviewSection from '@/js/Components/Roles/Admin/BingoCardPayments/PrizeReviewSection.vue'
 
 import backendClient from '@/js/plugins/axios'
+import { whatsappNumber } from '@/js/composables/games/bingo/card/pos/usePosSale'
 import { showToast } from '@/js/utils/toastNotify'
 
 import type { Column } from '@/js/types/common/table/column-row'
@@ -278,11 +279,46 @@ async function handleReject(): Promise<void> {
     showToast('Pago rechazado: cartones anulados y reembolso en proceso', 'success')
     showDetail.value = false
     reloadQueue()
+
+    const buyer = payment.external_player
+    const rejectedUrl = buyer
+      ? buyerWhatsappUrl(
+        buyer.phone,
+        buyer.country_iso2,
+        `Hola ${buyer.name}, el pago de tus ${payment.card_count ?? ''} cartón(es) fue rechazado: ${String(result.value).trim()}. Te contacto para coordinar la devolución.`
+      )
+      : null
+    if (rejectedUrl) {
+      const notify = await Swal.fire({
+        icon: 'info',
+        title: 'Avisar al comprador',
+        text: 'Se abrirá WhatsApp con el mensaje listo para enviar desde tu número.',
+        showCancelButton: true,
+        confirmButtonText: 'Abrir WhatsApp',
+        cancelButtonText: 'Ahora no'
+      })
+      if (notify.isConfirmed) window.open(rejectedUrl, '_blank', 'noopener')
+    }
   } catch (error: any) {
     showToast(error?.response?.data?.message ?? 'No se pudo rechazar el pago', 'error')
   } finally {
     rejecting.value = false
   }
+}
+
+/** Enlace wa.me: el mensaje sale del WhatsApp de quien revisa (vendedor/agencia/comercializadora). */
+function buyerWhatsappUrl(
+  phone: string | null,
+  iso2: string | null,
+  text: string
+): string | null {
+  const number = phone ? whatsappNumber(phone, iso2) : null
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : null
+}
+
+function approvedMessage(a: { buyer: string | null; card_count: number | null; amount_label: string; game_url: string | null }): string {
+  const link = a.game_url ? ` Míralos y sigue el sorteo aquí: ${a.game_url}` : ''
+  return `Hola ${a.buyer ?? ''}, tu pago de ${a.amount_label}${a.card_count ? ` por ${a.card_count} cartón(es)` : ''} fue aprobado y tus cartones ya están activos.${link}`
 }
 
 async function reverseApproved(paymentId: string): Promise<void> {
@@ -546,7 +582,7 @@ const refundFilters: readonly TableFilterInterface[] = [
 
   <div v-if="recentApproved?.length" class="card mt-4">
     <div class="card-header fw-semibold">
-      Aprobados recientes (últimos 3 días)
+      Aprobados recientes (últimos 3 días): avisa al comprador por WhatsApp
     </div>
     <div class="table-responsive">
       <table class="table mb-0 align-middle">
@@ -559,7 +595,16 @@ const refundFilters: readonly TableFilterInterface[] = [
             <td>{{ a.amount_label }}</td>
             <td>{{ a.reviewed_by_role === 'subsidiary' ? 'Agencia' : a.reviewed_by_role === 'commerce' ? 'Comercializadora' : 'Admin' }}</td>
             <td class="text-end">
-              <button class="btn btn-sm btn-outline-danger" @click="reverseApproved(a.id)">
+              <a
+                v-if="buyerWhatsappUrl(a.phone, a.country_iso2, approvedMessage(a))"
+                :href="buyerWhatsappUrl(a.phone, a.country_iso2, approvedMessage(a)) ?? '#'"
+                target="_blank"
+                rel="noopener"
+                class="btn btn-sm btn-outline-success me-1"
+              >
+                <i class="fab fa-whatsapp" /> Avisar
+              </a>
+              <button v-if="a.can_reverse" class="btn btn-sm btn-outline-danger" @click="reverseApproved(a.id)">
                 Revertir
               </button>
             </td>
