@@ -186,6 +186,52 @@ final class BingoPendingPaymentStartService
         }
     }
 
+    /**
+     * Pagos que llevan demasiado tiempo PENDING (aunque la sala aún no inicie):
+     * el comprador ya pagó y nadie los revisa. Una sola vez por pago: avisa a la
+     * comercializadora y abre una alerta de conciliación para el admin.
+     *
+     * @return int cantidad de pagos escalados ahora
+     */
+    public function escalateStale(int $hours) : int
+    {
+        $escalated = 0;
+        $reconciliation = app(\App\Services\Platform\FinancialReconciliationService::class);
+
+        $this->pending()
+            ->where('created_at', '<=', now()->subHours(max(1, $hours)))
+            ->orderBy('id')
+            ->chunkById(100, function($payments) use (&$escalated, $reconciliation, $hours) {
+                foreach ($payments as $payment) {
+                    $key = "bingo-payment-stale-{$payment->id}";
+
+                    if (\App\Models\Platform\FinancialReconciliationItem::where('idempotency_key', $key)->exists()) {
+                        continue;
+                    }
+
+                    $reconciliation->record(
+                        type: \App\Models\Platform\FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE,
+                        message: "El pago #{$payment->id} de la sala #{$payment->room_id} lleva más de {$hours} h pendiente de revisión.",
+                        amount: (float) $payment->payment_amount,
+                        currencyId: $payment->currency_id ? (string) $payment->currency_id : null,
+                        roomId: (string) $payment->room_id,
+                        lotId: $payment->card_lot_id ? (string) $payment->card_lot_id : null,
+                        idempotencyKey: $key,
+                        details: ['payment_id' => (string) $payment->id, 'seller_user_id' => (string) $payment->seller_user_id],
+                    );
+
+                    $reviewer = $this->reviewerUserId($payment);
+                    if ($reviewer !== null) {
+                        $this->notify($reviewer, 'Pago pendiente de revisión', "Tienes un pago de cartones sin revisar desde hace más de {$hours} h. El comprador ya pagó: apruébalo o recházalo.");
+                    }
+
+                    $escalated++;
+                }
+            });
+
+        return $escalated;
+    }
+
     /** @return array{alerted: int, rejected: int, kept: int, failed: int} */
     public function run(?int $now = null) : array
     {

@@ -19,6 +19,10 @@ class FinancialReconciliationItem extends Model
     public const STATUS_RESOLVED = 'RESOLVED';
     /** Ronda de Bingo cerrada sin ganador con bote en dinero: decidir a mano su destino. */
     public const TYPE_BINGO_ROUND_NO_WINNER = 'BINGO_ROUND_NO_WINNER';
+    /** Pago de cartón PENDING desde hace demasiado: nadie lo ha revisado. */
+    public const TYPE_BINGO_PAYMENT_STALE = 'BINGO_PAYMENT_STALE';
+    /** Lote cuya comisión de red no cuadra con su venta. */
+    public const TYPE_BINGO_COMMISSION_MISMATCH = 'BINGO_COMMISSION_MISMATCH';
     /** Pago de cartón pendiente tras iniciar el sorteo y sin comercializadora que lo revise. */
     public const TYPE_BINGO_PAYMENT_NO_REVIEWER = 'BINGO_PAYMENT_NO_REVIEWER';
     /** Premio de Bingo con todos los reintentos de acreditación agotados: requiere revisión manual. */

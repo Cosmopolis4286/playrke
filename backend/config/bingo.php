@@ -13,5 +13,15 @@ return [
      * time_chip (0 = sin pausa). Antes se leía con env() desde el servicio,
      * que no funciona con la configuración cacheada.
      */
+    /*
+     * Tope de dinero "sin confirmar" por vendedor (USD): suma de sus ventas a
+     * compradores externos con pago PENDING. Al superarlo no puede registrar más
+     * ventas hasta que el comercio revise la cola. 0 = sin tope.
+     */
+    'seller_max_unreviewed_usd' => (float) env('BINGO_SELLER_MAX_UNREVIEWED_USD', 0),
+
+    /* Horas que un pago puede seguir PENDING antes de escalarlo a conciliación. */
+    'stale_payment_hours' => (int) env('BINGO_STALE_PAYMENT_HOURS', 6),
+
     'dev_chip_interval_seconds' => (int) env('BINGO_DEV_INTERVAL_SECONDS', 3),
 ];

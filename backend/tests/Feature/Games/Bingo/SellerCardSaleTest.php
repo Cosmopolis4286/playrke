@@ -352,6 +352,61 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function a_seller_over_the_unreviewed_cap_cannot_register_more_sales_until_they_are_reviewed() : void
+    {
+        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD sin revisar
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])
+            ->assertStatus(409)
+            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_SELLER_EXPOSURE_EXCEEDED')]);
+
+        // El comercio revisa: el tope se libera.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.approve', ['payment' => BingoCardPayment::firstOrFail()]))
+            ->assertOk();
+        Cache::flush();
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])->assertOk();
+    }
+
+    /** @test */
+    public function stale_pending_payments_are_escalated_once_and_the_commerce_is_told() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+
+        // Aún reciente: nada.
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
+
+        BingoCardPayment::whereKey($payment->id)->update(['created_at' => now()->subHours(7)]);
+        $before = $this->gameAlertsFor($this->commerceC);
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
+        $this->assertSame($before + 1, $this->gameAlertsFor($this->commerceC), 'Se avisa una sola vez');
+    }
+
+    /** @test */
+    public function an_incoherent_network_commission_is_flagged() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $lot = BingoCardLot::firstOrFail();
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
+
+        BingoCardLot::whereKey($lot->id)->update(['commerce_commission_amount' => (float) $lot->sale_amount + 1]);
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
+    }
+
+    /** @test */
     public function code_expires_after_its_uses_run_out() : void
     {
         $this->sale($this->sellerA, $this->roomR1)->assertOk();

@@ -74,6 +74,15 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
+     * El vendedor acumula demasiado dinero de ventas aún sin revisar por el
+     * comercio (config bingo.seller_max_unreviewed_usd). 409.
+     */
+    public static function sellerExposureExceeded() : self
+    {
+        return new self('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', 409);
+    }
+
+    /**
      * La misma venta idéntica (vendedor, sala, comprador, cantidad) llegó dos
      * veces en pocos segundos — doble clic o reintento de red. 409.
      */
