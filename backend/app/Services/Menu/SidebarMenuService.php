@@ -81,6 +81,11 @@ class SidebarMenuService
                     'permission' => 'games.bingo.payments.review',
                     'badge_counter' => 'pendingBingoCardPaymentsCount',
                 ],
+                'cash_closings' => [
+                    'title' => 'Cierre de caja',
+                    'route' => 'bingo-cash-closings.index',
+                    'permission' => 'games.bingo.payments.review',
+                ],
                 'agency_remittances' => [
                     'title' => 'Remesas',
                     'route' => 'bingo-remittances.index',

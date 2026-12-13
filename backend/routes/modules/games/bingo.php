@@ -295,6 +295,14 @@ route_group('bingo/card-payments', 'bingo-card-payments.', ['auth', 'multiPermis
 ]);
 
 /*
+ * Cierre de caja diario por vendedor (ver BingoCashClosingController).
+ */
+route_group('bingo/cash-closings', 'bingo-cash-closings.', ['auth', 'multiPermission:games.manage,games.bingo.payments.review'], \App\Http\Controllers\Games\Bingo\Payment\BingoCashClosingController::class, [
+    'index' => ['method' => 'get', 'uri' => '', 'action' => 'index'],
+    'close' => ['method' => 'post', 'uri' => '', 'action' => 'close'],
+]);
+
+/*
  * Remesas de la agencia a su comercializadora (ver BingoRemittanceController):
  * la agencia declara, la comercializadora confirma o disputa, admin solo lee.
  * Mismo permiso que la cola de pagos; el alcance fino vive en el controlador.
