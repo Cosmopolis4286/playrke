@@ -137,6 +137,8 @@ final class BingoCardGenerateService
 
         $cardPriceUsd = $this->toUsdAmount($cardPrice, $exchangeRate);
 
+        $this->assertSellerExposure((string) Auth::id(), round($cardPriceUsd * $dto->cardCount, 3));
+
         // Efectivo no trae comprobante (null): no hay referencia que deduplicar.
         $receiptNumber = trim($dto->receiptNumber) !== ''
             ? $this->normalizeReceiptNumber($dto->receiptNumber)
@@ -899,6 +901,32 @@ final class BingoCardGenerateService
      * sala y este usuario — misma intersección que ya arma el selector de
      * países (getAvailableCountries). Antes solo se validaba en el frontend.
      */
+    /**
+     * Tope de ventas sin confirmar por vendedor (bingo.seller_max_unreviewed_usd).
+     * Cuenta lo ya vendido a compradores externos con pago PENDING más esta venta.
+     */
+    private function assertSellerExposure(string $sellerUserId, float $newSaleUsd) : void
+    {
+        $cap = (float) config('bingo.seller_max_unreviewed_usd', 0);
+
+        if ($cap <= 0) {
+            return;
+        }
+
+        $pendingUsd = (float) DB::table('bingo_card_payments as p')
+            ->join('bingo_card_lots as l', 'l.id', '=', 'p.card_lot_id')
+            ->where('p.seller_user_id', $sellerUserId)
+            ->where('p.payment_status', 'PENDING')
+            ->whereNull('p.deleted_at')
+            ->where('l.status', 'ACTIVE')
+            ->selectRaw('COALESCE(SUM(l.sale_amount / NULLIF(l.exchange_rate, 0)), 0) as usd')
+            ->value('usd');
+
+        if ($pendingUsd + $newSaleUsd > $cap) {
+            throw BingoCardGenerateException::sellerExposureExceeded();
+        }
+    }
+
     private function assertCountryAllowed(string $roomId, int|string $userId, string $countryId) : void
     {
         $allowed = collect($this->getAvailableCountries($roomId, (string) $userId)['countries'] ?? [])
