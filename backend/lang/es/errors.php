@@ -164,6 +164,7 @@ return [
     'BINGO_CARD_CURRENCY_NOT_AVAILABLE' => 'La moneda seleccionada no está disponible para esta sala.',
     'BINGO_CARD_GENERATION_FAILED' => 'No se pudieron generar los cartones.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',
+    'BINGO_CARD_DUPLICATE_SUBMISSION' => 'Esta misma venta se acaba de registrar. Espera unos segundos y revisa las ventas del día antes de registrarla de nuevo.',
     'BINGO_CARD_DUPLICATE_RECEIPT' => 'Este número de comprobante ya fue usado en otra venta. Cada pago solo puede respaldar una venta.',
     'BINGO_CARD_PAYMENT_RECORD_FAILED' => 'No se pudo registrar el pago de la venta. No se generó ningún cartón; inténtalo de nuevo.',
     'BINGO_CARD_UNAUTHORIZED_ROLE' => 'No tienes permiso para comprar cartones con este rol.',

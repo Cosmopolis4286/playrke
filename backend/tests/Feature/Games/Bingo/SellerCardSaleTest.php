@@ -284,6 +284,74 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function an_identical_cash_sale_submitted_twice_in_seconds_is_registered_once() : void
+    {
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
+        $this->sale($this->sellerA, $this->roomR1, $cash)
+            ->assertStatus(409)
+            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_DUPLICATE_SUBMISSION')]);
+
+        $this->assertSame(1, BingoCardLot::count());
+    }
+
+    /** @test */
+    public function a_failed_cash_sale_can_be_retried_immediately() : void
+    {
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        // Precio desactualizado: la venta falla y no debe bloquear el reintento.
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['expected_card_price' => 1.23])->assertStatus(409);
+        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
+    }
+
+    /** @test */
+    public function a_refund_that_cannot_be_queued_is_saved_for_recovery_instead_of_crashing() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+
+        // El broker de colas no acepta el job.
+        $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, new class {
+            public function __call($name, $args)
+            {
+                throw new \RuntimeException('broker down');
+            }
+        });
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'x'])
+            ->assertOk();
+
+        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
+        $this->assertDatabaseHas('bingo_lot_refund_failures', ['lot_id' => $payment->card_lot_id, 'status' => 'PENDING']);
+    }
+
+    /** @test */
+    public function a_pending_payment_with_no_reviewing_commerce_raises_an_alert_instead_of_being_ignored() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+        // Vendedor huérfano: ya no resuelve comercializadora.
+        Seller::where('user_id', $this->sellerA->id)->update(['manager_user_id' => null, 'subsidiary_id' => null]);
+        BingoCardLot::whereKey($payment->card_lot_id)->update(['commerce_id' => null]);
+        $this->startRoomIn($this->roomR1, -1);
+
+        $this->runPendingAtStart();
+
+        $this->assertNotNull($payment->fresh()->pending_at_start_at);
+        $this->assertDatabaseHas('financial_reconciliation_items', [
+            'type' => FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER,
+            'idempotency_key' => "bingo-payment-no-reviewer-{$payment->id}",
+        ]);
+
+        // Segunda corrida: no duplica la alerta.
+        $this->runPendingAtStart();
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER)->count());
+    }
+
+    /** @test */
     public function code_expires_after_its_uses_run_out() : void
     {
         $this->sale($this->sellerA, $this->roomR1)->assertOk();

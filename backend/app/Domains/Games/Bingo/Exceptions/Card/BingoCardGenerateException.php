@@ -74,6 +74,15 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
+     * La misma venta idéntica (vendedor, sala, comprador, cantidad) llegó dos
+     * veces en pocos segundos — doble clic o reintento de red. 409.
+     */
+    public static function duplicateSubmission() : self
+    {
+        return new self('BINGO_CARD_DUPLICATE_SUBMISSION', 409);
+    }
+
+    /**
      * El Seller, su Subsidiary (si aplica) o su Commerce no están ACTIVE —
      * ver Seller::hasActiveHierarchy(). 409: no es "no encontrado" (404),
      * es un conflicto de estado de negocio válido pero no operable ahora.

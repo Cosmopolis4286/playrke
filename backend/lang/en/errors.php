@@ -164,6 +164,7 @@ return [
     'BINGO_CARD_CURRENCY_NOT_AVAILABLE' => 'The selected currency is not available for this room.',
     'BINGO_CARD_GENERATION_FAILED' => 'The cards could not be generated.',
     'BINGO_CARD_PRICE_CHANGED' => 'The card price changed (was :expected, now :current). Review the new amount before charging.',
+    'BINGO_CARD_DUPLICATE_SUBMISSION' => 'This same sale was just submitted. Wait a few seconds and check today\'s sales before registering it again.',
     'BINGO_CARD_DUPLICATE_RECEIPT' => 'This receipt number was already used for another sale. Each payment can back only one sale.',
     'BINGO_CARD_PAYMENT_RECORD_FAILED' => 'The sale payment could not be recorded. No cards were generated; please try again.',
     'BINGO_CARD_UNAUTHORIZED_ROLE' => 'You do not have permission to buy cards with this role.',
