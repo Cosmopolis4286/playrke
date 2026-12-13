@@ -407,6 +407,78 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function the_public_code_verification_requires_a_solved_turnstile_when_configured() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $code = $this->issueCode($this->sellerA)->json('code.code');
+        $token = $this->salesLinkToken($this->sellerA);
+        $this->asGuest();
+
+        config(['services.turnstile.secret_key' => 'test-secret']);
+        \Illuminate\Support\Facades\Http::fake([
+            'challenges.cloudflare.com/*' => \Illuminate\Support\Facades\Http::sequence()
+                ->push(['success' => false])
+                ->push(['success' => true]),
+        ]);
+
+        // Sin token: ni siquiera se consulta a Cloudflare ni se cuenta el intento.
+        $this->verifyCode($token, $code)->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
+        // Token rechazado por Cloudflare.
+        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'bad'])->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
+        // Token válido: entra.
+        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'good'])->assertOk();
+
+        // Los fallos de captcha no cuentan como intentos fallidos del teléfono.
+        $this->assertSame(0, \Illuminate\Support\Facades\RateLimiter::attempts('bingo-buy:verify:' . $token . ':' . preg_replace('/\D/', '', '+58 414-111-2233')));
+    }
+
+    /** @test */
+    public function external_links_expire_after_the_grace_period_unless_a_prize_is_unresolved() : void
+    {
+        config(['bingo.external_link_grace_days' => 7]);
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
+
+        $original = $player->expiration_date;
+        $this->assertTrue($original->isFuture());
+
+        // Sala aún sin terminar: no se toca.
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Terminada hace 3 días: dentro del plazo de gracia.
+        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(3)]);
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Terminada hace 8 días con un premio sin resolver: conserva el acceso.
+        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(8)]);
+        $prizeId = $this->insertExternalPrize($player, 'suspended');
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Premio resuelto: el enlace expira y responde 410.
+        DB::table('bingo_card_prizes')->where('id', $prizeId)->update(['prize_status' => 'claimed']);
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertTrue($player->fresh()->expiration_date->isPast() || $player->fresh()->expiration_date->lte(now()));
+
+        $this->asGuest();
+        $this->get('/bingo/external/' . $player->link . '/draw-state')->assertStatus(410);
+    }
+
+    /** @test */
+    public function an_external_link_lives_from_the_room_start_not_from_the_purchase() : void
+    {
+        $this->startRoomIn($this->roomR1, 60 * 24 * 20); // la sala inicia en 20 días
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+
+        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
+        $days = (int) \App\Services\Roles\Player\External\ExternalPlayerLinkSettings::expirationDays();
+
+        $this->assertGreaterThan(now()->addDays(19 + $days), $player->expiration_date);
+    }
+
+    /** @test */
     public function code_expires_after_its_uses_run_out() : void
     {
         $this->sale($this->sellerA, $this->roomR1)->assertOk();
@@ -1619,6 +1691,40 @@ class SellerCardSaleTest extends TestCase
         return DB::table('notifications')->where('user_id', $user->id)->where('type', 'GAME_ALERT')->count();
     }
 
+    /** Premio mínimo ligado a un jugador externo (FK desactivadas: solo importa su estado). */
+    private function insertExternalPrize(\App\Models\Roles\Player\External\ExternalPlayer $player, string $prizeStatus) : string
+    {
+        $id = $this->nextId();
+        $lot = BingoCardLot::firstOrFail();
+        $card = \App\Domains\Games\Bingo\Models\Card\BingoCard::firstOrFail();
+
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        DB::table('bingo_card_prizes')->insert([
+            'id' => $id,
+            'room_id' => $lot->room_id,
+            'creator_user_id' => $this->sellerA->id,
+            'seller_type' => 'USER',
+            'room_user_id' => $card->room_user_id,
+            'card_lot_id' => $lot->id,
+            'winning_card_id' => $card->id,
+            'currency_id' => $lot->currency_id,
+            'round_id' => $this->nextId(),
+            'status' => 'ACTIVE',
+            'prize_type' => 'serial',
+            'winning_pattern' => 'Test',
+            'usd_amount' => 1,
+            'local_amount' => 1,
+            'prize_status' => $prizeStatus,
+            'external_player_id' => $player->id,
+            'verification_code' => strtoupper(Str::random(16)),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::statement('SET FOREIGN_KEY_CHECKS=1');
+
+        return $id;
+    }
+
     private function issueCode(User $seller, string $phone = self::BUYER_PHONE, int $uses = 5, int $days = 30) : \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($seller)->postJson('/bingo-card/pos/purchase-codes', [
@@ -1919,12 +2025,12 @@ class SellerCardSaleTest extends TestCase
         ]);
     }
 
-    private function verifyCode(string $token, string $code, string $phone = '+58 414-111-2233') : \Illuminate\Testing\TestResponse
+    private function verifyCode(string $token, string $code, string $phone = '+58 414-111-2233', array $extra = []) : \Illuminate\Testing\TestResponse
     {
         return $this->postJson("/comprar/{$token}/verify", [
             'country_id' => (string) $this->country->id,
             'phone' => $phone, // otro formato: se compara por dígitos
             'code' => strtolower($code),
-        ]);
+        ] + $extra);
     }
 }

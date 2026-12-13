@@ -23,5 +23,13 @@ return [
     /* Horas que un pago puede seguir PENDING antes de escalarlo a conciliación. */
     'stale_payment_hours' => (int) env('BINGO_STALE_PAYMENT_HOURS', 6),
 
+    /*
+     * Días que el enlace de un jugador externo sigue vivo tras terminar o
+     * cancelarse su sala (para ver resultados y el estado de su premio). Pasado
+     * ese plazo el enlace expira (410), salvo que tenga un premio sin resolver.
+     * 0 = nunca expira.
+     */
+    'external_link_grace_days' => (int) env('BINGO_EXTERNAL_LINK_GRACE_DAYS', 7),
+
     'dev_chip_interval_seconds' => (int) env('BINGO_DEV_INTERVAL_SECONDS', 3),
 ];
