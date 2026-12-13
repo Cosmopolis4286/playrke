@@ -833,6 +833,20 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function recently_approved_payments_are_listed_for_the_commerce_but_not_for_the_agency() : void
+    {
+        [$agencyUser] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($this->commerceC)->get(route('bingo-card-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('recentApproved', 1));
+
+        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('recentApproved', 0));
+    }
+
+    /** @test */
     public function another_commerce_cannot_reverse_a_payment_outside_its_network() : void
     {
         $this->agencyWithApprovedSale();
