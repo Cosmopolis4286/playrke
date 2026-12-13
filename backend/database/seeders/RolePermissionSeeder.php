@@ -115,6 +115,7 @@ class RolePermissionSeeder extends Seeder
                 'customers.view', 'customers.create', 'customers.edit',
                 'games.bingo', // Acceso a juegos de bingo (reportes de su red)
                 'games.bingo.winners', 'games.bingo.sales_report', // Ganadores y reporte de ventas de bingo
+                'games.bingo.payments.review', // Valida los pagos de SUS vendedores (scope en BingoCardPaymentReviewController)
                 'reports.view', 'reports.generate', 'reports.gaming',
                 // Opciones independientes
                 'directory.view', 'directory.search',

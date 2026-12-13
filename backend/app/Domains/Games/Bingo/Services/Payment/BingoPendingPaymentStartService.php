@@ -82,6 +82,28 @@ final class BingoPendingPaymentStartService
             }
         }
 
+        // La agencia también valida los pagos de sus vendedores: se le avisa a ella
+        // además de a la comercializadora. No cuenta para marcar el aviso como enviado
+        // (el aviso "oficial" es el de la comercializadora, que aplica la política).
+        $byAgency = [];
+        foreach ($payments as $payment) {
+            if (in_array((string) $payment->id, $notifiedPaymentIds, true) && ($agency = $this->agencyUserId($payment)) !== null) {
+                $byAgency[$agency][(string) $payment->room_id][] = $payment;
+            }
+        }
+        foreach ($byAgency as $agencyUserId => $byRoom) {
+            foreach ($byRoom as $roomPayments) {
+                $room = $roomPayments[0]->room;
+                $minutes = max(1, (int) ceil(((int) $room->config->unix_date - $now) / 60));
+                $this->notify(
+                    $agencyUserId,
+                    'Pagos por validar antes del sorteo',
+                    "La sala #{$room->uuid_code} inicia en {$minutes} min y {$this->countLabel(count($roomPayments))} de tus vendedores sin validar. "
+                    . 'Si no los apruebas, esos compradores no podrán jugar.',
+                );
+            }
+        }
+
         // Marcar únicamente pagos cuyo aviso se entregó. Si el servicio de
         // notificaciones falla, el cron del siguiente minuto debe reintentarlo.
         // Los pagos sin comercializadora revisora también quedan pendientes en
@@ -220,6 +242,11 @@ final class BingoPendingPaymentStartService
                         details: ['payment_id' => (string) $payment->id, 'seller_user_id' => (string) $payment->seller_user_id],
                     );
 
+                    $agency = $this->agencyUserId($payment);
+                    if ($agency !== null) {
+                        $this->notify($agency, 'Pago pendiente de validación', "Tienes un pago de cartones de uno de tus vendedores sin validar desde hace más de {$hours} h. El comprador ya pagó: apruébalo o recházalo.");
+                    }
+
                     $reviewer = $this->reviewerUserId($payment);
                     if ($reviewer !== null) {
                         $this->notify($reviewer, 'Pago pendiente de revisión', "Tienes un pago de cartones sin revisar desde hace más de {$hours} h. El comprador ya pagó: apruébalo o recházalo.");
@@ -285,6 +312,20 @@ final class BingoPendingPaymentStartService
         return BingoCardPayment::query()
             ->where('payment_status', 'PENDING')
             ->whereNotNull('card_lot_id');
+    }
+
+    /** user_id de la agencia del vendedor, o null si vende directo a la comercializadora. */
+    private function agencyUserId(BingoCardPayment $payment) : ?string
+    {
+        $subsidiaryId = Seller::where('user_id', $payment->seller_user_id)->value('subsidiary_id');
+        $userId = $subsidiaryId ? \App\Models\Roles\Subsidiary::whereKey($subsidiaryId)->value('user_id') : null;
+
+        return $userId ? (string) $userId : null;
+    }
+
+    private function countLabel(int $count) : string
+    {
+        return $count === 1 ? 'tiene 1 pago' : "tiene {$count} pagos";
     }
 
     /** user_id de la comercializadora de la red del vendedor (snapshot del lote, o la actual). */

@@ -61,9 +61,9 @@ final class BingoCardPaymentReviewService
      *
      * @throws BingoCardPaymentException
      */
-    public function approve(BingoCardPayment $payment, ?string $adminNotes = null, bool $confirmLate = false) : BingoCardPayment
+    public function approve(BingoCardPayment $payment, ?string $adminNotes = null, bool $confirmLate = false, ?string $reviewerUserId = null, ?string $reviewerRole = null) : BingoCardPayment
     {
-        $approved = DB::transaction(function() use ($payment, $adminNotes, $confirmLate) {
+        $approved = DB::transaction(function() use ($payment, $adminNotes, $confirmLate, $reviewerUserId, $reviewerRole) {
             $locked = BingoCardPayment::where('id', $payment->id)->lockForUpdate()->first();
 
             if (! $locked || $locked->payment_status !== 'PENDING') {
@@ -104,7 +104,9 @@ final class BingoCardPaymentReviewService
             $locked->update([
                 'payment_status' => 'APPROVED',
                 'processed_at' => now(),
-                'description' => trim(($locked->description ?? '') . ' — Aprobado por admin' . ($adminNotes ? ": {$adminNotes}" : '')),
+                'reviewed_by_user_id' => $reviewerUserId,
+                'reviewed_by_role' => $reviewerRole,
+                'description' => trim(($locked->description ?? '') . ' — Aprobado por ' . $this->reviewerLabel($reviewerRole) . ($adminNotes ? ": {$adminNotes}" : '')),
             ]);
 
             return $locked->fresh();
@@ -138,9 +140,9 @@ final class BingoCardPaymentReviewService
      * En ese caso el rechazo queda bloqueado — requiere resolución manual
      * (contactar al vendedor/comprador) en vez de automatizarse.
      */
-    public function reject(BingoCardPayment $payment, ?string $adminNotes = null) : BingoCardPayment
+    public function reject(BingoCardPayment $payment, ?string $adminNotes = null, ?string $reviewerUserId = null, ?string $reviewerRole = null) : BingoCardPayment
     {
-        $updated = DB::transaction(function() use ($payment, $adminNotes) {
+        $updated = DB::transaction(function() use ($payment, $adminNotes, $reviewerUserId, $reviewerRole) {
             $locked = BingoCardPayment::where('id', $payment->id)->lockForUpdate()->first();
 
             if (! $locked || $locked->payment_status !== 'PENDING') {
@@ -165,7 +167,9 @@ final class BingoCardPaymentReviewService
             $locked->update([
                 'payment_status' => 'REJECTED',
                 'processed_at' => now(),
-                'description' => trim(($locked->description ?? '') . ' — Rechazado por admin' . ($adminNotes ? ": {$adminNotes}" : '')),
+                'reviewed_by_user_id' => $reviewerUserId,
+                'reviewed_by_role' => $reviewerRole,
+                'description' => trim(($locked->description ?? '') . ' — Rechazado por ' . $this->reviewerLabel($reviewerRole) . ($adminNotes ? ": {$adminNotes}" : '')),
             ]);
 
             BingoCard::where('card_lot_id', $locked->card_lot_id)
@@ -223,6 +227,15 @@ final class BingoCardPaymentReviewService
         $this->notifySeller($updated, 'REJECTED', $adminNotes);
 
         return $updated;
+    }
+
+    private function reviewerLabel(?string $role) : string
+    {
+        return match ($role) {
+            'commerce' => 'la comercializadora',
+            'subsidiary' => 'la agencia',
+            default => 'admin',
+        };
     }
 
     /**
