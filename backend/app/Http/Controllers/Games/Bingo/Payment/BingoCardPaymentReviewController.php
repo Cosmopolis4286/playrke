@@ -189,9 +189,35 @@ final class BingoCardPaymentReviewController extends Controller
             ])->values()
             : collect();
 
+        // Pagos aprobados en los últimos días, para poder corregirlos (revertir).
+        // La agencia no revierte sus propias aprobaciones: no ve la lista.
+        $recentApproved = $this->reviewerRole() === 'subsidiary'
+            ? collect()
+            : BingoCardPayment::query()
+                ->where('payment_status', 'APPROVED')
+                ->where('processed_at', '>=', now()->subDays(3))
+                ->when($allowed !== null, fn ($q) => $q->whereIn('seller_user_id', $allowed))
+                ->with(['room:id,uuid_code', 'seller:id,username', 'externalPlayer:id,first_name,last_name', 'currency'])
+                ->latest('processed_at')
+                ->limit(50)
+                ->get()
+                ->map(fn (BingoCardPayment $p) => [
+                    'id' => (string) $p->id,
+                    'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
+                    'seller_name' => $p->seller?->username,
+                    'buyer' => $p->externalPlayer ? trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}") : null,
+                    'amount_label' => $p->currency
+                        ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
+                        : number_format((float) $p->payment_amount, 2, ',', '.'),
+                    'reviewed_by_role' => $p->reviewed_by_role,
+                    'processed_at' => $p->processed_at?->toIso8601String(),
+                ])
+                ->values();
+
         return Inertia::render('Roles/Admin/BingoCardPayments/Index', [
             'title' => 'Pagos de Bingo pendientes de revisión',
             'payments' => $payments,
+            'recentApproved' => $recentApproved,
             'refundFailures' => $refundFailures,
             'prizeReviews' => $prizeReviews,
             // Regla editable solo por la comercializadora (la suya); admin ve la de cada fila.

@@ -285,6 +285,30 @@ async function handleReject(): Promise<void> {
   }
 }
 
+async function reverseApproved(paymentId: string): Promise<void> {
+  const result = await Swal.fire({
+    title: 'Revertir pago aprobado',
+    text: 'Se anulan los cartones y se reembolsa al vendedor. Solo es posible si el lote no tiene premios.',
+    input: 'textarea',
+    inputLabel: 'Motivo',
+    inputValidator: value => (!value || value.trim().length < 5 ? 'Indica el motivo (mínimo 5 caracteres)' : undefined),
+    showCancelButton: true,
+    confirmButtonText: 'Revertir',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#dc2626',
+    reverseButtons: true
+  })
+  if (!result.isConfirmed || !result.value) return
+
+  try {
+    await backendClient.post(`/bingo/card-payments/${paymentId}/reverse`, { reason: String(result.value).trim() })
+    showToast('Pago revertido: cartones anulados y reembolso en proceso', 'success')
+    reloadQueue()
+  } catch (error: any) {
+    showToast(error?.response?.data?.message ?? 'No se pudo revertir el pago', 'error')
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Lightbox del comprobante                                                    */
 /* -------------------------------------------------------------------------- */
@@ -519,6 +543,31 @@ const refundFilters: readonly TableFilterInterface[] = [
   </div>
 
   <PrizeReviewSection :prizes="prizeReviews ?? []" />
+
+  <div v-if="recentApproved?.length" class="card mt-4">
+    <div class="card-header fw-semibold">
+      Aprobados recientes (últimos 3 días)
+    </div>
+    <div class="table-responsive">
+      <table class="table mb-0 align-middle">
+        <thead><tr><th>Sala</th><th>Vendedor</th><th>Comprador</th><th>Monto</th><th>Aprobó</th><th /></tr></thead>
+        <tbody>
+          <tr v-for="a in recentApproved" :key="a.id">
+            <td>{{ a.room_short_code }}</td>
+            <td>{{ a.seller_name }}</td>
+            <td>{{ a.buyer ?? '—' }}</td>
+            <td>{{ a.amount_label }}</td>
+            <td>{{ a.reviewed_by_role === 'subsidiary' ? 'Agencia' : a.reviewed_by_role === 'commerce' ? 'Comercializadora' : 'Admin' }}</td>
+            <td class="text-end">
+              <button class="btn btn-sm btn-outline-danger" @click="reverseApproved(a.id)">
+                Revertir
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 
   <!-- Modal: revisión del pago -->
   <Modal
