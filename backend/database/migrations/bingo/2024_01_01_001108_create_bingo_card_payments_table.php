@@ -84,6 +84,13 @@ return new class extends Migration
                 ->nullable()
                 ->comment('Fecha y hora de procesamiento del pago');
 
+            $table->unsignedBigInteger('reviewed_by_user_id')
+                ->nullable()
+                ->comment('Usuario que aprobó o rechazó el pago');
+            $table->string('reviewed_by_role', 20)
+                ->nullable()
+                ->comment('Rol con el que revisó: admin | commerce | subsidiary');
+
             // Pago aún pendiente cerca del inicio del sorteo / al iniciar
             // (ver HandlePendingBingoPaymentsAtStartCommand).
             $table->timestamp('start_alert_sent_at')

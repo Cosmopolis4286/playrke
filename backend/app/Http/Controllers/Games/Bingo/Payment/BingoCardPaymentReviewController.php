@@ -9,6 +9,7 @@ use App\Domains\Games\Bingo\Services\Winner\BingoPrizeReviewService;
 use App\Http\Controllers\Controller;
 use App\Models\Roles\Commerce;
 use App\Models\Roles\Seller;
+use App\Models\Roles\Subsidiary;
 use App\Services\Roles\Dashboard\NetworkDashboardService;
 use App\Services\Roles\RoleUserService;
 use Carbon\Carbon;
@@ -29,6 +30,8 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  * - admin/superadmin: todos los pagos.
  * - commerce: solo los de SU red comercial (Commerce::networkUserIds()) —
  *   el dinero de esas ventas es suyo.
+ * - subsidiary (agencia): solo los de SUS vendedores; al aprobar, los cartones
+ *   ya son jugables (después remite a la comercializadora).
  * - cualquier otro rol (seller, subsidiary, customer…): ninguno.
  *
  * Antes la cola listaba TODOS los pagos de la plataforma y approve/reject no
@@ -52,7 +55,7 @@ final class BingoCardPaymentReviewController extends Controller
         $this->assertCanReview($payment);
 
         return $this->handleServiceJson(function() use ($request, $payment) {
-            $updated = $this->reviewService->approve($payment, $request->input('admin_notes'), $request->boolean('confirm_late'));
+            $updated = $this->reviewService->approve($payment, $request->input('admin_notes'), $request->boolean('confirm_late'), (string) Auth::id(), $this->reviewerRole());
 
             return ['data' => $updated];
         });
@@ -225,7 +228,7 @@ final class BingoCardPaymentReviewController extends Controller
         $this->assertCanReview($payment);
 
         return $this->handleServiceJson(function() use ($request, $payment) {
-            $updated = $this->reviewService->reject($payment, $request->input('admin_notes'));
+            $updated = $this->reviewService->reject($payment, $request->input('admin_notes'), (string) Auth::id(), $this->reviewerRole());
 
             return ['data' => $updated];
         });
@@ -281,7 +284,19 @@ final class BingoCardPaymentReviewController extends Controller
         return match ($this->roleUserService->getActiveUserRolePrefix((int) $userId)) {
             'superadmin', 'admin' => null,
             'commerce' => Commerce::where('user_id', $userId)->first()?->networkUserIds() ?? [],
+            // La agencia valida los pagos de SUS vendedores (no los de otras agencias
+            // ni los vendedores directos de la comercializadora).
+            'subsidiary' => Subsidiary::where('user_id', $userId)->first()?->networkUserIds() ?? [],
             default => [],
+        };
+    }
+
+    /** Rol con el que revisa el usuario actual (queda en reviewed_by_role). */
+    private function reviewerRole() : string
+    {
+        return match ($prefix = $this->roleUserService->getActiveUserRolePrefix((int) Auth::id())) {
+            'superadmin', 'admin' => 'admin',
+            default => $prefix,
         };
     }
 }

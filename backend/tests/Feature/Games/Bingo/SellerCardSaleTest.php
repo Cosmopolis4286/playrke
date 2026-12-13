@@ -596,35 +596,101 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
-    public function agency_cannot_review_payments_even_when_its_seller_has_a_pending_sale() : void
+    public function the_agency_validates_the_payments_of_its_own_sellers_and_their_cards_become_playable() : void
     {
-        $agencyUser = $this->makeUserWithRole('commerce');
-        $agencyId = $this->nextId();
-        $commerceId = Commerce::where('user_id', $this->commerceC->id)->value('id');
-
-        DB::table('subsidiaries')->insert([
-            'id' => $agencyId,
-            'name' => 'Agencia sin delegación',
-            'commission' => 4.00,
-            'commerce_id' => $commerceId,
-            'user_id' => $agencyUser->id,
-            'country_id' => $this->country->id,
-            'currency_id' => $this->currency->id,
-            'status' => 'ACTIVE',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
         $agencySeller = $this->makeSeller($this->commerceC);
         Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
         $this->sale($agencySeller, $this->roomR1)->assertOk();
         $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
 
-        // La agencia no es la comercializadora propietaria del dinero y no
-        // recibe automáticamente el permiso de revisión financiera.
+        // La cola de la agencia solo muestra los pagos de sus vendedores.
+        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))->assertOk();
+
+        $cards = fn () => \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count();
+        $this->assertSame(0, $cards(), 'Con el pago pendiente los cartones no juegan');
+
         $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]), ['admin_notes' => 'Cobrado en caja'])
+            ->assertOk();
+
+        $payment->refresh();
+        $this->assertSame('APPROVED', $payment->payment_status);
+        $this->assertSame('subsidiary', $payment->reviewed_by_role);
+        $this->assertSame((string) $agencyUser->id, (string) $payment->reviewed_by_user_id);
+        $this->assertStringContainsString('la agencia', $payment->description);
+        $this->assertSame(2, $cards(), 'Aprobado por la agencia: los cartones ya son jugables');
+    }
+
+    /** @test */
+    public function the_agency_can_reject_its_sellers_payment_with_refund() : void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'No llegó el dinero'])
+            ->assertOk();
+
+        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
+        $this->assertSame('subsidiary', $payment->fresh()->reviewed_by_role);
+        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
+    }
+
+    /** @test */
+    public function an_agency_cannot_validate_payments_of_other_agencies_or_of_direct_sellers() : void
+    {
+        [$agencyA] = $this->makeAgency('Agencia A');
+        [, $agencyBId] = $this->makeAgency('Agencia B');
+
+        $sellerOfB = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $sellerOfB->id)->update(['subsidiary_id' => $agencyBId]);
+        $this->sale($sellerOfB, $this->roomR1)->assertOk();
+        $this->sale($this->sellerA, $this->roomR1)->assertOk(); // vendedor directo de la comercializadora
+
+        foreach (BingoCardPayment::all() as $payment) {
+            $this->actingAs($agencyA)
+                ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
+                ->assertForbidden();
+            $this->actingAs($agencyA)
+                ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]))
+                ->assertForbidden();
+        }
+        $this->assertSame(0, BingoCardPayment::where('payment_status', '!=', 'PENDING')->count());
+    }
+
+    /** @test */
+    public function the_commerce_still_reviews_payments_of_its_agencies_sellers_and_is_recorded_as_reviewer() : void
+    {
+        [, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+
+        $this->actingAs($this->commerceC)
             ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
-            ->assertForbidden();
+            ->assertOk();
+
+        $this->assertSame('commerce', $payment->fresh()->reviewed_by_role);
+    }
+
+    /** @test */
+    public function the_agency_is_alerted_when_its_sellers_payments_are_about_to_miss_the_draw() : void
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $this->startRoomIn($this->roomR1, 3);
+
+        $this->runPendingAtStart();
+
+        $this->assertSame(1, $this->gameAlertsFor($agencyUser));
     }
 
     // ─── Mis comisiones ──────────────────────────────────────────────────────
@@ -1735,6 +1801,28 @@ class SellerCardSaleTest extends TestCase
         ]);
     }
 
+    /** @return array{0: User, 1: string} usuario de la agencia (rol subsidiary) e id de la agencia, bajo la comercializadora C */
+    private function makeAgency(string $name) : array
+    {
+        $user = $this->makeUserWithRole('subsidiary');
+        $id = $this->nextId();
+
+        DB::table('subsidiaries')->insert([
+            'id' => $id,
+            'name' => $name,
+            'commission' => 4.00,
+            'commerce_id' => Commerce::where('user_id', $this->commerceC->id)->value('id'),
+            'user_id' => $user->id,
+            'country_id' => $this->country->id,
+            'currency_id' => $this->currency->id,
+            'status' => 'ACTIVE',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return [$user, $id];
+    }
+
     private function makeCommerce(?float $ownRate = null) : User
     {
         $user = $this->makeUserWithRole('commerce');
@@ -1983,6 +2071,7 @@ class SellerCardSaleTest extends TestCase
             'admin' => ['games.manage', 'games.bingo', 'games.bingo.manage', 'games.bingo.payments.review'],
             'commerce' => ['games.bingo', 'games.bingo.manage', 'games.bingo.game_rooms', 'games.bingo.payments.review', 'commissions.view-own', 'exchange.view-network'],
             'seller' => ['games.bingo', 'games.bingo.game_rooms', 'external-players.view', 'commissions.view-own', 'exchange.view-network'],
+            'subsidiary' => ['games.bingo', 'games.bingo.payments.review'],
             'customer' => ['exchange.view-network'],
         ];
 

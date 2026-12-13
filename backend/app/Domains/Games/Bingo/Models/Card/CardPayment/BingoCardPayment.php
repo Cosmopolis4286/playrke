@@ -30,7 +30,7 @@ final class BingoCardPayment extends BaseModel
         'payment_method', 'description', 'room_id', 'creator_user_id', 'seller_user_id',
         'user_id', 'external_player_id', 'currency_id', 'card_lot_id',
         'payment_amount', 'payment_proof', 'payment_status', 'processed_at', 'transaction_reference',
-        'start_alert_sent_at', 'pending_at_start_at',
+        'start_alert_sent_at', 'pending_at_start_at', 'reviewed_by_user_id', 'reviewed_by_role',
     ];
 
     protected $table = 'bingo_card_payments';
