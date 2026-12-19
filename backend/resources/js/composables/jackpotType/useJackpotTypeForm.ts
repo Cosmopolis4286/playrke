@@ -17,7 +17,8 @@ export function useJackpotTypeForm(
     code: '',
     label: '',
     periodicity: 'PER_ROOM',
-    award_max_balls: null,
+    // 45 bolas: valor acordado para los jackpots de Bingo (75 bolas). Se puede vaciar para solo acumular.
+    award_max_balls: 45,
     status: 'ACTIVE'
   })
 
