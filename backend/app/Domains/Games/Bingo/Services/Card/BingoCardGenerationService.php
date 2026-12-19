@@ -297,7 +297,7 @@ final class BingoCardGenerationService
                 );
             }
 
-            return ['room_user_id' => $roomUserId];
+            return ['room_user_id' => $roomUserId, 'lot_id' => (string) $lotID];
         } catch (\App\Exceptions\Domain\DomainException $e) {
             // Errores de dominio con código propio (comprobante, capacidad,
             // etc.) se propagan intactos para que el usuario vea su mensaje

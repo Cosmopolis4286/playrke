@@ -527,6 +527,8 @@ export function useGameRoomPurchaseModal() {
       const payload = isPlayer.value
         ? {
           card_count: cardCount.value,
+          // Precio unitario que el jugador está viendo: si cambió, el servidor responde 409
+          expected_card_price: cardPrice.value,
           ...(selectedCurrencyId.value ? { currency_id: selectedCurrencyId.value } : {}),
           ...(canCustomize.value && customizeCard.value && matricesToSend.length > 0
             ? { custom_numbers: matricesToSend }
@@ -545,6 +547,12 @@ export function useGameRoomPurchaseModal() {
       }
     } catch (err: any) {
       showToast(err?.response?.data?.message ?? 'Error al generar los cartones', 'error')
+
+      // 409 (precio cambiado o compra repetida): recargar el precio vigente para que
+      // el jugador vea el monto actual y pueda confirmar de nuevo en vez de repetir el error.
+      if (isPlayer.value && err?.response?.status === 409 && selectedRoom.value) {
+        await _fetchPlayerCardPrice(selectedRoom.value, selectedCurrencyId.value)
+      }
     } finally {
       purchasing.value = false
     }

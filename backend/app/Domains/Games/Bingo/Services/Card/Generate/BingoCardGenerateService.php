@@ -675,7 +675,7 @@ final class BingoCardGenerateService
      *                                   count($customMatrices) debe ser === $cardCount. Cada elemento es el mismo shape
      *                                   que BingoVariant::generateCardMatrix. Se valida cada matriz individualmente.
      */
-    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null) : array
+    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null) : array
     {
         $userId = $this->userContext->resolveUserId();
 
@@ -742,6 +742,13 @@ final class BingoCardGenerateService
         $priceInfo = $this->getPlayerCardPrice($roomId, $userId, $currencyId);
         $basePrice = $priceInfo['card_price'];
 
+        // Precio que el jugador vio al confirmar (opcional): si la tasa o el precio
+        // cambiaron desde entonces no se le cobra un monto distinto sin avisarle.
+        // Sin el dato (clientes antiguos) se cobra el precio vigente, como antes.
+        if ($expectedCardPrice !== null && abs($expectedCardPrice - (float) $basePrice) > 0.005) {
+            throw BingoCardGenerateException::priceChanged($expectedCardPrice, (float) $basePrice);
+        }
+
         // Precio de cartones personalizados según la modalidad configurada en la sala
         // (custom_card_mode). Solo aplica a cartones con matrices enviadas (los sin
         // matriz se generan al azar → siempre precio base).
@@ -800,35 +807,54 @@ final class BingoCardGenerateService
             'saleChannel' => $isDemo ? 'demo' : 'wallet',
         ];
 
+        // Doble clic o reintento de red: la misma compra dentro de la ventana corta
+        // se rechaza (cada una pasaría la validación de saldo y se cobraría dos
+        // veces). Sala demo no cobra, no hace falta.
+        $dedupeKey = null;
+        if (! $isDemo) {
+            $dedupeKey = 'bingo:player-dedupe:' . sha1(implode('|', [
+                $userId, $roomId, $cardCount, $currencyId, json_encode($customMatrices),
+            ]));
+
+            if (! Cache::add($dedupeKey, 1, 5)) {
+                throw BingoCardGenerateException::duplicatePurchase();
+            }
+        }
+
         // Generar cartones y debitar wallet en una sola transacción atómica.
         // Si recordCardPurchase falla, generateInTransaction se revierte y el jugador
         // no queda con cartones sin pago.
         $description = "Compra de {$cardCount} cartón(es) — Sala {$room->uuid_code}";
         $newBalance = null;
-        DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $roomId, $userId, $isDemo, &$newBalance) {
-            $this->cardGenerationService->generateInTransaction($cardOrder);
-            if ($isDemo) {
-                $newBalance = (float) $playerWallet->getPlayableBalance();
+        try {
+            DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $userId, $isDemo, &$newBalance) {
+                $generated = $this->cardGenerationService->generateInTransaction($cardOrder);
+                if ($isDemo) {
+                    $newBalance = (float) $playerWallet->getPlayableBalance();
 
-                return;
-            }
-            $purchase = $this->walletService->recordCardPurchase($playerWallet->id, $totalAmount, $description);
-            $newBalance = (float) $purchase['wallet']->getPlayableBalance();
+                    return;
+                }
+                $purchase = $this->walletService->recordCardPurchase($playerWallet->id, $totalAmount, $description);
+                $newBalance = (float) $purchase['wallet']->getPlayableBalance();
 
-            // Propagar el desglose bono/real al lote recién creado para poder
-            // reembolsar proporcionalmente si la sala se cancela (ver
-            // WalletService::recordRefund() y BingoCardLotRefundJob). Solo un
-            // lote se crea por llamada (createCardLot() en generateCards()),
-            // así que el más reciente para esta sala+usuario dentro de esta
-            // misma transacción es inequívocamente el que se acaba de generar.
-            if ($purchase['bonus_spent'] > 0) {
-                \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $roomId)
-                    ->where('user_id', $userId)
-                    ->latest('created_at')
-                    ->first()
-                    ?->update(['bonus_amount' => $purchase['bonus_spent']]);
+                // Propagar el desglose bono/real al lote recién creado para poder
+                // reembolsar proporcionalmente si la sala se cancela (ver
+                // WalletService::recordRefund() y BingoCardLotRefundJob). Se actualiza
+                // POR ID del lote que devolvió la generación: buscar «el más reciente
+                // del jugador» era ambiguo con dos compras en el mismo segundo.
+                if ($purchase['bonus_spent'] > 0) {
+                    \App\Domains\Games\Bingo\Models\Card\BingoCardLot::whereKey($generated['lot_id'])
+                        ->update(['bonus_amount' => $purchase['bonus_spent']]);
+                }
+            });
+        } catch (Throwable $e) {
+            // La compra no se registró: el jugador puede reintentar de inmediato.
+            if ($dedupeKey !== null) {
+                Cache::forget($dedupeKey);
             }
-        });
+
+            throw $e;
+        }
 
         // Emitir evento de actualización de sala via WebSocket (fuera de la transacción)
         $fresh = $this->broadcastRoomUpdated($roomId, toOthers: true);

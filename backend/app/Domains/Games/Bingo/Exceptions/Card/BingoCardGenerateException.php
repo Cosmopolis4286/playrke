@@ -99,6 +99,16 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
+     * El jugador envió la misma compra (sala, cantidad, cartones y billetera)
+     * hace unos segundos — doble clic o reintento de red. Evita cobrarla dos
+     * veces. 409.
+     */
+    public static function duplicatePurchase() : self
+    {
+        return new self('BINGO_CARD_DUPLICATE_PURCHASE', 409);
+    }
+
+    /**
      * La misma venta idéntica (vendedor, sala, comprador, cantidad) llegó dos
      * veces en pocos segundos — doble clic o reintento de red. 409.
      */
