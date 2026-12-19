@@ -7,6 +7,7 @@ use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -38,6 +39,23 @@ final class BingoGameController extends Controller
         private readonly BingoRoomCrudService $bingoRoomCrud,
     ) {
         $this->authorizeResource(BingoRoom::class, 'room');
+    }
+
+    /**
+     * Reacción rápida (emoji) visible para toda la sala. Mismo requisito que
+     * el resto del juego: tener cartones en ESA sala.
+     */
+    public function react(Request $request, BingoRoom $room) : JsonResponse
+    {
+        $this->authorize('viewGame', $room);
+        $emoji = (string) $request->validate(['emoji' => ['required', 'string', 'max:8']])['emoji'];
+
+        return $this->handleServiceJson(function() use ($room, $emoji) {
+            app(\App\Domains\Games\Bingo\Services\Game\BingoReactionService::class)
+                ->react($room, 'user:' . $this->userContext->resolveUserId(), $emoji);
+
+            return [];
+        });
     }
 
     /**

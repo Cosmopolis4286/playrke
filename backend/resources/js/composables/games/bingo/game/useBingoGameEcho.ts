@@ -37,11 +37,13 @@ export interface UseBingoGameEchoOptions {
   onReconnected?:    () => void
   /** Terminó una ronda y la siguiente empieza en starts_at (pausa entre rondas). */
   onRoundStarting?:  (e: { round: number; starts_at: string }) => void
+  /** Reacción (emoji) de otro jugador de la sala; el payload no trae identidad. */
+  onReaction?:       (e: { emoji: string }) => void
 }
 
 const ROOM_EVENTS = [
   '.RoomUpdated', '.PlayerJoined', '.BingoNumberCalled', '.PlayersProgress',
-  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting'
+  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction'
 ] as const
 
 export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
@@ -112,6 +114,10 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
 
     channel.listen('.RoundStarting', (e: { round: number; starts_at: string }) => {
       options.onRoundStarting?.(e)
+    })
+
+    channel.listen('.Reaction', (e: { emoji: string }) => {
+      options.onReaction?.(e)
     })
 
     channel.listen('.GameStarted', () => {

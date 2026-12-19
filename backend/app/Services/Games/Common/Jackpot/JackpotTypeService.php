@@ -31,6 +31,7 @@ final class JackpotTypeService
             'code' => $code,
             'label' => $data['label'],
             'periodicity' => $data['periodicity'] ?? JackpotType::PERIODICITY_PER_ROOM,
+            'award_max_balls' => $data['award_max_balls'] ?? null,
             'status' => $data['status'] ?? 'ACTIVE',
         ]);
     }
@@ -97,6 +98,7 @@ final class JackpotTypeService
             'code' => $code,
             'label' => $data['label'],
             'periodicity' => $data['periodicity'] ?? $jackpotType->periodicity,
+            'award_max_balls' => array_key_exists('award_max_balls', $data) ? $data['award_max_balls'] : $jackpotType->award_max_balls,
             'status' => $data['status'] ?? $jackpotType->status,
         ]);
     }

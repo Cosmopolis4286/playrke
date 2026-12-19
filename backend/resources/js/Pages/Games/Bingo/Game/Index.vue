@@ -4,6 +4,7 @@ import '@/css/games/bingo/bingo-in-game.css'
 import { useGameRoomCountdown }  from '@js/composables/games/bingo/room/game-rooms/useGameRoomCountdown'
 import { useAntiDebug }          from '@js/composables/games/bingo/useAntiDebug'
 import { useBingoSound }         from '@js/composables/games/bingo/useBingoSound'
+import RoomReactions             from '@js/Components/games/bingo/views/inGame/RoomReactions.vue'
 import { useBingoGameEcho }      from '@js/composables/games/bingo/game/useBingoGameEcho'
 import { useDrawScheduler }      from '@js/composables/games/bingo/game/useDrawScheduler'
 import { useBingoDetection }     from '@js/composables/games/bingo/game/useBingoDetection'
@@ -36,7 +37,7 @@ useAntiDebug()
 
 const _reload = () => window.location.reload()
 
-const { muted, toggleMute, playNext, playWinner, playTick, preload } = useBingoSound()
+const { muted, toggleMute, playNext, playWinner, playTick, playNear, preload } = useBingoSound()
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Props
@@ -221,6 +222,23 @@ const cartonsRef = ref<InstanceType<typeof BingoCartons> | null>(null)
 // defineExpose auto-unwraps refs — cartonsRef.value.topCards is a plain array, not a ref
 const topCards   = computed(() => cartonsRef.value?.topCards ?? [])
 
+// Aviso "te falta 1": solo al PASAR a 1 desde más (no en cada ficha ni al
+// recargar con el cartón ya cerca), con sonido, vibración y mensaje. Es
+// información real del cartón, no un empujón: nunca se anuncia lo que no ocurrió.
+const reactionsRef = ref<InstanceType<typeof RoomReactions> | null>(null)
+let lastBestMissing: number | null = null
+watch(
+  () => topCards.value.reduce<number | null>((min, c) => (c.missing >= 0 && (min === null || c.missing < min) ? c.missing : min), null),
+  (best) => {
+    if (best === 1 && lastBestMissing !== null && lastBestMissing > 1 && !isFinished.value) {
+      playNear()
+      if ('vibrate' in navigator) navigator.vibrate(60)
+      toast.info('¡Te falta 1 número para completar!', { timeout: 3500 })
+    }
+    if (best !== null) lastBestMissing = best
+  }
+)
+
 // Cartón actualmente seleccionado — actualizado via evento @card-selected (reactivo).
 // No se puede leer de cartonsRef.value.selectedId porque los valores expuestos
 // de componentes hijos no disparan reactividad cuando cambian.
@@ -358,7 +376,8 @@ const { subscribe, unsubscribe, resetCalledNumbers, markNumbersAsSeen, isReconne
     scheduleRetry(() => { resyncDrawState() }, 750)
   },
   onGameEnded: (e) => handleGameEnded(e, bingoConfirmed),
-  onReconnected: ()  => { resyncDrawState() }
+  onReconnected: ()  => { resyncDrawState() },
+  onReaction: (e) => { reactionsRef.value?.show(e.emoji) }
 })
 
 bindEchoHelpers({ markNumbersAsSeen, resetCalledNumbers })
@@ -577,6 +596,12 @@ onUnmounted(() => {
       <NearWinBanner
         :players="showPlayersProgress ? lastKnownProgress : []"
         :remaining-chips="remainingChips"
+      />
+
+      <RoomReactions
+        ref="reactionsRef"
+        :api-base="apiBase"
+        :disabled="isFinished"
       />
 
       <div v-if="nextRound" class="alert alert-info text-center my-2" role="status">

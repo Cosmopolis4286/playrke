@@ -10,6 +10,8 @@ export interface JackpotType {
     label: string // Nombre visible es-ES
     periodicity: 'PER_ROOM' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY'
     status: 'ACTIVE' | 'INACTIVE'
+    /** Bolas máximas para ganar el pozo con cartón lleno; null = no se entrega automáticamente. */
+    award_max_balls?: number | null
     /** Saldo actual del pozo — atributo de solo lectura, calculado por JackpotTypeService::listByGame(). */
     current_amount?: number
     readonly created_at?: string
