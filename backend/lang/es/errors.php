@@ -165,6 +165,7 @@ return [
     'BINGO_CARD_GENERATION_FAILED' => 'No se pudieron generar los cartones.',
     'BINGO_PRIZE_POOL_NEGATIVE' => 'La configuración de comisiones de esta sala deja el bote de premios en negativo. La venta no se registró: avisa al administrador para corregir las comisiones de la sala o de la red.',
     'BINGO_CARD_EXCHANGE_RATE_MISSING' => 'No se pudo registrar la venta: falta la tasa de cambio de la moneda. Inténtalo de nuevo o avisa al administrador.',
+    'BINGO_CARD_SELLER_BUSY' => 'Hay otra venta tuya registrándose. Espera unos segundos e inténtalo de nuevo.',
     'BINGO_CARD_DUPLICATE_PURCHASE' => 'Esta misma compra se acaba de enviar. Espera unos segundos y revisa «Mis cartones» antes de comprar de nuevo.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'Tienes demasiadas ventas pendientes de revisión. Pídele a tu comercializadora que las apruebe antes de registrar nuevas.',

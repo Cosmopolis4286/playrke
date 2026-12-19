@@ -201,7 +201,7 @@ final class BingoCardGenerateService
             }
 
             try {
-                $result = $this->runSaleTransaction($cardOrder);
+                $result = $this->runSaleUnderExposureLock($cardOrder);
             } catch (Throwable $e) {
                 // La venta no se registró: el vendedor puede reintentar de inmediato.
                 Cache::forget($dedupeKey);
@@ -219,7 +219,7 @@ final class BingoCardGenerateService
             try {
                 $this->assertReceiptNotUsed($receiptNumber, $networkUserIds);
 
-                $result = $this->runSaleTransaction($cardOrder);
+                $result = $this->runSaleUnderExposureLock($cardOrder);
             } finally {
                 $lock->release();
             }
@@ -1457,6 +1457,41 @@ final class BingoCardGenerateService
     /**
      * @return array{type: string, message: string, playerLink: string|null, paymentStatus: string}
      */
+    /**
+     * Serializa las ventas de UN vendedor mientras haya tope de exposición.
+     *
+     * El chequeo previo (assertSellerExposure en la fase de validación) no
+     * bastaba: dos ventas simultáneas del mismo vendedor leían el mismo
+     * pendiente y ambas pasaban. Aquí se toma un lock por vendedor, se
+     * re-evalúa el tope con el estado ya comprometido por la venta anterior y
+     * se ejecuta la transacción; el lock se libera tras el commit. Sin tope
+     * configurado no hay lock ni costo. Solo se serializan las ventas del mismo
+     * vendedor (otros vendedores no se bloquean entre sí).
+     */
+    private function runSaleUnderExposureLock(array $cardOrder) : array
+    {
+        if ((float) config('bingo.seller_max_unreviewed_usd', 0) <= 0) {
+            return $this->runSaleTransaction($cardOrder);
+        }
+
+        $sellerId = (string) Auth::id();
+        $lock = Cache::lock('bingo:seller-exposure:' . $sellerId, 30);
+
+        try {
+            $lock->block(10);
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            throw BingoCardGenerateException::sellerBusy();
+        }
+
+        try {
+            $this->assertSellerExposure($sellerId, (float) $cardOrder['saleAmountUsd']);
+
+            return $this->runSaleTransaction($cardOrder);
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function runSaleTransaction(array $cardOrder) : array
     {
         return DB::transaction(function() use ($cardOrder) {

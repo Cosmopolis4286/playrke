@@ -109,6 +109,15 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
+     * Otra venta del mismo vendedor se está registrando y no terminó a tiempo
+     * (lock de exposición). Se puede reintentar. 409.
+     */
+    public static function sellerBusy() : self
+    {
+        return new self('BINGO_CARD_SELLER_BUSY', 409);
+    }
+
+    /**
      * La misma venta idéntica (vendedor, sala, comprador, cantidad) llegó dos
      * veces en pocos segundos — doble clic o reintento de red. 409.
      */
