@@ -23,6 +23,16 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_GENERATION_FAILED', 422);
     }
 
+    /**
+     * Las comisiones configuradas (RKE + sala + red + jackpot) suman más que la
+     * venta: el bote de premios quedaría en negativo. Se rechaza la venta en vez
+     * de registrar un bote sin sentido.
+     */
+    public static function prizePoolWouldBeNegative() : self
+    {
+        return new self('BINGO_PRIZE_POOL_NEGATIVE', 422);
+    }
+
     public static function commerceNotFound() : self
     {
         return new self('BINGO_CARD_COMMERCE_NOT_FOUND', 404);

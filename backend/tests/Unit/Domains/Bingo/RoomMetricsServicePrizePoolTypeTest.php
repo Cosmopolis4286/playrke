@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Domains\Bingo;
 
+use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
 use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Creator\BingoCreatorSale;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
@@ -70,6 +71,63 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
         $this->assertEqualsWithDelta(5.0, (float) $sale->jackpot_contribution, 0.01);
         $this->assertEqualsWithDelta(80.0, (float) $sale->prize_pool_amount, 0.01);
         $this->assertTrue($sale->is_valid, 'venta = RKE + creador + vendedor + jackpot + premios');
+    }
+
+    #[Test]
+    public function una_venta_con_comisiones_que_superan_el_monto_se_rechaza_sin_tocar_nada() : void
+    {
+        // 5 (RKE) + 10 (sala) + 20 (jackpot) + 70 (vendedor) = 105 % → bote -5.
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 20);
+
+        try {
+            app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
+                $room,
+                ['cardCount' => 1, 'currency' => $this->currencyId, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
+                100.0,
+                70.0,
+            );
+            $this->fail('La venta con bote negativo debió rechazarse.');
+        } catch (BingoCardGenerateException $e) {
+            $this->assertSame('BINGO_PRIZE_POOL_NEGATIVE', $e->getMessage());
+        }
+
+        $fresh = $room->fresh();
+        $this->assertEqualsWithDelta(0.0, (float) $fresh->prize_pool, 0.001);
+        $this->assertEqualsWithDelta(0.0, (float) $fresh->total_sales, 0.001);
+        $this->assertSame(0, BingoCreatorSale::where('room_id', $room->id)->count());
+        $this->assertSame(0, DB::table('jackpot_movements')->where('room_id', $room->id)->count(), 'no debe aportarse al jackpot');
+    }
+
+    #[Test]
+    public function una_venta_que_deja_el_bote_exactamente_en_cero_se_acepta() : void
+    {
+        // 5 + 10 + 5 + 80 = 100 % → bote 0, no negativo.
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
+        $breakdown = null;
+
+        $ok = app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
+            $room,
+            ['cardCount' => 1, 'currency' => $this->currencyId, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
+            100.0,
+            80.0,
+            $breakdown,
+        );
+
+        $this->assertTrue($ok);
+        $this->assertEqualsWithDelta(0.0, (float) $room->fresh()->prize_pool, 0.01);
+    }
+
+    #[Test]
+    public function la_auditoria_detecta_salas_con_bote_negativo() : void
+    {
+        $room = $this->makeRoom('ACCUMULATIVE');
+        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => -5]);
+
+        $this->artisan('bingo:audit-prize-pool-shares')
+            ->expectsOutputToContain('hallazgo')
+            ->assertExitCode(1);
+
+        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => 0]);
     }
 
     #[Test]
