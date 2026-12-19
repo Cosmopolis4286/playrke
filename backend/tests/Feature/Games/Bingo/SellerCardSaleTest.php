@@ -370,6 +370,38 @@ class SellerCardSaleTest extends TestCase
         $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])->assertOk();
     }
 
+    /**
+     * El chequeo previo se hace antes de cualquier lock: dos ventas simultáneas
+     * leían el mismo pendiente. El tope se re-evalúa DENTRO del lock por
+     * vendedor, con lo ya comprometido por la venta anterior.
+     *
+     * @test
+     */
+    public function exposure_cap_is_rechecked_inside_the_per_seller_lock() : void
+    {
+        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD pendientes
+
+        $this->actingAs($this->sellerA);
+        $service = app(\App\Domains\Games\Bingo\Services\Card\Generate\BingoCardGenerateService::class);
+        $method = new \ReflectionMethod($service, 'runSaleUnderExposureLock');
+        $method->setAccessible(true);
+
+        // Simula la venta que ya pasó el chequeo previo con el pendiente viejo.
+        try {
+            $method->invoke($service, ['saleAmountUsd' => 10.0]);
+            $this->fail('Debía rechazar por tope de exposición');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException $e) {
+            $this->assertSame('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', $e->errorCode());
+        }
+
+        // El lock se liberó aunque la validación falló.
+        $lock = Cache::lock('bingo:seller-exposure:' . $this->sellerA->id, 5);
+        $this->assertTrue($lock->get());
+        $lock->release();
+    }
+
     /** @test */
     public function stale_pending_payments_are_escalated_once_and_the_commerce_is_told() : void
     {
