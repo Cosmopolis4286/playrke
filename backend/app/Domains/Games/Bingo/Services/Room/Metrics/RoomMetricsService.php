@@ -184,16 +184,17 @@ class RoomMetricsService implements RoomMetricsInterface
 
             // Persistir métricas monetarias de bingo_rooms en USD.
             // Los lotes/pagos pueden conservar moneda local; este agregado siempre queda normalizado.
-            $exchangeRate = $saleData['exchangeRate'] ?? 1;
+            // La tasa es obligatoria: asumir 1 cuando falta registraría un monto en
+            // moneda local como si fuera USD. Los callers la calculan siempre.
+            $exchangeRate = $saleData['exchangeRate'] ?? null;
 
-            // Prevent division by zero
-            if ($exchangeRate <= 0) {
-                Log::error('Exchange rate inválido', [
+            if ($exchangeRate === null || (float) $exchangeRate <= 0) {
+                Log::error('Exchange rate ausente o inválido', [
                     'roomId' => $room->id,
                     'exchangeRate' => $exchangeRate,
                 ]);
 
-                return false;
+                throw BingoCardGenerateException::exchangeRateMissing();
             }
 
             // Montos en moneda local de la venta, antes de normalizar a USD
@@ -359,6 +360,12 @@ class RoomMetricsService implements RoomMetricsInterface
                 $jackpotCreditedUsd = $jackpotContribution;
             }
 
+            // El RKE local pudo recalcularse arriba desde USD (2 decimales). Rehacer el
+            // bote local con ese valor final para que metrics_by_currency, el desglose
+            // del lote y bingo_creator_sales coincidan al centavo (antes cada uno usaba
+            // un RKE distinto y el bote por moneda se desviaba de la venta).
+            $prizePoolLocal = round($saleAmountLocal - $rkeCommissionLocal - $creatorCommissionLocal - $sellerCommissionLocal - $networkOverrideLocal - $jackpotContributionLocal, 3);
+
             // Actualizar métricas generales
             $updateData = array_merge($updateData, [
                 'total_sales' => ($room->total_sales ?? 0) + $saleAmount,
@@ -446,7 +453,7 @@ class RoomMetricsService implements RoomMetricsInterface
                 // prize_pool_amount = lo destinado a premios: bote en dinero, o
                 // fondos del premio físico en salas Premio/Servicio puras.
                 $finalRkeLocal = $rkeCommissionLocal;
-                $finalPrizeLocal = round($saleAmountLocal - $finalRkeLocal - $creatorCommissionLocal - $sellerCommissionLocal - $networkOverrideLocal - $jackpotContributionLocal, 3);
+                $finalPrizeLocal = $prizePoolLocal;
 
                 $existing = BingoCreatorSale::where('room_id', $room->id)
                     ->where('creator_user_id', $creatorUserId)

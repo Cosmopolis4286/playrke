@@ -33,6 +33,12 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_PRIZE_POOL_NEGATIVE', 422);
     }
 
+    /** La venta llegó sin tasa de cambio válida: no se puede convertir a USD. */
+    public static function exchangeRateMissing() : self
+    {
+        return new self('BINGO_CARD_EXCHANGE_RATE_MISSING', 422);
+    }
+
     public static function commerceNotFound() : self
     {
         return new self('BINGO_CARD_COMMERCE_NOT_FOUND', 404);

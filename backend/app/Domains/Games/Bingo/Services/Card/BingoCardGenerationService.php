@@ -133,7 +133,12 @@ final class BingoCardGenerationService
 
             // Formatear Monto de Venta
             $saleAmount = round($cardCount * $cardOrder['cardPrice'], 2);
-            $exchangeRate = (float) ($cardOrder['exchangeRate'] ?? 1);
+            // Sin tasa no se puede convertir a USD: asumir 1 registraría moneda local
+            // como dólares. Ambos callers (billetera del jugador y POS) la envían.
+            if (empty($cardOrder['exchangeRate']) || (float) $cardOrder['exchangeRate'] <= 0) {
+                throw BingoCardGenerateException::exchangeRateMissing();
+            }
+            $exchangeRate = (float) $cardOrder['exchangeRate'];
             $saleAmountUsd = isset($cardOrder['saleAmountUsd'])
                 ? round((float) $cardOrder['saleAmountUsd'], 3)
                 : $this->toUsdAmount($saleAmount, $exchangeRate);

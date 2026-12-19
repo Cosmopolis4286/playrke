@@ -352,7 +352,7 @@ class BingoFinancialSettlementTest extends TestCase
         $breakdown = null;
         $this->assertTrue(app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
             $room->fresh(),
-            ['cardCount' => 1, 'currency' => $this->currencyId, 'creator' => ['id' => $seller], 'saleChannel' => $channel,
+            ['cardCount' => 1, 'currency' => $this->currencyId, 'exchangeRate' => 1, 'creator' => ['id' => $seller], 'saleChannel' => $channel,
                 'networkCommission' => $networkCommission],
             $amount,
             0,

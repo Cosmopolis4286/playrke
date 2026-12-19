@@ -58,8 +58,8 @@ class RoomMetricsServiceConcurrencyTest extends TestCase
         $roomSnapshotA = BingoRoom::find($room->id);
         $roomSnapshotB = BingoRoom::find($room->id);
 
-        $saleDataA = ['cardCount' => 2, 'currency' => $this->currencyId];
-        $saleDataB = ['cardCount' => 3, 'currency' => $this->currencyId];
+        $saleDataA = ['cardCount' => 2, 'currency' => $this->currencyId, 'exchangeRate' => 1];
+        $saleDataB = ['cardCount' => 3, 'currency' => $this->currencyId, 'exchangeRate' => 1];
 
         // Compra A: 2 cartones x $10 = $20
         $resultA = $service->updateRoomMetricsWithCommissions($roomSnapshotA, $saleDataA, 20.0);
