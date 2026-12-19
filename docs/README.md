@@ -19,6 +19,7 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 - [Trivia](domains/TRIVIA.md)
 - [Arquitectura detallada de Trivia](domains/TRIVIA_ARCHITECTURE.md)
 - [Stop (propuesta de diseño)](domains/STOP.md)
+- [Cargas — Transportistas vs Cazadores (propuesta de diseño)](domains/CARGAS.md)
 - [Helpers de formularios](frontend/FORM_HELPERS.md)
 - [Frontend Nuxt 4 aislado](frontends/NUXT4.md)
 
