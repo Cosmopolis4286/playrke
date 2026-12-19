@@ -3,7 +3,7 @@
 namespace Tests\Unit\Domains\Bingo;
 
 use App\Domains\Games\Bingo\Services\Room\BingoPrizePoolShareGuard;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -13,7 +13,7 @@ use Tests\TestCase;
  */
 class BingoPrizePoolShareGuardTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     #[Test]
     public function un_reparto_viable_no_da_mensaje() : void
