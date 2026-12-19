@@ -228,6 +228,7 @@ route_group('bingo', 'bingo.', ['auth', 'verified', 'multiPermission:games.bingo
     'user-cards' => ['method' => 'get',  'uri' => '{room}/user-cards',    'action' => 'getUserCards', 'middleware' => ['throttle:bingo-game-read']],
     'check-bingo' => ['method' => 'post', 'uri' => '{room}/check-bingo',   'action' => 'checkBingo', 'middleware' => ['throttle:bingo-check-bingo']],
     'view-card' => ['method' => 'get',  'uri' => '{room}/card/{card}',   'action' => 'viewCard', 'middleware' => ['throttle:bingo-game-read']],
+    'react' => ['method' => 'post', 'uri' => '{room}/react',         'action' => 'react', 'middleware' => ['throttle:bingo-game-read']],
 ]);
 
 // Solo disponible en entorno local — utilidades de desarrollo

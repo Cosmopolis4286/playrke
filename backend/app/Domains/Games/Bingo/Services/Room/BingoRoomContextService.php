@@ -937,7 +937,9 @@ final class BingoRoomContextService
             pagination: $commerceData['pagination'],
             currencies: $currencies,
             currenciesWithActiveRate: $currenciesWithActiveRate,
-            bingoPatterns: $this->bingoPatterns->getByUserAndDefault($userId, ['id', 'name'], 'ACTIVE'),
+            bingoPatterns: \App\Domains\Games\Bingo\Models\Pattern\BingoPattern::labelPatternOfTheDay(
+                $this->bingoPatterns->getByUserAndDefault($userId, ['id', 'name', 'num_id', 'user_id'], 'ACTIVE'),
+            )->map(fn ($p) => ['id' => (string) $p->id, 'name' => $p->name])->values(),
             prizePoolTypes: $this->prizePoolTypes->getActiveTypes(),
             jackpotTypes: $this->jackpotTypes->getActiveTypes(),
             connectionTypes: $this->connectionTypes->getActiveConnectionTypes(),

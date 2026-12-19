@@ -142,7 +142,7 @@ final class BingoDrawService
         $isDemoRoom = $room->isDemo();
 
         /** @var array{winnerData: array<string,mixed>, broadcast: array<string,mixed>}|null $txResult */
-        $txResult = DB::transaction(function() use ($room, $round, $roundId, $pattern, $cardId, $lastDrawId, $isDemoRoom, $shareCount, &$cardPrize) {
+        $txResult = DB::transaction(function() use ($room, $round, $roundId, $pattern, $cardId, $lastDrawId, $isDemoRoom, $shareCount, $isLuckyWinner, &$cardPrize) {
             // Mantener el mismo orden de locks que BingoCardPaymentReviewService::reject():
             // primero pagos y después cartón. Así un rechazo concurrente no puede
             // confirmar un pago inválido mientras este proceso registra un ganador.
@@ -318,6 +318,19 @@ final class BingoDrawService
             $this->invalidateActiveCardsCache();
 
             $prizeAmounts = $this->resolvePrizeAmounts($room, $round, $card, $shareCount);
+
+            // Jackpot progresivo: si la ronda lo gana (cartón lleno en pocas bolas) el
+            // pozo se suma al premio y viaja por el mismo pago. Descuento del pozo y
+            // premio se confirman juntos; un fallo del jackpot nunca bloquea al ganador.
+            $jackpotUsd = app(BingoJackpotService::class)->awardForWin(
+                $room, $round, $pattern, (string) $card->id, $lastDrawId, $shareCount, $isLuckyWinner,
+            );
+            if ($jackpotUsd > 0) {
+                $jackpotLocal = floor($this->convertToLocal($jackpotUsd, (string) $card->currency_id) * 100) / 100;
+                $prizeAmounts['usd_amount'] = round($prizeAmounts['usd_amount'] + $jackpotUsd, 4);
+                $prizeAmounts['local_amount'] = round($prizeAmounts['local_amount'] + $jackpotLocal, 2);
+            }
+
             $prize = $prizeAmounts['usd_amount'];
 
             // prize_type viene del enum canónico de la ronda (PCT/FIXED/OTHER),
@@ -354,9 +367,12 @@ final class BingoDrawService
                 // reintentos (waiting/processing) lo acreditan nunca.
                 'prize_status' => $isDemoRoom ? 'cancelled' : ($hasExternalPlayer ? 'suspended' : 'waiting'),
                 'verification_code' => strtoupper(bin2hex(random_bytes(8))),
-                'prize_notes' => $shareCount > 1
-                    ? "Premio compartido entre {$shareCount} cartones que completaron el patrón con la misma ficha."
-                    : null,
+                'prize_notes' => trim(
+                    ($shareCount > 1
+                        ? "Premio compartido entre {$shareCount} cartones que completaron el patrón con la misma ficha. "
+                        : '')
+                    . ($jackpotUsd > 0 ? 'Incluye jackpot progresivo de US$ ' . number_format($jackpotUsd, 2) . '.' : ''),
+                ) ?: null,
             ]);
 
             Log::info('[BingoDrawService] Premio registrado en bingo_card_prizes', [

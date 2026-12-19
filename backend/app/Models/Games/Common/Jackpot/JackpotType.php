@@ -34,6 +34,7 @@ class JackpotType extends Model
         'label' => 'string',
         'periodicity' => 'string',
         'status' => 'string',
+        'award_max_balls' => 'integer',
     ];
 
     protected $fillable = [
@@ -43,6 +44,7 @@ class JackpotType extends Model
         'label',
         'periodicity',
         'status',
+        'award_max_balls',
     ];
 
     public function currency() : BelongsTo

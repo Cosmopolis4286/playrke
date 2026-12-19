@@ -34,6 +34,25 @@ final class ExternalPlayerGameController extends Controller
     }
 
     /**
+     * Reacción rápida (emoji) visible para toda la sala.
+     */
+    public function react(\Illuminate\Http\Request $request, string $link) : JsonResponse
+    {
+        $player = $this->resolvePlayer($link);
+        $room = BingoRoom::findOrFail($player->room_id);
+        $emoji = (string) $request->validate(['emoji' => ['required', 'string', 'max:8']])['emoji'];
+
+        try {
+            app(\App\Domains\Games\Bingo\Services\Game\BingoReactionService::class)
+                ->react($room, 'ext:' . $player->id, $emoji);
+        } catch (\DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 429);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
      * Verifica si el jugador externo tiene bingo en alguno de sus cartones.
      */
     public function checkBingo(string $link) : JsonResponse

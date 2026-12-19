@@ -39,4 +39,5 @@ Route::middleware(['throttle:external-player-game'])
         // base según sea User o ExternalPlayer, no el sufijo por endpoint.
         Route::get('/user-cards', [ExternalPlayerGameController::class, 'getUserCards'])->name('user-cards');
         Route::post('/check-bingo', [ExternalPlayerGameController::class, 'checkBingo'])->name('check-bingo');
+        Route::post('/react', [ExternalPlayerGameController::class, 'react'])->name('react');
     });
