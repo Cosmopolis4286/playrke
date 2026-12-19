@@ -10,10 +10,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Acumulación del jackpot — SOLO aporta al pozo, no paga ni entrega premios
- * (fuera de alcance de esta iteración). Mismo patrón que
- * PlatformWalletService::creditRke(): transacción y lockForUpdate para mantener
- * el saldo y su movimiento inseparables incluso ante escrituras concurrentes.
+ * Libro del jackpot: aportes por venta (contribute), entrega a ganadores
+ * (award) y reversión de aportes reembolsados (reverseContribution). Mismo
+ * patrón que PlatformWalletService::creditRke(): transacción y lockForUpdate
+ * para mantener el saldo y su movimiento inseparables incluso ante escrituras
+ * concurrentes. Cada movimiento queda en jackpot_movements; award y
+ * reverseContribution son idempotentes por clave.
  */
 final class JackpotLedgerService
 {
