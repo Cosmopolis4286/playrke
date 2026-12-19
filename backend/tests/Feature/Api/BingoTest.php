@@ -441,6 +441,67 @@ class BingoTest extends TestCase
         $this->assertEquals(2, BingoCard::where('room_id', $room->id)->where('creator_user_id', $player->id)->count());
     }
 
+    /** @test */
+    public function player_purchase_is_rejected_when_expected_price_differs()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
+                'card_count' => 1,
+                'expected_card_price' => 7.00,
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error_code', 'BINGO_CARD_PRICE_CHANGED');
+
+        $this->assertEquals(100.0, (float) $wallet->fresh()->balance);
+
+        // Con el precio vigente la compra procede.
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
+                'card_count' => 1,
+                'expected_card_price' => 10.00,
+            ])
+            ->assertOk();
+        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
+    }
+
+    /** @test */
+    public function identical_player_purchase_within_seconds_is_rejected_as_duplicate()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+        Cache::flush();
+
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
+
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])
+            ->assertStatus(409)
+            ->assertJsonPath('error_code', 'BINGO_CARD_DUPLICATE_PURCHASE');
+
+        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
+        $this->assertEquals(1, BingoCard::where('room_id', $room->id)->count());
+    }
+
+    /** @test */
+    public function failed_player_purchase_does_not_block_a_retry()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 5); // insuficiente para 1 cartón (10)
+        Cache::flush();
+
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertStatus(422);
+
+        $wallet->update(['balance' => 100]);
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
+    }
+
     /**
      * Venta cerrada en cuanto la sala inicia: antes la compra con billetera
      * admitía IN_PROGRESS y el cartón jugaba con fichas ya cantadas.

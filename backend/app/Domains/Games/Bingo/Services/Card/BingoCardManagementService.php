@@ -47,7 +47,8 @@ class BingoCardManagementService
                 'commerce_commission_amount' => round((float) ($cartonData['commerceCommissionAmount'] ?? 0), 2),
                 'subsidiary_id' => $cartonData['networkSubsidiaryId'] ?? null,
                 'commerce_id' => $cartonData['networkCommerceId'] ?? null,
-                'exchange_rate' => $cartonData['exchangeRate'] ?? 1,
+                // Siempre presente: BingoCardGenerationService rechaza la venta sin tasa.
+                'exchange_rate' => $cartonData['exchangeRate'],
                 'status' => 'ACTIVE',
                 'has_custom_cards' => $isCustom,
                 // Desglose de la venta (RoomMetricsService) — para revertirla si se reembolsa.
