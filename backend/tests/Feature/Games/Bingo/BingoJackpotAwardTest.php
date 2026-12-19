@@ -145,9 +145,21 @@ class BingoJackpotAwardTest extends TestCase
         $this->assertEqualsWithDelta(50.0, (float) Jackpot::where('jackpot_type_id', $noRule->id)->value('amount'), 0.001);
     }
 
+    #[Test]
+    public function la_migracion_activa_45_bolas_solo_donde_no_hay_regla() : void
+    {
+        $unset = $this->makeJackpotType(awardMaxBalls: null, pot: 0);
+        $custom = $this->makeJackpotType(awardMaxBalls: 30, pot: 0);
+
+        (include database_path('migrations/2026_12_19_000003_set_default_jackpot_award_balls.php'))->up();
+
+        $this->assertSame(45, (int) $unset->fresh()->award_max_balls);
+        $this->assertSame(30, (int) $custom->fresh()->award_max_balls, 'No pisa la regla de un admin');
+    }
+
     private function makeJackpotType(?int $awardMaxBalls, float $pot) : JackpotType
     {
-        $game = Game::first() ?? Game::create(['name' => 'Bingo', 'slug' => 'bingo-' . Str::random(4), 'status' => 'ACTIVE']);
+        $game = Game::firstOrCreate(['name' => 'Bingo'], ['status' => 'ACTIVE']);
 
         $type = JackpotType::create([
             'game_id' => (string) $game->id,
