@@ -3,6 +3,8 @@
 namespace App\Domains\Games\Bingo\Services\Room\Metrics;
 
 use App\Domains\Games\Bingo\Contracts\RoomMetricsInterface;
+use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
+use App\Exceptions\Domain\DomainException;
 use App\Domains\Games\Bingo\Models\Creator\BingoCreatorSale;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\BingoRoomConfig;
@@ -270,6 +272,25 @@ class RoomMetricsService implements RoomMetricsInterface
             // Restar al bote las comisiones y el aporte al jackpot
             $prizePool = $saleAmount - $rkeCommission - $creatorCommission - $sellerCommission - $networkOverride - $jackpotContribution;
 
+            // Comisiones + aporte al jackpot por encima de la venta dejarían el bote
+            // (y los premios en % que se calculan sobre él) en negativo. 0.005 de
+            // tolerancia por el redondeo de cada componente. Se rechaza ANTES de
+            // acreditar RKE o aportar al jackpot: la venta completa se revierte.
+            if ($prizePool < -0.005) {
+                Log::error('Venta rechazada: las comisiones superan el monto de la venta', [
+                    'roomId' => $room->id,
+                    'saleAmount' => $saleAmount,
+                    'rke' => $rkeCommission,
+                    'creator' => $creatorCommission,
+                    'seller' => $sellerCommission,
+                    'network' => $networkOverride,
+                    'jackpot' => $jackpotContribution,
+                    'prizePool' => $prizePool,
+                ]);
+
+                throw BingoCardGenerateException::prizePoolWouldBeNegative();
+            }
+
             $updateData = [
                 'rke_commission' => ($room->rke_commission ?? 0) + $rkeCommission,
                 'room_commission' => ($room->room_commission ?? 0) + $creatorCommission,
@@ -531,6 +552,10 @@ class RoomMetricsService implements RoomMetricsInterface
             ];
 
             return $result;
+        } catch (DomainException $e) {
+            // Error de negocio con código propio (p. ej. bote negativo): se
+            // propaga intacto para que el caller revierta la venta con su mensaje.
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Error al actualizar métricas con comisiones: ' . $e->getMessage(), [
                 'roomId' => $room->id,

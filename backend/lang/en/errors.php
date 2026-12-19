@@ -163,6 +163,7 @@ return [
     'EXCHANGE_RATE_DEVIATION_EXCEEDED' => 'Your :currency rate deviates more than the allowed :max_pct% from the official rate (:official). Use a value between :min and :max.',
     'BINGO_CARD_CURRENCY_NOT_AVAILABLE' => 'The selected currency is not available for this room.',
     'BINGO_CARD_GENERATION_FAILED' => 'The cards could not be generated.',
+    'BINGO_PRIZE_POOL_NEGATIVE' => 'This room\'s commission setup would leave the prize pool negative. The sale was not recorded: ask the administrator to fix the room or network commissions.',
     'BINGO_CARD_PRICE_CHANGED' => 'The card price changed (was :expected, now :current). Review the new amount before charging.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'You have too many sales waiting for review. Ask your commerce to approve them before registering new ones.',
     'BINGO_CARD_DUPLICATE_SUBMISSION' => 'This same sale was just submitted. Wait a few seconds and check today\'s sales before registering it again.',

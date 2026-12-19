@@ -163,6 +163,7 @@ return [
     'EXCHANGE_RATE_DEVIATION_EXCEEDED' => 'Tu tasa de :currency se aleja más del :max_pct% permitido respecto a la oficial (:official). Usa un valor entre :min y :max.',
     'BINGO_CARD_CURRENCY_NOT_AVAILABLE' => 'La moneda seleccionada no está disponible para esta sala.',
     'BINGO_CARD_GENERATION_FAILED' => 'No se pudieron generar los cartones.',
+    'BINGO_PRIZE_POOL_NEGATIVE' => 'La configuración de comisiones de esta sala deja el bote de premios en negativo. La venta no se registró: avisa al administrador para corregir las comisiones de la sala o de la red.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'Tienes demasiadas ventas pendientes de revisión. Pídele a tu comercializadora que las apruebe antes de registrar nuevas.',
     'BINGO_CARD_DUPLICATE_SUBMISSION' => 'Esta misma venta se acaba de registrar. Espera unos segundos y revisa las ventas del día antes de registrarla de nuevo.',
