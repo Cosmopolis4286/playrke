@@ -5,19 +5,19 @@
       class="ep-row-toggle"
       @click="$emit('view-detail', player)"
     >
-      <i class="fas fa-circle-info"></i>
+      <i class="fas fa-circle-info" />
     </button>
 
     <div class="ep-row-main">
       <span class="badge ep-status-badge" :class="statusBadgeClass">
-        <i class="fas" :class="statusIcon"></i> {{ statusLabel }}
+        <i class="fas" :class="statusIcon" /> {{ statusLabel }}
       </span>
       <div class="ep-row-info">
         <span class="ep-name">{{ player.first_name }} {{ player.last_name }}</span>
         <span class="ep-meta">
-          <i class="fas fa-phone-alt mr-1"></i>{{ player.phone }}
+          <i class="fas fa-phone-alt mr-1" />{{ player.phone }}
           <template v-if="player.identification">
-            <span class="mx-1">·</span><i class="fas fa-id-card mr-1"></i>{{ player.identification }}
+            <span class="mx-1">·</span><i class="fas fa-id-card mr-1" />{{ player.identification }}
           </template>
         </span>
       </div>
@@ -25,15 +25,15 @@
 
     <div class="ep-row-extra">
       <span v-if="player.game" class="ep-tag ep-tag--game">
-        <i class="fas" :class="gameIcon"></i>{{ formattedGameName }}
+        <i class="fas" :class="gameIcon" />{{ formattedGameName }}
       </span>
-      <span v-if="player.country" class="ep-tag"><i class="fas fa-globe-americas mr-1"></i>{{ player.country.name }}</span>
+      <span v-if="player.country" class="ep-tag"><i class="fas fa-globe-americas mr-1" />{{ player.country.name }}</span>
       <span
         v-if="player.commerce"
         v-tooltip="player.subsidiary ? `Vía agencia: ${player.subsidiary.name}` : 'Reporta directo al comercio'"
         class="ep-tag"
       >
-        <i class="fas" :class="player.subsidiary ? 'fa-code-branch' : 'fa-store'"></i>{{ player.commerce.name }}
+        <i class="fas" :class="player.subsidiary ? 'fa-code-branch' : 'fa-store'" />{{ player.commerce.name }}
       </span>
       <span
         v-if="player.expiration_date"
@@ -41,27 +41,27 @@
         class="ep-tag"
         :class="{ 'ep-tag--warning': isExpiringSoon }"
       >
-        <i class="fas fa-clock mr-1"></i>{{ formattedExpiration }}
+        <i class="fas fa-clock mr-1" />{{ formattedExpiration }}
       </span>
     </div>
 
     <div class="ep-row-actions">
       <VDropdown placement="top" :distance="8">
         <button class="btn btn-sm btn-outline-secondary">
-          <i class="fas fa-link"></i>
+          <i class="fas fa-link" />
         </button>
         <template #popper>
           <div class="ep-link-popover">
             <code class="ep-link-popover-value">{{ player.link }}</code>
             <button class="btn btn-sm btn-primary" @click="copyLink">
-              <i class="fas" :class="copied ? 'fa-check' : 'fa-copy'"></i>
+              <i class="fas" :class="copied ? 'fa-check' : 'fa-copy'" />
               {{ copied ? 'Copiado' : 'Copiar' }}
             </button>
           </div>
         </template>
       </VDropdown>
       <span v-if="player.converted_user" v-tooltip="`Convertido a @${player.converted_user.username}`" class="badge badge-info ep-converted-badge">
-        <i class="fas fa-user-check mr-1"></i>Convertido
+        <i class="fas fa-user-check mr-1" />Convertido
       </span>
       <button
         v-if="can.manage && player.status === 'INACTIVE'"
@@ -70,7 +70,7 @@
         :disabled="busy"
         @click="$emit('reactivate', player)"
       >
-        <i class="fas fa-rotate-right"></i> Reactivar
+        <i class="fas fa-rotate-right" /> Reactivar
       </button>
       <button
         v-if="can.manage && !player.converted_user"
@@ -79,7 +79,7 @@
         :disabled="busy"
         @click="$emit('convert-to-user', player)"
       >
-        <i class="fas fa-user-plus"></i> Convertir a usuario
+        <i class="fas fa-user-plus" /> Convertir a usuario
       </button>
       <button
         v-if="can.regenerateLink && player.status !== 'BLOCKED'"
@@ -88,7 +88,7 @@
         :disabled="busy"
         @click="$emit('regenerate-link', player)"
       >
-        <i class="fas fa-rotate"></i> Regenerar link
+        <i class="fas fa-rotate" /> Regenerar link
       </button>
       <button
         v-if="can.block"
@@ -97,11 +97,10 @@
         :disabled="busy"
         @click="$emit('toggle-block', player)"
       >
-        <i class="fas" :class="player.status === 'BLOCKED' ? 'fa-unlock' : 'fa-ban'"></i>
+        <i class="fas" :class="player.status === 'BLOCKED' ? 'fa-unlock' : 'fa-ban'" />
         {{ player.status === 'BLOCKED' ? 'Desbloquear' : 'Bloquear' }}
       </button>
     </div>
-
   </div>
 </template>
 
@@ -122,7 +121,7 @@ const props = defineProps<{
 const can = computed(() => ({
   manage: props.abilities?.manage ?? true,
   block: props.abilities?.block ?? true,
-  regenerateLink: props.abilities?.regenerate_link ?? true,
+  regenerateLink: props.abilities?.regenerate_link ?? true
 }))
 
 defineEmits<{
@@ -138,19 +137,19 @@ const copied = ref(false)
 const STATUS_LABELS: Record<ExternalPlayer['status'], string> = {
   ACTIVE: 'Activo',
   INACTIVE: 'Inactivo',
-  BLOCKED: 'Bloqueado',
+  BLOCKED: 'Bloqueado'
 }
 
 const STATUS_BADGE_CLASSES: Record<ExternalPlayer['status'], string> = {
   ACTIVE: 'badge-success',
   INACTIVE: 'badge-secondary',
-  BLOCKED: 'badge-danger',
+  BLOCKED: 'badge-danger'
 }
 
 const STATUS_ICONS: Record<ExternalPlayer['status'], string> = {
   ACTIVE: 'fa-circle-check',
   INACTIVE: 'fa-circle-minus',
-  BLOCKED: 'fa-ban',
+  BLOCKED: 'fa-ban'
 }
 
 // Icono por juego — no exclusivo de Bingo (dice); cualquier juego con venta
@@ -158,7 +157,7 @@ const STATUS_ICONS: Record<ExternalPlayer['status'], string> = {
 const GAME_ICONS: Record<string, string> = {
   BINGO: 'fa-dice',
   TRIVIA: 'fa-brain',
-  POLLA: 'fa-futbol',
+  POLLA: 'fa-futbol'
 }
 
 const statusLabel = computed(() => STATUS_LABELS[props.player.status])
@@ -186,13 +185,13 @@ const formattedExpiration = computed(() => {
   return new Date(props.player.expiration_date).toLocaleDateString('es-VE', {
     day: '2-digit',
     month: 'short',
-    year: 'numeric',
+    year: 'numeric'
   })
 })
 
 function formatFullDate(date: string): string {
   return new Date(date).toLocaleString('es-VE', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   })
 }
 

@@ -7,7 +7,7 @@ vi.mock('@/js/plugins/axios', () => ({ default: { post: (...a: unknown[]) => pos
 import ExternalClaimVerification from './ExternalClaimVerification.vue'
 
 const mountIt = () => mount(ExternalClaimVerification, {
-  props: { apiBase: '/bingo/external/abc', phoneMasked: '+584•••••••••' },
+  props: { apiBase: '/bingo/external/abc', phoneMasked: '+584•••••••••' }
 })
 
 describe('ExternalClaimVerification', () => {
