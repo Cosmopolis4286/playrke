@@ -14,10 +14,14 @@ export function useBingoDetection(options: UseBingoDetectionOptions) {
   const { apiBase, isMyWin, isFinished, onBingoConfirmed, onBingoError } = options
 
   const claimingBingo = ref(false)
+  // Últimos cartones que dispararon el reclamo: permite reintentar tras un
+  // paso previo (p. ej. verificación del jugador externo) sin esperar otro sorteo.
+  let lastCards: { id: string | number }[] = []
 
   async function handleBingoDetected(cards: { id: string | number }[]) {
     if (isMyWin.value || isFinished.value || claimingBingo.value) return
     if (!cards.length) return
+    lastCards = cards
 
     claimingBingo.value = true
     if ('vibrate' in navigator) navigator.vibrate([80, 30, 80])
@@ -48,5 +52,9 @@ export function useBingoDetection(options: UseBingoDetectionOptions) {
     }
   }
 
-  return { handleBingoDetected, claimingBingo }
+  function retryClaim() {
+    return handleBingoDetected(lastCards)
+  }
+
+  return { handleBingoDetected, retryClaim, claimingBingo }
 }

@@ -4,10 +4,10 @@ namespace Tests\Feature\Games\Bingo;
 
 use App\Domains\Games\Bingo\Models\Card\BingoCard;
 use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
-use App\Domains\Games\Bingo\Services\Payment\ExternalPlayerLotBuyerResolver;
 use App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser;
+use App\Domains\Games\Bingo\Services\Payment\ExternalPlayerLotBuyerResolver;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\Games\Common\Utils\GameStatus;
@@ -15,6 +15,7 @@ use App\Models\Roles\Player\External\ExternalPlayer;
 use App\Models\Roles\Player\External\ExternalPlayerParticipation;
 use App\Models\Roles\Player\External\UserPurchaseCode;
 use App\Models\User;
+use DomainException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,6 +70,54 @@ class ExternalPlayerGameTest extends TestCase
     {
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
         parent::tearDown();
+    }
+
+    /** @test */
+    public function ambiguous_external_card_is_detected_and_never_assigned_to_the_seller() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $buyerA = $this->makeExternalPlayer($room, $roomUser, '+1000000091');
+        $buyerB = $this->makeExternalPlayer($room, $roomUser, '+1000000092');
+        $card = $this->makeCardForPlayer($room, $roomUser, $buyerA);
+
+        // Un cartón histórico ligado a dos compradores no tiene beneficiario
+        // inequívoco: nunca debe atribuirse al vendedor del room_user.
+        ExternalPlayerParticipation::recordFor($buyerB->id, BingoCard::class, $card->id);
+
+        $prize = new BingoCardPrize([
+            'creator_user_id' => (string) $this->creator->id,
+            'winning_card_id' => (string) $card->id,
+            'local_amount' => 10,
+        ]);
+
+        $this->assertTrue($prize->hasExternalBeneficiary());
+        $attributes = $prize->buildPaymentAttributes(null, 'pending', 'Beneficiario ambiguo');
+        $this->assertNull($attributes['user_id']);
+        $this->assertNull($attributes['external_player_id']);
+    }
+
+    /** @test */
+    public function claiming_bingo_requires_the_phone_second_factor() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+
+        $this->postJson("/bingo/external/{$player->link}/check-bingo")
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'claim_verification_required');
+
+        $this->postJson("/bingo/external/{$player->link}/verify-claim", ['phone_last4' => '0000'])
+            ->assertStatus(422);
+
+        $this->postJson("/bingo/external/{$player->link}/verify-claim", ['phone_last4' => '4567'])
+            ->assertOk();
+
+        // Verificado: el reclamo ya no se corta por el segundo factor.
+        $this->postJson("/bingo/external/{$player->link}/check-bingo")
+            ->assertOk()
+            ->assertJsonPath('hasBingo', false);
     }
 
     /** @test */
@@ -146,28 +195,26 @@ class ExternalPlayerGameTest extends TestCase
     }
 
     /** @test */
-    public function ambiguous_external_card_is_detected_and_never_assigned_to_the_seller() : void
+    public function game_page_never_exposes_the_full_phone_number() : void
     {
         $room = $this->makeRoom();
         $roomUser = $this->makeSharedRoomUser($room);
-        $buyerA = $this->makeExternalPlayer($room, $roomUser, '+1000000091');
-        $buyerB = $this->makeExternalPlayer($room, $roomUser, '+1000000092');
-        $card = $this->makeCardForPlayer($room, $roomUser, $buyerA);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
 
-        // Un cartón histórico ligado a dos compradores no tiene beneficiario
-        // inequívoco: nunca debe atribuirse al vendedor del room_user.
-        ExternalPlayerParticipation::recordFor($buyerB->id, BingoCard::class, $card->id);
+        $props = $this->get("/bingo/external/{$player->link}")->viewData('page')['props'];
 
-        $prize = new BingoCardPrize([
-            'creator_user_id' => (string) $this->creator->id,
-            'winning_card_id' => (string) $card->id,
-            'local_amount' => 10,
-        ]);
+        $this->assertArrayNotHasKey('phone', $props['externalPlayer']);
+        $this->assertSame('••••4567', $props['externalPlayer']['phone_masked']);
+        $this->assertTrue($props['externalPlayer']['claim_verification_required']);
+        $this->assertStringNotContainsString('4121234567', json_encode($props));
+    }
 
-        $this->assertTrue($prize->hasExternalBeneficiary());
-        $attributes = $prize->buildPaymentAttributes(null, 'pending', 'Beneficiario ambiguo');
-        $this->assertNull($attributes['user_id']);
-        $this->assertNull($attributes['external_player_id']);
+    /** @test */
+    public function invalid_link_returns_404() : void
+    {
+        $response = $this->get('/bingo/external/this-link-does-not-exist-000000');
+
+        $response->assertStatus(404);
     }
 
     /** @test */
@@ -188,18 +235,39 @@ class ExternalPlayerGameTest extends TestCase
         $lot = new BingoCardLot;
         $lot->id = $lotId;
 
-        $this->expectException(\DomainException::class);
+        $this->expectException(DomainException::class);
         $this->expectExceptionMessage('varios compradores externos');
 
         app(ExternalPlayerLotBuyerResolver::class)->resolve($lot);
     }
 
     /** @test */
-    public function invalid_link_returns_404() : void
+    public function verification_of_one_link_does_not_unlock_another_player() : void
     {
-        $response = $this->get('/bingo/external/this-link-does-not-exist-000000');
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $mine = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $other = $this->makeExternalPlayer($room, $roomUser, '+584249998888');
 
-        $response->assertStatus(404);
+        $this->postJson("/bingo/external/{$mine->link}/verify-claim", ['phone_last4' => '4567'])->assertOk();
+
+        $this->postJson("/bingo/external/{$other->link}/check-bingo")->assertStatus(403);
+    }
+
+    /** @test */
+    public function wrong_second_factor_attempts_are_locked_out() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $url = "/bingo/external/{$player->link}/verify-claim";
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson($url, ['phone_last4' => '000' . $i])->assertStatus(422);
+        }
+
+        // Bloqueado: ni siquiera el dígito correcto pasa mientras dure el bloqueo.
+        $this->postJson($url, ['phone_last4' => '4567'])->assertStatus(429);
     }
 
     private function makeCardForPlayer(BingoRoom $room, BingoRoomUser $roomUser, ExternalPlayer $player) : BingoCard

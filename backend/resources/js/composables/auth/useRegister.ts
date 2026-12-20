@@ -12,6 +12,8 @@ interface RegisterForm {
   password: string
   password_confirmation: string
   terms: boolean
+  /** Enlace de jugador externo de origen — prueba de posesión para vincular su historial. */
+  external_link: string
 }
 
 export function useRegisterForm(countries: Country[], initialValues?: Partial<RegisterForm>) {
@@ -23,6 +25,7 @@ export function useRegisterForm(countries: Country[], initialValues?: Partial<Re
     password: '',
     password_confirmation: '',
     terms: false,
+    external_link: '',
     ...initialValues,
   })
 

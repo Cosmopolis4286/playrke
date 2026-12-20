@@ -6,7 +6,9 @@ use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Game\BingoGameService;
 use App\Domains\Games\Bingo\Services\Game\BingoWinnerDetectionService;
 use App\Models\Roles\Player\External\ExternalPlayer;
+use App\Services\Roles\Player\External\ExternalPlayerClaimVerifier;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -30,6 +32,7 @@ final class ExternalPlayerGameController extends Controller
     public function __construct(
         private readonly BingoGameService $service,
         private readonly BingoWinnerDetectionService $winnerDetection,
+        private readonly ExternalPlayerClaimVerifier $claimVerifier,
     ) {
     }
 
@@ -39,6 +42,16 @@ final class ExternalPlayerGameController extends Controller
     public function checkBingo(string $link) : JsonResponse
     {
         $player = $this->resolvePlayer($link);
+
+        // Segundo factor: el link solo no basta para reclamar un premio.
+        if (! $this->claimVerifier->isVerified($player)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'claim_verification_required',
+                'message' => 'Confirma los últimos 4 dígitos de tu teléfono para cantar BINGO.',
+            ], 403);
+        }
+
         $room = BingoRoom::findOrFail($player->room_id);
 
         $winner = $this->winnerDetection->checkWinnerForExternalPlayer($room, (string) $player->id);
@@ -85,12 +98,12 @@ final class ExternalPlayerGameController extends Controller
             'link' => $player->link,
             'first_name' => $player->first_name,
             'last_name' => $player->last_name,
-            // Usados solo para precargar el formulario de registro (CTA del
-            // banner de invitado) — permite que RegisteredUserController::
-            // linkExternalPlayerHistory() encuentre coincidencia exacta al
-            // registrarse. No se usan para nada más en esta pantalla.
-            'phone' => $player->phone,
+            // El teléfono completo NUNCA viaja al navegador: este enlace es
+            // público y puede reenviarse. Solo se muestra enmascarado.
+            'phone_masked' => $this->claimVerifier->mask($player->phone),
             'country_id' => (string) $player->country_id,
+            // Segundo factor para reclamar bingo (ver ExternalPlayerClaimVerifier).
+            'claim_verification_required' => ! $this->claimVerifier->isVerified($player),
             // Pago en revisión / rechazado / premios y a quién acudir.
             'status' => $this->service->getExternalPlayerPurchaseStatus($player),
         ];
@@ -116,6 +129,31 @@ final class ExternalPlayerGameController extends Controller
             'data' => $cartons,
             'message' => 'Cartones obtenidos exitosamente',
         ])->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Confirma el segundo factor (últimos 4 dígitos del teléfono) que
+     * habilita reclamar bingo desde este navegador.
+     */
+    public function verifyClaim(Request $request, string $link) : JsonResponse
+    {
+        $player = $this->resolvePlayer($link);
+        $data = $request->validate(['phone_last4' => ['required', 'string', 'regex:/^\d{4}$/']]);
+
+        $outcome = $this->claimVerifier->verify($player, $data['phone_last4'], (string) $request->ip());
+
+        return match ($outcome['result']) {
+            ExternalPlayerClaimVerifier::RESULT_OK => response()->json(['success' => true]),
+            ExternalPlayerClaimVerifier::RESULT_LOCKED => response()->json([
+                'success' => false,
+                'message' => 'Demasiados intentos. Intenta de nuevo más tarde o pide ayuda a tu vendedor.',
+                'retry_after' => $outcome['retry_after'],
+            ], 429),
+            default => response()->json([
+                'success' => false,
+                'message' => 'Los dígitos no coinciden con el teléfono registrado.',
+            ], 422),
+        };
     }
 
     /**

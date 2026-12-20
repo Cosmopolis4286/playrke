@@ -124,8 +124,11 @@ class RegisteredUserController extends Controller
         // permitía "sybil farming": automatizar cuentas falsas con el propio
         // código de referido para acumular XP ilimitado.
 
-        if ($request->filled('phone')) {
-            $this->linkExternalPlayerHistory($user, $request->phone, $request->country);
+        // Solo se vincula con prueba de posesión del enlace del jugador
+        // externo (ver linkExternalPlayerHistory): el teléfono por sí solo
+        // no basta, porque no se verifica en el registro.
+        if ($request->filled('phone') && $request->filled('external_link')) {
+            $this->linkExternalPlayerHistory($user, (string) $request->external_link, $request->phone, $request->country);
         }
 
         event(new Registered($user));
@@ -150,22 +153,42 @@ class RegisteredUserController extends Controller
     }
 
     /**
-     * Vincula automáticamente el historial de ExternalPlayer (comprador sin
-     * cuenta, captado por un vendedor — ver
-     * App\Models\Roles\Player\External\ExternalPlayer) al usuario recién
-     * registrado, cuando el teléfono+país coincide con uno o más registros
-     * sin convertir todavía. Un mismo jugador puede tener varias filas
-     * ExternalPlayer (una por sala/vendedor donde jugó como invitado) — se
-     * vinculan todas las que compartan teléfono+país, replicando lo que
-     * hace ExternalPlayerAdminService::convertToUser() pero disparado por
-     * el propio jugador en vez de un admin, y sin generar contraseña
-     * temporal (el usuario ya se registró con la suya).
+     * Vincula el historial de ExternalPlayer (comprador sin cuenta, captado
+     * por un vendedor — ver App\Models\Roles\Player\External\ExternalPlayer)
+     * al usuario recién registrado.
+     *
+     * Requiere DOS pruebas: (1) el enlace público del jugador externo desde
+     * el que llegó al registro y (2) que el teléfono+país escritos coincidan
+     * con ese jugador. Antes bastaba teléfono+país, que no se verifica en el
+     * registro: cualquiera podía registrarse con el número de otra persona y
+     * absorber sus cartones y premios. Con el enlace como prueba de posesión,
+     * se vinculan todas las filas del mismo teléfono+país sin convertir (un
+     * jugador tiene una fila por sala/vendedor), replicando
+     * ExternalPlayerAdminService::convertToUser() pero iniciado por el propio
+     * jugador. Sin enlace válido no se vincula nada (queda la conversión
+     * manual por un admin), y sin generar contraseña temporal.
      */
-    private function linkExternalPlayerHistory(User $user, string $phone, string $countryId) : void
+    private function linkExternalPlayerHistory(User $user, string $link, string $phone, string $countryId) : void
     {
         try {
-            $matches = ExternalPlayer::where('phone', $phone)
-                ->where('country_id', $countryId)
+            $origin = ExternalPlayer::where('link', $link)
+                ->where('status', 'ACTIVE')
+                ->whereNull('converted_user_id')
+                ->first();
+
+            $digits = static fn (?string $value) : string => preg_replace('/\D/', '', (string) $value) ?? '';
+
+            if (
+                ! $origin
+                || (string) $origin->country_id !== (string) $countryId
+                || $digits($origin->phone) === ''
+                || $digits($origin->phone) !== $digits($phone)
+            ) {
+                return;
+            }
+
+            $matches = ExternalPlayer::where('phone', $origin->phone)
+                ->where('country_id', $origin->country_id)
                 ->whereNull('converted_user_id')
                 ->get();
 

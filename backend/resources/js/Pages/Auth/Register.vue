@@ -13,18 +13,19 @@
 
   const props = defineProps<{ countries: Country[] }>()
 
-  // Precarga de teléfono/país cuando se llega desde el CTA de "regístrate"
-  // del banner de jugador externo (ver Pages/Games/Bingo/Game/Index.vue) —
-  // permite que el registro se auto-vincule al historial de ExternalPlayer
+  // Llegada desde el CTA de "regístrate" del banner de jugador externo (ver
+  // Pages/Games/Bingo/Game/Index.vue). Se precarga solo el país: el teléfono
+  // NO viaja por la URL, la persona lo escribe. El enlace (`ext`) es la
+  // prueba de posesión que permite vincular su historial al registrarse
   // (ver RegisteredUserController::linkExternalPlayerHistory()).
   const initialParams = new URLSearchParams(window.location.search)
-  const prefillPhone = initialParams.get('phone') ?? ''
   const prefillCountry = initialParams.get('country') ?? ''
+  const externalLink = initialParams.get('ext') ?? ''
 
   const { form, loading, isBusy, submit: submitForm, markTouched, fieldError, errors, submitted, touched, selectedIso2 } =
     useRegisterForm(props.countries, {
-      phone: prefillPhone,
       country: prefillCountry,
+      external_link: externalLink,
     })
   const { siteKey, token: turnstileToken, render: renderTurnstile } = useTurnstile()
 

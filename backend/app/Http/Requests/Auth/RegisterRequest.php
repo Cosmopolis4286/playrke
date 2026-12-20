@@ -32,6 +32,9 @@ class RegisterRequest extends FormRequest
             // configurado (ver PhonePatterns) — mismo criterio que el resto
             // de FormRequests que ya usan esta regla.
             'phone' => ['nullable', 'string', 'max:20', new ValidPhoneForCountry($this->input('country'))],
+            // Enlace de jugador externo desde el que llegó al registro (ver
+            // RegisteredUserController::linkExternalPlayerHistory).
+            'external_link' => ['nullable', 'string', 'max:64'],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'terms' => ['accepted'],
             // 'required' solo si hay secret key configurada — CloudflareTurnstile

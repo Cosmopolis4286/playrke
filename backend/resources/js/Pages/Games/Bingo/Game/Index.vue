@@ -18,6 +18,7 @@ import PlayersModal    from '@js/Components/games/bingo/views/inGame/PlayersModa
 import PreDrawModal    from '@js/Components/games/bingo/views/inGame/PreDrawModal.vue'
 import GameEndModal    from '@js/Components/games/bingo/views/inGame/GameEndModal.vue'
 import GameStarfield      from '@js/Components/games/bingo/views/inGame/GameStarfield.vue'
+import ExternalClaimVerification from '@js/Components/games/bingo/views/inGame/ExternalClaimVerification.vue'
 import ExternalPlayerStatusNotices from '@js/Components/games/bingo/views/inGame/ExternalPlayerStatusNotices.vue'
 import type { ExternalPlayerStatus } from '@js/Components/games/bingo/views/inGame/ExternalPlayerStatusNotices.vue'
 import GameStatusBanners  from '@js/Components/games/bingo/views/inGame/GameStatusBanners.vue'
@@ -72,8 +73,11 @@ interface Props {
     link: string
     first_name: string | null
     last_name: string | null
-    phone: string | null
+    /** Teléfono enmascarado ("••••1234"); el completo nunca viaja al navegador. */
+    phone_masked: string | null
     country_id: string | null
+    /** Falta confirmar los últimos 4 dígitos del teléfono para poder cantar BINGO. */
+    claim_verification_required?: boolean
     /** Pago en revisión / rechazado / premios — ver BingoGameService::getExternalPlayerPurchaseStatus(). */
     status?: ExternalPlayerStatus
   } | null
@@ -288,7 +292,9 @@ const _stopTickWatch = watch(drawStartingSecs, (s) => { if (s > 0 && s <= 5) pla
 // ─────────────────────────────────────────────────────────────────────────────
 // Bingo detection
 // ─────────────────────────────────────────────────────────────────────────────
-const { handleBingoDetected, claimingBingo } = useBingoDetection({
+const claimVerificationRequired = ref(props.externalPlayer?.claim_verification_required ?? false)
+
+const { handleBingoDetected, retryClaim, claimingBingo } = useBingoDetection({
   apiBase,
   isMyWin,
   isFinished,
@@ -302,7 +308,13 @@ const { handleBingoDetected, claimingBingo } = useBingoDetection({
     }
     // Si no, el banner "BINGO confirmado" es visible hasta que llegue GameEnded.
   },
-  onBingoError: () => {
+  onBingoError: (err: unknown) => {
+    const data = (err as { response?: { status?: number, data?: { code?: string } } }).response
+    if (data?.status === 403 && data.data?.code === 'claim_verification_required') {
+      claimVerificationRequired.value = true
+      toast.warning('Confirma los últimos 4 dígitos de tu teléfono para cantar BINGO.', { timeout: 6000 })
+      return
+    }
     toast.warning('No se pudo conectar con el servidor. Tu BINGO puede haberse registrado de todas formas — espera el resultado.', { timeout: 5000 })
   }
 })
@@ -531,12 +543,19 @@ onUnmounted(() => {
         <i class="fas fa-user-check" aria-hidden="true" />
         <span>Hola{{ externalPlayer.first_name ? `, ${externalPlayer.first_name}` : '' }} — estás viendo tus cartones como invitado.</span>
         <a
-          :href="`/register?phone=${encodeURIComponent(externalPlayer.phone ?? '')}&country=${encodeURIComponent(externalPlayer.country_id ?? '')}`"
+          :href="`/register?ext=${encodeURIComponent(externalPlayer.link)}&country=${encodeURIComponent(externalPlayer.country_id ?? '')}`"
           class="ig-external-player-banner__cta"
         >
           Regístrate y no pierdas tu premio
         </a>
       </div>
+
+      <ExternalClaimVerification
+        v-if="externalPlayer && claimVerificationRequired"
+        :api-base="apiBase"
+        :phone-masked="externalPlayer.phone_masked"
+        @verified="claimVerificationRequired = false; toast.success('Verificado. Ya puedes cantar BINGO.', { timeout: 3000 }); retryClaim()"
+      />
 
       <ExternalPlayerStatusNotices v-if="externalPlayer?.status" :status="externalPlayer.status" />
 

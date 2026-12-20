@@ -89,7 +89,21 @@ class AppServiceProvider extends ServiceProvider
         // de esta pantalla (game, drawState, cards, checkBingo), no solo el
         // reclamo de bingo.
         RateLimiter::for('external-player-game', function(Request $request) {
-            return Limit::perMinute(30)->by($request->route('link') ?? $request->ip());
+            // Dos ventanas: por enlace (un enlace no se puede martillar) y
+            // por IP (una IP no puede barrer muchos enlaces).
+            return [
+                Limit::perMinute(30)->by('link:' . ($request->route('link') ?? $request->ip())),
+                Limit::perMinute(120)->by('ip:' . $request->ip()),
+            ];
+        });
+
+        // Reclamar bingo / verificar el segundo factor: más estricto que la
+        // lectura del juego.
+        RateLimiter::for('external-player-claim', function(Request $request) {
+            return [
+                Limit::perMinute(10)->by('claim-link:' . ($request->route('link') ?? $request->ip())),
+                Limit::perMinute(30)->by('claim-ip:' . $request->ip()),
+            ];
         });
 
         // Rate-limit: unirse a sala privada por código ("Tengo un código") — 6
