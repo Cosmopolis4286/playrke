@@ -204,9 +204,11 @@ class ExternalPlayerGameTest extends TestCase
         $props = $this->get("/bingo/external/{$player->link}")->viewData('page')['props'];
 
         $this->assertArrayNotHasKey('phone', $props['externalPlayer']);
-        $this->assertSame('••••4567', $props['externalPlayer']['phone_masked']);
+        // Nunca los últimos 4 dígitos: son la respuesta del segundo factor.
+        $this->assertSame('+584•••••••••', $props['externalPlayer']['phone_masked']);
+        $this->assertStringNotContainsString('4567', $props['externalPlayer']['phone_masked']);
         $this->assertTrue($props['externalPlayer']['claim_verification_required']);
-        $this->assertStringNotContainsString('4121234567', json_encode($props));
+        $this->assertStringNotContainsString('4567', json_encode($props));
     }
 
     /** @test */
@@ -255,7 +257,7 @@ class ExternalPlayerGameTest extends TestCase
     }
 
     /** @test */
-    public function wrong_second_factor_attempts_are_locked_out() : void
+    public function wrong_second_factor_attempts_are_locked_out_per_ip() : void
     {
         $room = $this->makeRoom();
         $roomUser = $this->makeSharedRoomUser($room);
@@ -268,6 +270,40 @@ class ExternalPlayerGameTest extends TestCase
 
         // Bloqueado: ni siquiera el dígito correcto pasa mientras dure el bloqueo.
         $this->postJson($url, ['phone_last4' => '4567'])->assertStatus(429);
+    }
+
+    /** @test */
+    public function someone_guessing_from_another_ip_cannot_lock_the_owner_out() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $url = "/bingo/external/{$player->link}/verify-claim";
+
+        $attacker = ['REMOTE_ADDR' => '203.0.113.9'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->withServerVariables($attacker)->postJson($url, ['phone_last4' => '000' . $i])->assertStatus(422);
+        }
+        $this->withServerVariables($attacker)->postJson($url, ['phone_last4' => '4567'])->assertStatus(429);
+
+        // El dueño, desde su red, sigue pudiendo verificar.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])
+            ->postJson($url, ['phone_last4' => '4567'])
+            ->assertOk();
+    }
+
+    /** @test */
+    public function the_per_player_ceiling_stops_distributed_guessing() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+
+        for ($i = 0; $i < 50; $i++) {
+            \Illuminate\Support\Facades\RateLimiter::hit('ext-claim:player:' . $player->id, 3600);
+        }
+
+        $this->postJson("/bingo/external/{$player->link}/verify-claim", ['phone_last4' => '4567'])->assertStatus(429);
     }
 
     /** @test */
