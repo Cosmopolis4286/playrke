@@ -56,4 +56,19 @@ describe('useExternalPlayerStatus', () => {
 
     release({ data: { success: true, data: base } })
   })
+
+  it('avisa cuando un premio pasa a entregado, y no al cargar ni si ya lo estaba', async () => {
+    const prize = { type: 'Casa Llena', amount: 5, currency_symbol: '$', status: 'waiting', status_label: 'Por entregar' }
+    const delivered = { ...prize, status: 'claimed', status_label: 'Entregado' }
+    const onDelivered = vi.fn()
+    get.mockResolvedValueOnce({ data: { success: true, data: { ...base, prizes: [delivered] } } })
+    get.mockResolvedValueOnce({ data: { success: true, data: { ...base, prizes: [delivered] } } })
+    const s = useExternalPlayerStatus({ apiBase: ref('/x'), initial: { ...base, prizes: [prize] }, onDelivered })
+
+    await s.refresh()
+    expect(onDelivered).toHaveBeenCalledWith(1)
+
+    await s.refresh()
+    expect(onDelivered).toHaveBeenCalledTimes(1)
+  })
 })

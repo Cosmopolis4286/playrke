@@ -338,6 +338,35 @@ class ExternalPlayerGameTest extends TestCase
     }
 
     /** @test */
+    public function status_exposes_delivery_info_for_delivered_prizes() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $cardId = (string) $this->nextId();
+        \App\Models\Roles\Player\External\ExternalPlayerParticipation::create([
+            'external_player_id' => (string) $player->id,
+            'participable_type' => \App\Domains\Games\Bingo\Models\Card\BingoCard::class,
+            'participable_id' => $cardId,
+        ]);
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        DB::table('bingo_card_prizes')->insert([
+            'id' => (string) $this->nextId(), 'room_id' => (string) $room->id, 'creator_user_id' => (string) $this->creator->id,
+            'room_user_id' => (string) $roomUser->id, 'card_lot_id' => (string) $this->nextId(), 'winning_card_id' => $cardId,
+            'currency_id' => (string) $this->currency->id, 'round_id' => (string) $this->nextId(), 'external_player_id' => (string) $player->id,
+            'status' => 'ACTIVE', 'prize_type' => 'full_house', 'winning_pattern' => 'full_house', 'usd_amount' => 5, 'local_amount' => 5,
+            'prize_status' => 'claimed', 'claimed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::statement('SET FOREIGN_KEY_CHECKS=1');
+
+        $prize = $this->getJson("/bingo/external/{$player->link}/status")->assertOk()->json('data.prizes.0');
+
+        $this->assertSame('claimed', $prize['status']);
+        $this->assertNotNull($prize['delivered_at']);
+        $this->assertFalse($prize['credited_to_account']);
+    }
+
+    /** @test */
     public function status_endpoint_rejects_unknown_and_expired_links() : void
     {
         $this->getJson('/bingo/external/this-link-does-not-exist-000000/status')->assertNotFound();
