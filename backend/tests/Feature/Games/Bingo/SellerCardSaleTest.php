@@ -1544,12 +1544,12 @@ class SellerCardSaleTest extends TestCase
         $this->sale($this->sellerA, $this->roomR1)->assertOk();
 
         $this->actingAs($this->commerceD)
-            ->get('/bingo/card-payments', ['X-Inertia' => 'true', 'X-Inertia-Version' => \Inertia\Inertia::getVersion()])
+            ->get('/bingo/card-payments', ['X-Inertia' => 'true', 'X-Inertia-Version' => $this->inertiaVersion()])
             ->assertOk()
             ->assertJsonCount(0, 'props.payments');
 
         $this->actingAs($this->commerceC)
-            ->get('/bingo/card-payments', ['X-Inertia' => 'true', 'X-Inertia-Version' => \Inertia\Inertia::getVersion()])
+            ->get('/bingo/card-payments', ['X-Inertia' => 'true', 'X-Inertia-Version' => $this->inertiaVersion()])
             ->assertOk()
             ->assertJsonCount(1, 'props.payments');
     }
@@ -1580,7 +1580,7 @@ class SellerCardSaleTest extends TestCase
         DB::table('bingo_rooms_config')->where('room_id', $this->roomR1->id)->update(['date' => now()->toDateString()]);
 
         $this->actingAs($this->commerceC)
-            ->get('/bingo-rooms', ['X-Inertia' => 'true', 'X-Inertia-Version' => \Inertia\Inertia::getVersion()])
+            ->get('/bingo-rooms', ['X-Inertia' => 'true', 'X-Inertia-Version' => $this->inertiaVersion()])
             ->assertOk()
             ->assertJsonPath('props.statusCounts.total', 1)
             ->assertJsonPath('props.statusCounts.active', 1)
@@ -2372,5 +2372,16 @@ class SellerCardSaleTest extends TestCase
             'phone' => $phone, // otro formato: se compara por dígitos
             'code' => strtolower($code),
         ] + $extra);
+    }
+
+    /**
+     * Versión de assets que Inertia compara contra X-Inertia-Version. Se pide
+     * al middleware real: Inertia::getVersion() solo la conoce DESPUÉS de que
+     * un request pase por él, y con public/build presente (hash del manifest
+     * de Vite) la cabecera no coincidía y el servidor respondía 409.
+     */
+    private function inertiaVersion() : string
+    {
+        return (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request());
     }
 }
