@@ -34,12 +34,14 @@ return [
     /*
      * Bingo en vivo (draw_pacing = HOST): el presentador pide cada bola.
      *  - host_min_gap_seconds: mínimo entre bola y bola (un doble clic no canta dos).
-     *  - host_idle_auto_seconds: si el presentador no pide bola ni pausa en este
-     *    tiempo, el servidor retoma el ritmo automático para no dejar la sala
-     *    colgada (0 = esperar indefinidamente).
+     *  - host_idle_auto_seconds: si el presentador no da bola ni pausa en este
+     *    tiempo, el servidor sortea solo para no dejar la sala colgada. 0 (por
+     *    defecto) = esperar indefinidamente: con bolas sorteadas a mano (bolillero
+     *    físico) que el sistema cante por su cuenta contradiría lo que se ve en
+     *    cámara; una sala abandonada se anula/cancela desde administración.
      */
     'host_min_gap_seconds' => (int) env('BINGO_HOST_MIN_GAP_SECONDS', 2),
-    'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 300),
+    'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 0),
 
     'dev_chip_interval_seconds' => (int) env('BINGO_DEV_INTERVAL_SECONDS', 3),
 ];

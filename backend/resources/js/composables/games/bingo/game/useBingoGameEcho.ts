@@ -39,11 +39,13 @@ export interface UseBingoGameEchoOptions {
   onRoundStarting?:  (e: { round: number; starts_at: string }) => void
   /** Reacción (emoji) de otro jugador de la sala; el payload no trae identidad. */
   onReaction?:       (e: { emoji: string }) => void
+  /** Sala En Vivo: el presentador pausó/reanudó, envió un aviso o dejó de responder (auto). */
+  onPresenterUpdated?: (e: { status: 'live' | 'paused' | 'auto'; message?: string }) => void
 }
 
 const ROOM_EVENTS = [
   '.RoomUpdated', '.PlayerJoined', '.BingoNumberCalled', '.PlayersProgress',
-  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction'
+  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction', '.BingoPresenterUpdated'
 ] as const
 
 export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
@@ -118,6 +120,10 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
 
     channel.listen('.Reaction', (e: { emoji: string }) => {
       options.onReaction?.(e)
+    })
+
+    channel.listen('.BingoPresenterUpdated', (e: { status: 'live' | 'paused' | 'auto'; message?: string }) => {
+      options.onPresenterUpdated?.(e)
     })
 
     channel.listen('.GameStarted', () => {

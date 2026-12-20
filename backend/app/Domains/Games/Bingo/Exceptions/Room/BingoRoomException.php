@@ -305,4 +305,22 @@ final class BingoRoomException extends DomainException
     {
         return new self('BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE', 409);
     }
+
+    /** Presentador: la bola está fuera del rango de la variante de la sala. */
+    public static function presenterInvalidBall() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_INVALID_BALL', 422);
+    }
+
+    /** Presentador: esa bola ya salió en esta ronda. */
+    public static function presenterBallAlreadyDrawn() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', 409);
+    }
+
+    /** Presentador: ya hay una bola pendiente de emitirse; espera a que salga. */
+    public static function presenterBallPending() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_BALL_PENDING', 409);
+    }
 }

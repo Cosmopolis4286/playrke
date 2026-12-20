@@ -7,16 +7,18 @@ use App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException;
 use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
+use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
+use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 
 /**
  * Bingo en vivo con presentador (draw_pacing = HOST).
  *
- * El presentador marca el RITMO del sorteo, nunca el RESULTADO: cada bola la
- * sigue eligiendo el servidor con CSPRNG en el momento de pedirla
- * (BingoDrawService::drawNextChip). El presentador la ve a la vez que los
- * jugadores —en el mismo broadcast— y la canta. La detección de ganadores, los
+ * El presentador marca el RITMO del sorteo y, si sortea a mano (bolillero
+ * físico), también el RESULTADO: introduce cada bola, que el servidor valida,
+ * audita (quién y cuándo) y emite a todos a la vez. Sin bola manual, la elige el
+ * servidor con CSPRNG (BingoDrawService::drawNextChip). La detección de ganadores, los
  * pagos y el cierre son exactamente los del sorteo automático.
  *
  * La comunicación con el worker de sorteo (bingo-draw) es por cache: el
@@ -24,6 +26,10 @@ use Illuminate\Support\Facades\Cache;
  */
 class BingoPresenterService
 {
+    public function __construct(private readonly BingoRoomAuditLogger $auditLogger)
+    {
+    }
+
     public const PACING_AUTO = 'AUTO';
     public const PACING_HOST = 'HOST';
 
@@ -67,8 +73,13 @@ class BingoPresenterService
             || $user->hasRole(['admin', 'superadmin']);
     }
 
-    /** Pide la siguiente bola (el worker la elige y la emite). */
-    public function requestNext(User $user, BingoRoom $room) : array
+    /**
+     * Da la siguiente bola. Con $chip es la que el presentador sorteó a mano
+     * (bolillero físico, etc.): se valida (rango de la variante, no repetida) y
+     * queda en la auditoría de la sala con quién la cantó. Sin $chip la elige el
+     * sistema con CSPRNG. El worker la persiste y la emite a todos.
+     */
+    public function requestNext(User $user, BingoRoom $room, ?int $chip = null) : array
     {
         $this->assertCanDrive($user, $room);
 
@@ -76,8 +87,30 @@ class BingoPresenterService
             throw BingoRoomException::presenterPaused();
         }
 
-        Cache::forget(self::autoKey((string) $room->id));
-        Cache::put(self::nextKey((string) $room->id), 1, now()->addMinutes(10));
+        $roomId = (string) $room->id;
+
+        if ($chip !== null) {
+            $room->loadMissing('config');
+            $totalChips = BingoVariant::totalChips($room->config?->game_variant ?? BingoVariant::BINGO_75);
+
+            if ($chip < 1 || $chip > $totalChips) {
+                throw BingoRoomException::presenterInvalidBall();
+            }
+
+            if (in_array($chip, $this->state($room)['drawn'], true)) {
+                throw BingoRoomException::presenterBallAlreadyDrawn();
+            }
+
+            // Un solo pedido pendiente: no se encolan dos bolas a mano.
+            if (Cache::has(self::nextKey($roomId))) {
+                throw BingoRoomException::presenterBallPending();
+            }
+
+            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_PRESENTER_BALL, 'presenter', "Bola {$chip} sorteada a mano por el presentador", ['chip' => $chip], (string) $user->id);
+        }
+
+        Cache::forget(self::autoKey($roomId));
+        Cache::put(self::nextKey($roomId), ['chip' => $chip], now()->addMinutes(10));
 
         return $this->state($room);
     }
