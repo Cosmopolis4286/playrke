@@ -26,6 +26,9 @@ use Throwable;
 
 class RegisteredUserController extends Controller
 {
+    /** Conversiones con XP por vendedor en 24 h (ver linkExternalPlayerHistory). */
+    private const MAX_XP_CONVERSIONS_PER_SELLER_PER_DAY = 10;
+
     /**
      * Inyecta el repositorio en el constructor
      */
@@ -203,8 +206,19 @@ class RegisteredUserController extends Controller
             // Incentivo de conversión del funnel jugador externo → registrado
             // (progreso/estrategia-producto-plan.md, Fase 5): XP al propio
             // usuario nuevo, no dinero — evita afectar la economía real.
-            $xp = app(UserLevelService::class)->calculateXpReward('external_player_conversion');
-            app(UserLevelService::class)->addXpToUser($user, $xp, 'Historial de invitado vinculado al registrarte');
+            // Tope por vendedor y día: sin él, quien fabrique compradores falsos
+            // (teléfonos inventados) y se registre con cada enlace cobraría XP
+            // sin límite. La vinculación del historial no se ve afectada.
+            $recentConversions = ExternalPlayer::where('seller_user_id', $origin->seller_user_id)
+                ->whereNotNull('converted_user_id')
+                ->where('updated_at', '>=', now()->subDay())
+                ->distinct()
+                ->count('converted_user_id');
+
+            if ($recentConversions <= self::MAX_XP_CONVERSIONS_PER_SELLER_PER_DAY) {
+                $xp = app(UserLevelService::class)->calculateXpReward('external_player_conversion');
+                app(UserLevelService::class)->addXpToUser($user, $xp, 'Historial de invitado vinculado al registrarte');
+            }
 
             Log::info('[RegisteredUserController] Historial de jugador externo vinculado al registrarse.', [
                 'user_id' => (string) $user->id,

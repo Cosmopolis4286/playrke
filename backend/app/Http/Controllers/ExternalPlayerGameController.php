@@ -62,7 +62,9 @@ final class ExternalPlayerGameController extends Controller
             return response()->json([
                 'success' => true,
                 'hasBingo' => true,
-                'winner' => $winner,
+                // Solo lo que la pantalla necesita: ids internos (jugador,
+                // premio) no tienen por qué llegar a un cliente sin sesión.
+                'winner' => array_intersect_key($winner, array_flip(['card_id', 'card_serial', 'prize', 'pattern', 'round'])),
                 'message' => '¡BINGO! Has completado tu cartón.',
             ]);
         }

@@ -12,12 +12,14 @@
     />
 
     <div v-if="loading && !players.length" class="ep-skeleton">
-      <div v-for="n in 4" :key="n" class="ep-skeleton-row"></div>
+      <div v-for="n in 4" :key="n" class="ep-skeleton-row" />
     </div>
 
     <div v-else-if="!players.length" class="ep-empty">
-      <i class="fas fa-user-friends"></i>
-      <p class="mb-0">No se encontraron jugadores externos.</p>
+      <i class="fas fa-user-friends" />
+      <p class="mb-0">
+        No se encontraron jugadores externos.
+      </p>
     </div>
 
     <template v-else>
@@ -28,6 +30,7 @@
             :key="player.id"
             :player="player"
             :busy="busyId === player.id"
+            :abilities="abilities"
             @toggle-block="handleToggleBlock"
             @regenerate-link="handleRegenerateLink"
             @reactivate="handleReactivate"
@@ -63,6 +66,8 @@ defineProps<{
   loading: boolean
   games: GameOption[]
   hierarchy: HierarchyOptions
+  /** Acciones permitidas al usuario; ausente = todas (compatibilidad). */
+  abilities?: { manage: boolean, block: boolean, regenerate_link: boolean }
 }>()
 
 const emit = defineEmits<{
@@ -92,7 +97,7 @@ async function handleToggleBlock(player: ExternalPlayer) {
       cancelButtonColor: '#6c757d',
       confirmButtonText: 'Sí, bloquear',
       cancelButtonText: 'Cancelar',
-      reverseButtons: true,
+      reverseButtons: true
     })
     if (!result.isConfirmed) return
   }
@@ -115,7 +120,7 @@ async function handleRegenerateLink(player: ExternalPlayer) {
     cancelButtonColor: '#6c757d',
     confirmButtonText: 'Sí, regenerar',
     cancelButtonText: 'Cancelar',
-    reverseButtons: true,
+    reverseButtons: true
   })
   if (!result.isConfirmed) return
 
@@ -146,7 +151,7 @@ async function handleConvertToUser(player: ExternalPlayer) {
     cancelButtonColor: '#6c757d',
     confirmButtonText: 'Sí, convertir',
     cancelButtonText: 'Cancelar',
-    reverseButtons: true,
+    reverseButtons: true
   })
   if (!result.isConfirmed) return
 

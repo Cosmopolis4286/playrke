@@ -1,45 +1,46 @@
 <template>
-    <PageHeader
-      icon="fa-info-circle"
-      title="Jugadores Externos"
-      subtitle="Compradores sin cuenta en la plataforma, captados por un vendedor."
-      :breadcrumb-items="breadcrumbItems"
-    />
+  <PageHeader
+    icon="fa-info-circle"
+    title="Jugadores Externos"
+    subtitle="Compradores sin cuenta en la plataforma, captados por un vendedor."
+    :breadcrumb-items="breadcrumbItems"
+  />
 
-    <section class="content">
-      <div class="container-fluid">
-        <div class="row">
-          <div v-if="props.canDelegateLinkRenewal" class="col-12">
-            <SellerLinkRenewalPanel />
-          </div>
-          <div class="col-12">
-            <ExternalPlayerPanel
-              :players="players"
-              :statistics="statistics"
-              :pagination="pagination"
-              :loading="loading"
-              :games="props.games"
-              :hierarchy="props.hierarchy"
-              @search="handleSearch"
-              @search-debounced="handleSearchDebounced"
-              @page-change="goToPage"
-              @toggle-block="handleToggleBlock"
-              @regenerate-link="handleRegenerateLink"
-              @reactivate="handleReactivate"
-              @convert-to-user="handleConvertToUser"
-              @export="handleExport"
-              @view-detail="openDetail"
-            />
-          </div>
+  <section class="content">
+    <div class="container-fluid">
+      <div class="row">
+        <div v-if="props.canDelegateLinkRenewal" class="col-12">
+          <SellerLinkRenewalPanel />
+        </div>
+        <div class="col-12">
+          <ExternalPlayerPanel
+            :players="players"
+            :statistics="statistics"
+            :pagination="pagination"
+            :loading="loading"
+            :games="props.games"
+            :hierarchy="props.hierarchy"
+            :abilities="props.abilities"
+            @search="handleSearch"
+            @search-debounced="handleSearchDebounced"
+            @page-change="goToPage"
+            @toggle-block="handleToggleBlock"
+            @regenerate-link="handleRegenerateLink"
+            @reactivate="handleReactivate"
+            @convert-to-user="handleConvertToUser"
+            @export="handleExport"
+            @view-detail="openDetail"
+          />
         </div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <ExternalPlayerDetailModal
-      v-model="showDetail"
-      :detail-loading="detailLoading"
-      :detail="detail"
-    />
+  <ExternalPlayerDetailModal
+    v-model="showDetail"
+    :detail-loading="detailLoading"
+    :detail="detail"
+  />
 </template>
 
 <script setup lang="ts">
@@ -61,17 +62,18 @@ const props = defineProps<{
   games: GameOption[]
   hierarchy: HierarchyOptions
   canDelegateLinkRenewal?: boolean
+  abilities?: { manage: boolean, block: boolean, regenerate_link: boolean }
 }>()
 
 const breadcrumbItems = [
   { label: 'Dashboard', route: '/dashboard', icon: 'fas fa-home' },
   { label: 'Usuarios', route: '/admins', icon: 'fas fa-users' },
-  { label: 'Jugadores Externos' },
+  { label: 'Jugadores Externos' }
 ]
 
 const { players, pagination, statistics, loading, filters, fetchPlayers, searchDebounced, goToPage, toggleBlock, regenerateLink, reactivate, convertToUser } = useExternalPlayers({
   players: props.players,
-  statistics: props.statistics,
+  statistics: props.statistics
 })
 
 const { showDetail, detailLoading, detail, openDetail } = useExternalPlayerDetail()

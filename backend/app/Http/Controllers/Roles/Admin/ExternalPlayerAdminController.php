@@ -133,6 +133,9 @@ final class ExternalPlayerAdminController extends Controller
             // vendedores el permiso de regenerar enlaces (ver SellerLinkRenewalService).
             'canDelegateLinkRenewal' => app(\App\Services\Auth\RoleAuthorizationService::class)
                 ->hasAnyPermission($request->user(), 'external-players.manage'),
+            // Qué botones de fila mostrar: el servidor igual rechaza con 403,
+            // esto solo evita ofrecer acciones que fallarán.
+            'abilities' => $this->abilities($request->user()),
         ]);
     }
 
@@ -223,5 +226,19 @@ final class ExternalPlayerAdminController extends Controller
             'message' => 'Jugador actualizado correctamente',
             'player' => $updated,
         ]);
+    }
+
+    /**
+     * @return array{manage: bool, block: bool, regenerate_link: bool}
+     */
+    private function abilities(\App\Models\User $user) : array
+    {
+        $auth = app(\App\Services\Auth\RoleAuthorizationService::class);
+
+        return [
+            'manage' => $auth->hasAnyPermission($user, 'external-players.manage'),
+            'block' => $auth->hasAnyPermission($user, 'external-players.block'),
+            'regenerate_link' => $auth->hasAnyPermission($user, ['external-players.manage', 'external-players.regenerate-link']),
+        ];
     }
 }

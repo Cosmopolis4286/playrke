@@ -380,6 +380,45 @@ class ExternalPlayerGameTest extends TestCase
         $this->assertSame('+584121234567', $player->fresh()->phone);
     }
 
+    /** @test */
+    public function one_ip_cannot_sweep_many_links_past_the_per_ip_limit() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $ip = ['REMOTE_ADDR' => '192.0.2.77'];
+        \Illuminate\Support\Facades\RateLimiter::clear('ip:192.0.2.77');
+
+        // Enlaces inventados: cada uno tiene su propia cubeta por enlace, pero
+        // la cubeta por IP es una sola.
+        for ($i = 0; $i < 240; $i++) {
+            $this->withServerVariables($ip)->getJson("/bingo/external/fake-link-{$i}/draw-state");
+        }
+
+        $this->withServerVariables($ip)->getJson("/bingo/external/{$player->link}/draw-state")->assertStatus(429);
+
+        \Illuminate\Support\Facades\RateLimiter::clear('ip:192.0.2.77');
+    }
+
+    /** @test */
+    public function claiming_has_its_own_stricter_per_link_limit() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $ip = ['REMOTE_ADDR' => '192.0.2.88'];
+        \Illuminate\Support\Facades\RateLimiter::clear('claim-link:' . $player->link);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->withServerVariables($ip)->postJson("/bingo/external/{$player->link}/check-bingo")->assertStatus(403);
+        }
+
+        $this->withServerVariables($ip)->postJson("/bingo/external/{$player->link}/check-bingo")->assertStatus(429);
+
+        \Illuminate\Support\Facades\RateLimiter::clear('claim-link:' . $player->link);
+        \Illuminate\Support\Facades\RateLimiter::clear('claim-ip:192.0.2.88');
+    }
+
     private function makeCardForPlayer(BingoRoom $room, BingoRoomUser $roomUser, ExternalPlayer $player) : BingoCard
     {
         $card = BingoCard::create([

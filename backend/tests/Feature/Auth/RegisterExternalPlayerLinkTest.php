@@ -74,6 +74,30 @@ class RegisterExternalPlayerLinkTest extends TestCase
         $this->assertSame((string) $user->id, (string) $sibling->fresh()->converted_user_id);
     }
 
+    /** @test */
+    public function xp_for_linking_is_capped_per_seller_per_day_but_history_still_links() : void
+    {
+        $xp = \Mockery::mock(\App\Services\User\UserLevelService::class);
+        $xp->shouldReceive('calculateXpReward')->andReturn(5);
+        // 10 con XP; la 11.ª vinculación ya no suma.
+        $xp->shouldReceive('addXpToUser')->times(10);
+        $this->app->instance(\App\Services\User\UserLevelService::class, $xp);
+
+        $seller = User::factory()->create(['country_id' => $this->country->id]);
+        $lastOrigin = null;
+
+        for ($i = 0; $i < 11; $i++) {
+            $origin = $this->makePlayer('+58412' . str_pad((string) $i, 7, '0', STR_PAD_LEFT));
+            $origin->update(['seller_user_id' => (string) $seller->id]);
+            $user = User::factory()->create(['country_id' => $this->country->id]);
+
+            $this->link($user, $origin->link, $origin->phone);
+            $lastOrigin = $origin->fresh();
+        }
+
+        $this->assertNotNull($lastOrigin->converted_user_id);
+    }
+
     private function link(User $user, string $link, string $phone) : void
     {
         $controller = app(\App\Http\Controllers\Auth\RegisteredUserController::class);
