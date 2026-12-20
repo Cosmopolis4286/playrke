@@ -45,6 +45,17 @@ final class ExternalPlayerGameController extends Controller
     {
         $player = $this->resolvePlayer($link);
 
+        // Ya tiene cuenta: el reclamo se hace desde ella, no por el enlace
+        // público. Deja una sola vía de reclamo y evita que un enlace
+        // filtrado (con un segundo factor débil) siga cantando por él.
+        if ($player->converted_user_id !== null) {
+            return response()->json([
+                'success' => false,
+                'code' => 'account_required',
+                'message' => 'Ya tienes una cuenta: inicia sesión para cantar BINGO.',
+            ], 403);
+        }
+
         // Segundo factor: el link solo no basta para reclamar un premio.
         if (! $this->claimVerifier->isVerified($player)) {
             return response()->json([
@@ -120,7 +131,8 @@ final class ExternalPlayerGameController extends Controller
             // Ya tiene cuenta: el CTA pasa de "regístrate" a "inicia sesión".
             'converted' => $player->converted_user_id !== null,
             // Segundo factor para reclamar bingo (ver ExternalPlayerClaimVerifier).
-            'claim_verification_required' => ! $this->claimVerifier->isVerified($player),
+            'claim_verification_required' => $player->converted_user_id === null
+                && ! $this->claimVerifier->isVerified($player),
             // Pago en revisión / rechazado / premios y a quién acudir.
             'status' => $this->service->getExternalPlayerPurchaseStatus($player),
         ];

@@ -419,6 +419,38 @@ class ExternalPlayerGameTest extends TestCase
         \Illuminate\Support\Facades\RateLimiter::clear('claim-ip:192.0.2.88');
     }
 
+    /** @test */
+    public function a_converted_buyer_cannot_claim_bingo_through_the_public_link() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $player->update(['converted_user_id' => $this->creator->id]);
+
+        // Aunque haya verificado el segundo factor, el reclamo va por la cuenta.
+        $this->postJson("/bingo/external/{$player->link}/verify-claim", ['phone_last4' => '4567'])->assertOk();
+
+        $this->postJson("/bingo/external/{$player->link}/check-bingo")
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'account_required');
+
+        $props = $this->get("/bingo/external/{$player->link}")->viewData('page')['props']['externalPlayer'];
+        $this->assertFalse($props['claim_verification_required']);
+    }
+
+    /** @test */
+    public function a_converted_buyer_can_still_view_the_game_and_their_status() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $player->update(['converted_user_id' => $this->creator->id]);
+
+        $this->get("/bingo/external/{$player->link}")->assertOk();
+        $this->getJson("/bingo/external/{$player->link}/status")->assertOk();
+        $this->getJson("/bingo/external/{$player->link}/user-cards")->assertOk();
+    }
+
     private function makeCardForPlayer(BingoRoom $room, BingoRoomUser $roomUser, ExternalPlayer $player) : BingoCard
     {
         $card = BingoCard::create([
