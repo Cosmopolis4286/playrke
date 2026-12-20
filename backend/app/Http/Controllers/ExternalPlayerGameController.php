@@ -7,10 +7,12 @@ use App\Domains\Games\Bingo\Services\Game\BingoGameService;
 use App\Domains\Games\Bingo\Services\Game\BingoWinnerDetectionService;
 use App\Models\Roles\Player\External\ExternalPlayer;
 use App\Services\Roles\Player\External\ExternalPlayerClaimVerifier;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
  * Vista de juego PÚBLICA (sin sesión de User) para un ExternalPlayer
@@ -34,25 +36,6 @@ final class ExternalPlayerGameController extends Controller
         private readonly BingoWinnerDetectionService $winnerDetection,
         private readonly ExternalPlayerClaimVerifier $claimVerifier,
     ) {
-    }
-
-    /**
-     * Reacción rápida (emoji) visible para toda la sala.
-     */
-    public function react(\Illuminate\Http\Request $request, string $link) : JsonResponse
-    {
-        $player = $this->resolvePlayer($link);
-        $room = BingoRoom::findOrFail($player->room_id);
-        $emoji = (string) $request->validate(['emoji' => ['required', 'string', 'max:8']])['emoji'];
-
-        try {
-            app(\App\Domains\Games\Bingo\Services\Game\BingoReactionService::class)
-                ->react($room, 'ext:' . $player->id, $emoji);
-        } catch (\DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 429);
-        }
-
-        return response()->json(['success' => true]);
     }
 
     /**
@@ -106,9 +89,20 @@ final class ExternalPlayerGameController extends Controller
     /**
      * Vista del juego de bingo para el jugador externo.
      */
-    public function game(string $link) : Response
+    public function game(Request $request, string $link) : Response|SymfonyResponse
     {
-        $player = $this->resolvePlayer($link);
+        $player = $this->findActivePlayer($link);
+
+        // Enlace vencido: en vez del error genérico, dice a quién pedir uno
+        // nuevo (el comprador no tiene cuenta ni otra vía para saberlo).
+        if ($player->expiration_date && $player->expiration_date->isPast()) {
+            $status = $this->service->getExternalPlayerPurchaseStatus($player);
+
+            return Inertia::render('Games/Bingo/ExternalLinkExpired', [
+                'contact' => $status['commerce_name'] ?? $status['sold_by'],
+                'soldBy' => $status['sold_by'],
+            ])->toResponse($request)->setStatusCode(410);
+        }
         $room = BingoRoom::findOrFail($player->room_id);
 
         $response = $this->service->getInGameDataForExternalPlayer($room, $player);
@@ -148,6 +142,25 @@ final class ExternalPlayerGameController extends Controller
             'data' => $cartons,
             'message' => 'Cartones obtenidos exitosamente',
         ])->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Reacción rápida (emoji) visible para toda la sala.
+     */
+    public function react(\Illuminate\Http\Request $request, string $link) : JsonResponse
+    {
+        $player = $this->resolvePlayer($link);
+        $room = BingoRoom::findOrFail($player->room_id);
+        $emoji = (string) $request->validate(['emoji' => ['required', 'string', 'max:8']])['emoji'];
+
+        try {
+            app(\App\Domains\Games\Bingo\Services\Game\BingoReactionService::class)
+                ->react($room, 'ext:' . $player->id, $emoji);
+        } catch (DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 429);
+        }
+
+        return response()->json(['success' => true]);
     }
 
     /**
@@ -192,9 +205,9 @@ final class ExternalPlayerGameController extends Controller
     }
 
     /**
-     * Resuelve el ExternalPlayer activo (no expirado) por su link, o 404.
+     * ExternalPlayer ACTIVE por link (aunque haya expirado), o 404.
      */
-    private function resolvePlayer(string $link) : ExternalPlayer
+    private function findActivePlayer(string $link) : ExternalPlayer
     {
         $player = ExternalPlayer::where('link', $link)
             ->where('status', 'ACTIVE')
@@ -203,6 +216,16 @@ final class ExternalPlayerGameController extends Controller
         if (! $player) {
             abort(404, 'Link no encontrado o inactivo.');
         }
+
+        return $player;
+    }
+
+    /**
+     * Resuelve el ExternalPlayer activo (no expirado) por su link, o 404.
+     */
+    private function resolvePlayer(string $link) : ExternalPlayer
+    {
+        $player = $this->findActivePlayer($link);
 
         if ($player->expiration_date && $player->expiration_date->isPast()) {
             abort(410, 'Este link de acceso ha expirado.');

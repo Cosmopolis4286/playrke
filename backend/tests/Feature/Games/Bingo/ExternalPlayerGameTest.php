@@ -271,6 +271,22 @@ class ExternalPlayerGameTest extends TestCase
     }
 
     /** @test */
+    public function expired_link_page_tells_the_buyer_who_to_ask_for_a_new_one() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $player->update(['expiration_date' => now()->subDay()]);
+
+        $response = $this->get("/bingo/external/{$player->link}");
+
+        $response->assertStatus(410);
+        $this->assertSame('Games/Bingo/ExternalLinkExpired', $response->viewData('page')['component']);
+        $this->assertArrayHasKey('contact', $response->viewData('page')['props']);
+        $this->assertStringNotContainsString('4121234567', json_encode($response->viewData('page')['props']));
+    }
+
+    /** @test */
     public function status_endpoint_returns_the_players_status_without_caching() : void
     {
         $room = $this->makeRoom();

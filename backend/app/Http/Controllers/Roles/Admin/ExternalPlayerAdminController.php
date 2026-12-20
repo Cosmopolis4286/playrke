@@ -182,7 +182,7 @@ final class ExternalPlayerAdminController extends Controller
     public function regenerateLink(string $externalPlayer) : JsonResponse
     {
         $player = ExternalPlayer::findOrFail($externalPlayer);
-        $this->authorize('update', $player);
+        $this->authorize('regenerateLink', $player);
 
         $updated = $this->service->regenerateLink($externalPlayer);
 

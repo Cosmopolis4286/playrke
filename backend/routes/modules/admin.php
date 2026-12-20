@@ -270,7 +270,7 @@ Route::middleware('auth')->group(function() {
         'prizeHistory' => ['method' => 'get', 'uri' => '{externalPlayer}/prize-history',      'action' => 'prizeHistory'],
         'auditHistory' => ['method' => 'get', 'uri' => '{externalPlayer}/audit-history',      'action' => 'auditHistory'],
         'toggleBlock' => ['method' => 'put', 'uri' => '{externalPlayer}/toggle-block', 'action' => 'toggleBlock', 'middleware' => 'multiPermission:external-players.block'],
-        'regenerateLink' => ['method' => 'put', 'uri' => '{externalPlayer}/regenerate-link', 'action' => 'regenerateLink', 'middleware' => 'multiPermission:external-players.manage'],
+        'regenerateLink' => ['method' => 'put', 'uri' => '{externalPlayer}/regenerate-link', 'action' => 'regenerateLink', 'middleware' => 'multiPermission:external-players.view'],
         'reactivate' => ['method' => 'put', 'uri' => '{externalPlayer}/reactivate', 'action' => 'reactivate', 'middleware' => 'multiPermission:external-players.manage'],
         'convertToUser' => ['method' => 'put', 'uri' => '{externalPlayer}/convert-to-user', 'action' => 'convertToUser', 'middleware' => 'multiPermission:external-players.manage'],
     ], 'externalPlayer');
