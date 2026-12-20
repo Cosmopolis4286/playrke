@@ -80,6 +80,8 @@ interface Props {
     /** Teléfono enmascarado ("••••1234"); el completo nunca viaja al navegador. */
     phone_masked: string | null
     country_id: string | null
+    /** Este comprador ya tiene cuenta: se le invita a iniciar sesión, no a registrarse. */
+    converted?: boolean
     /** Falta confirmar los últimos 4 dígitos del teléfono para poder cantar BINGO. */
     claim_verification_required?: boolean
     /** Pago en revisión / rechazado / premios — ver BingoGameService::getExternalPlayerPurchaseStatus(). */
@@ -591,6 +593,14 @@ onUnmounted(() => {
         <i class="fas fa-user-check" aria-hidden="true" />
         <span>Hola{{ externalPlayer.first_name ? `, ${externalPlayer.first_name}` : '' }} — estás viendo tus cartones como invitado.</span>
         <a
+          v-if="externalPlayer.converted"
+          href="/login"
+          class="ig-external-player-banner__cta"
+        >
+          Ya tienes cuenta: inicia sesión para ver tu historial
+        </a>
+        <a
+          v-else
           :href="`/register?ext=${encodeURIComponent(externalPlayer.link)}&country=${encodeURIComponent(externalPlayer.country_id ?? '')}`"
           class="ig-external-player-banner__cta"
         >

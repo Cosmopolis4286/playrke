@@ -22,7 +22,10 @@ class TrustProxies extends Middleware
     /**
      * @var int
      */
-    protected $headers = Request::HEADER_X_FORWARDED_ALL;
+    protected $headers = Request::HEADER_X_FORWARDED_FOR
+        | Request::HEADER_X_FORWARDED_HOST
+        | Request::HEADER_X_FORWARDED_PORT
+        | Request::HEADER_X_FORWARDED_PROTO;
     /**
      * @var array<int, string>|string|null
      */
@@ -52,4 +55,19 @@ class TrustProxies extends Middleware
         '2a06:98c0::/29',
         '2c0f:f248::/32',
     ];
+
+    /**
+     * Cloudflare + los proxies internos declarados en config('proxies.extra').
+     *
+     * @return array<int, string>|string|null
+     */
+    protected function proxies()
+    {
+        $configured = parent::proxies();
+
+        return array_values(array_unique([
+            ...(is_array($configured) ? $configured : []),
+            ...(array) config('proxies.extra', []),
+        ]));
+    }
 }

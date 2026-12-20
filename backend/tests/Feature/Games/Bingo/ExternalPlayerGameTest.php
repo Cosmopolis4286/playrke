@@ -350,6 +350,36 @@ class ExternalPlayerGameTest extends TestCase
         $this->getJson("/bingo/external/{$player->link}/status")->assertStatus(410);
     }
 
+    /** @test */
+    public function converted_buyer_is_invited_to_log_in_instead_of_registering() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+
+        $before = $this->get("/bingo/external/{$player->link}")->viewData('page')['props']['externalPlayer'];
+        $this->assertFalse($before['converted']);
+
+        $player->update(['converted_user_id' => $this->creator->id]);
+
+        $after = $this->get("/bingo/external/{$player->link}")->viewData('page')['props']['externalPlayer'];
+        $this->assertTrue($after['converted']);
+    }
+
+    /** @test */
+    public function phone_backfill_migration_normalizes_legacy_rows_and_is_idempotent() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+58 412-123 4567');
+
+        $migration = require base_path('database/migrations/2026_12_21_110000_normalize_external_players_phone.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame('+584121234567', $player->fresh()->phone);
+    }
+
     private function makeCardForPlayer(BingoRoom $room, BingoRoomUser $roomUser, ExternalPlayer $player) : BingoCard
     {
         $card = BingoCard::create([

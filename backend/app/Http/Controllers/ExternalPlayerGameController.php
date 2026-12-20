@@ -115,6 +115,8 @@ final class ExternalPlayerGameController extends Controller
             // público y puede reenviarse. Solo se muestra enmascarado.
             'phone_masked' => $this->claimVerifier->mask($player->phone),
             'country_id' => (string) $player->country_id,
+            // Ya tiene cuenta: el CTA pasa de "regístrate" a "inicia sesión".
+            'converted' => $player->converted_user_id !== null,
             // Segundo factor para reclamar bingo (ver ExternalPlayerClaimVerifier).
             'claim_verification_required' => ! $this->claimVerifier->isVerified($player),
             // Pago en revisión / rechazado / premios y a quién acudir.

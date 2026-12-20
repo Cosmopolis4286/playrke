@@ -93,7 +93,7 @@ final class BingoWinnerDetectionService
             ->eligibleForDraw()
             ->get();
 
-        return $this->checkWinnerForCards($room, $cards, antiCheatUserId: null);
+        return $this->checkWinnerForCards($room, $cards, antiCheatUserId: null, externalPlayerId: (string) $externalPlayerId);
     }
 
     /**
@@ -123,7 +123,7 @@ final class BingoWinnerDetectionService
      *
      * @param \Illuminate\Support\Collection<int, BingoCard> $cards
      */
-    private function checkWinnerForCards(BingoRoom $room, \Illuminate\Support\Collection $cards, ?string $antiCheatUserId) : ?array
+    private function checkWinnerForCards(BingoRoom $room, \Illuminate\Support\Collection $cards, ?string $antiCheatUserId, ?string $externalPlayerId = null) : ?array
     {
         if ($cards->isEmpty()) {
             return null;
@@ -200,6 +200,10 @@ final class BingoWinnerDetectionService
             Log::warning('[BingoWinnerDetection] Timing de reclamo sospechoso — bloqueado', [
                 'room_id' => $room->id,
                 'user_id' => $antiCheatUserId,
+                // Un jugador externo no tiene cuenta a la que colgar una señal
+                // antifraude (anti_cheat_flags exige user_id): queda este log
+                // con su id para poder rastrear un patrón de reclamos imposibles.
+                'external_player_id' => $externalPlayerId,
                 'elapsed_ms' => $elapsedMs,
             ]);
 

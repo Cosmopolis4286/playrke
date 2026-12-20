@@ -36,6 +36,18 @@ return Application::configure(
         ]);
 
         /*
+         * Proxies de confianza (X-Forwarded-*). Sin reemplazar el middleware
+         * del framework, la clase App\Http\Middleware\TrustProxies no se
+         * usaba y $request->ip() devolvía la IP del proxy para TODOS los
+         * clientes: cada límite por IP quedaba compartido por toda la
+         * plataforma. Ver config/proxies.php para ampliar la lista.
+         */
+        $middleware->replace(
+            \Illuminate\Http\Middleware\TrustProxies::class,
+            \App\Http\Middleware\TrustProxies::class,
+        );
+
+        /*
          * Habilitar sesiones en rutas API para autenticación SPA con Sanctum
          * Esto permite que las rutas con middleware 'web' en api.php
          * tengan acceso a la sesión
