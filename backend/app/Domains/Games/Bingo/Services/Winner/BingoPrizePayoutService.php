@@ -37,8 +37,12 @@ final class BingoPrizePayoutService
         // vendedor. El room user NO identifica al beneficiario económico.
         // Resolver el dueño desde el pago original y retener el premio: no hay
         // wallet para ExternalPlayer ni autorización para acreditar al vendedor.
+        // Excepción: el admin autorizó acreditarlo a la cuenta del comprador
+        // convertido (BingoPrizeReviewService::creditToConvertedAccount).
         $externalPlayerIds = collect();
-        if ($cardPrize->external_player_id) {
+        if ($cardPrize->hasAuthorizedConvertedBeneficiary()) {
+            // sin retención: se paga a la billetera de la cuenta convertida
+        } elseif ($cardPrize->external_player_id) {
             $externalPlayerIds->push((string) $cardPrize->external_player_id);
         } elseif ($cardPrize->card_lot_id) {
             $externalPlayerIds = BingoCardPayment::withTrashed()

@@ -10,6 +10,7 @@ use App\Domains\Wallet\Models\Wallet;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\MovementType;
+use App\Models\Roles\Player\External\ExternalPlayer;
 use App\Models\User;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -128,6 +129,97 @@ class BingoPrizeReviewServiceTest extends TestCase
         $this->assertEqualsWithDelta(7.0, (float) $wallet->fresh()->balance, 0.001);
     }
 
+    public function test_converted_external_prize_is_credited_to_the_converted_account_wallet() : void
+    {
+        [$user, $currency] = $this->userWithCurrency();
+        $seller = $this->userWithCurrency()[0];
+        $wallet = Wallet::create(['user_id' => $user->id, 'currency_id' => $currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
+        $player = $this->externalPlayer((string) $currency->id, (string) $seller->id, (string) $user->id);
+        $id = $this->insertPrize('suspended', [
+            'creator_user_id' => (string) $seller->id,
+            'currency_id' => (string) $currency->id,
+            'external_player_id' => (string) $player->id,
+            'local_amount' => 9,
+        ]);
+
+        $prize = $this->service->creditToConvertedAccount($id, '1');
+
+        $this->assertSame('claimed', $prize->prize_status);
+        $this->assertSame((string) $user->id, (string) $prize->beneficiary_user_id);
+        $this->assertEqualsWithDelta(9.0, (float) $wallet->fresh()->balance, 0.001);
+
+        // El vendedor no cobra nada y una segunda llamada no vuelve a pagar.
+        $this->assertNull(Wallet::where('user_id', $seller->id)->first());
+        try {
+            $this->service->creditToConvertedAccount($id, '1');
+            $this->fail('No debe poder acreditarse dos veces.');
+        } catch (DomainException) {
+        }
+        $this->assertEqualsWithDelta(9.0, (float) $wallet->fresh()->balance, 0.001);
+    }
+
+    public function test_credit_requires_a_converted_buyer_and_an_active_wallet() : void
+    {
+        [$user, $currency] = $this->userWithCurrency();
+        $seller = $this->userWithCurrency()[0];
+
+        $notConverted = $this->externalPlayer((string) $currency->id, (string) $seller->id, null);
+        $a = $this->insertPrize('suspended', ['creator_user_id' => (string) $seller->id, 'currency_id' => (string) $currency->id, 'external_player_id' => (string) $notConverted->id]);
+
+        $converted = $this->externalPlayer((string) $currency->id, (string) $seller->id, (string) $user->id);
+        $b = $this->insertPrize('suspended', ['creator_user_id' => (string) $seller->id, 'currency_id' => (string) $currency->id, 'external_player_id' => (string) $converted->id]);
+
+        $unresolved = $this->insertPrize('suspended', ['creator_user_id' => (string) $seller->id, 'currency_id' => (string) $currency->id]);
+
+        foreach ([$a, $b, $unresolved] as $prizeId) {
+            try {
+                $this->service->creditToConvertedAccount($prizeId, '1');
+                $this->fail('Debía rechazarse la acreditación.');
+            } catch (DomainException) {
+            }
+            $row = DB::table('bingo_card_prizes')->where('id', $prizeId)->first();
+            $this->assertSame('suspended', $row->prize_status);
+            $this->assertNull($row->beneficiary_user_id);
+        }
+    }
+
+    public function test_unapproved_external_prize_is_still_held_and_retry_stays_blocked() : void
+    {
+        [$user, $currency] = $this->userWithCurrency();
+        $seller = $this->userWithCurrency()[0];
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
+        $player = $this->externalPlayer((string) $currency->id, (string) $seller->id, (string) $user->id);
+        $id = $this->insertPrize('waiting', ['creator_user_id' => (string) $seller->id, 'currency_id' => (string) $currency->id, 'external_player_id' => (string) $player->id]);
+
+        app(\App\Domains\Games\Bingo\Services\Winner\BingoPrizePayoutService::class)->payout(BingoCardPrize::findOrFail($id));
+
+        $this->assertSame('suspended', BingoCardPrize::findOrFail($id)->prize_status);
+        $this->assertEqualsWithDelta(0.0, (float) Wallet::where('user_id', $seller->id)->first()->balance, 0.001);
+        $this->expectException(DomainException::class);
+        $this->service->retry($id, '1');
+    }
+
+    private function externalPlayer(string $currencyId, string $sellerId, ?string $convertedUserId) : ExternalPlayer
+    {
+        return ExternalPlayer::create([
+            'game_id' => '970000000000000009',
+            'room_id' => '970000000000000001',
+            'creator_user_id' => $sellerId,
+            'seller_user_id' => $sellerId,
+            'room_user_id' => '970000000000000004',
+            'link' => Str::random(28),
+            'expiration_date' => now()->addDays(3),
+            'country_id' => '970000000000000008',
+            'currency_id' => $currencyId,
+            'first_name' => 'Test',
+            'last_name' => 'Player',
+            'phone' => '+58412' . random_int(1000000, 9999999),
+            'purchase_code_id' => (string) random_int(981000000000000000, 989999999999999999),
+            'status' => 'ACTIVE',
+            'converted_user_id' => $convertedUserId,
+        ]);
+    }
+
     private function failAttempts(string $prizeId, int $n) : void
     {
         for ($i = 0; $i < $n; $i++) {
@@ -180,7 +272,7 @@ class BingoPrizeReviewServiceTest extends TestCase
             'username' => 'rev_' . Str::random(8), 'email' => Str::random(10) . '@test.local', 'password' => bcrypt('password'),
             'country_id' => $country->id, 'referral_code' => strtoupper(Str::random(8)), 'status' => 'ACTIVE',
         ]);
-        $currency = Currency::create(['iso_code' => 'RVT', 'name' => 'Review Test', 'type' => 'FIAT', 'country_id' => $country->id]);
+        $currency = Currency::create(['iso_code' => strtoupper(Str::random(3)), 'name' => 'Review Test', 'type' => 'FIAT', 'country_id' => $country->id]);
 
         return [$user, $currency];
     }

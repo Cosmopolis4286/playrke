@@ -85,6 +85,8 @@ export interface BingoPrizeReview {
     prize_status: 'suspended' | 'waiting' | 'processing'
     /** external: comprador externo; no_wallet: ganador sin billetera; exhausted: reintentos agotados. */
     reason: 'external' | 'no_wallet' | 'exhausted'
+    /** El comprador externo ya tiene cuenta: se puede acreditar a su billetera. */
+    converted?: boolean
     attempts: number
     last_error: string | null
     created_at: string | null

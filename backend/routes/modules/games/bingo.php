@@ -344,6 +344,7 @@ route_group('bingo/remittances', 'bingo-remittances.', ['auth', 'multiPermission
  */
 route_group('bingo/prize-review', 'bingo-prize-review.', ['auth', 'multiPermission:games.manage'], \App\Http\Controllers\Games\Bingo\Payment\BingoPrizeReviewController::class, [
     'retry' => ['method' => 'post', 'uri' => '{prize}/retry',   'action' => 'retry'],
+    'credit' => ['method' => 'post', 'uri' => '{prize}/credit',  'action' => 'credit'],
     'deliver' => ['method' => 'post', 'uri' => '{prize}/deliver', 'action' => 'deliver'],
     'cancel' => ['method' => 'post', 'uri' => '{prize}/cancel',  'action' => 'cancel'],
 ]);

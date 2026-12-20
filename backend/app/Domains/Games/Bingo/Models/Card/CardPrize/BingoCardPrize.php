@@ -41,6 +41,7 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
         'creator_user_id' => 'string',
         'seller_user_id' => 'string',
         'external_player_id' => 'string',
+        'beneficiary_user_id' => 'string',
         'room_user_id' => 'string',
         'card_lot_id' => 'string',
         'winning_card_id' => 'string',
@@ -55,7 +56,7 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
     ];
 
     protected $fillable = [
-        'room_id', 'creator_user_id', 'seller_user_id', 'seller_type', 'external_player_id', 'room_user_id', 'card_lot_id',
+        'room_id', 'creator_user_id', 'seller_user_id', 'seller_type', 'external_player_id', 'beneficiary_user_id', 'room_user_id', 'card_lot_id',
         'winning_card_id', 'currency_id', 'round_id', 'status', 'prize_type',
         'winning_pattern', 'usd_amount', 'local_amount', 'prize_status',
         'claimed_at', 'verification_code', 'prize_notes',
@@ -81,7 +82,9 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
             'external_player_id' => $this->external_player_id,
             // Los premios de compradores externos se entregan fuera de la wallet;
             // nunca atribuir el pago al vendedor/creador del cartón.
-            'user_id' => $this->hasExternalBeneficiary() ? null : $this->creator_user_id,
+            'user_id' => $this->hasAuthorizedConvertedBeneficiary()
+                ? $this->beneficiary_user_id
+                : ($this->hasExternalBeneficiary() ? null : $this->creator_user_id),
             'currency_id' => $this->currency_id,
             'payment_amount' => $this->local_amount,
             'payment_proof' => $movementId ? 'system_auto' : null,
@@ -181,7 +184,31 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
 
     public function getUserId() : string
     {
+        // Solo un premio externo autorizado por el admin hacia la cuenta a la
+        // que se convirtió el comprador se acredita a otra billetera que la
+        // del creador; el vendedor nunca cobra el premio de su comprador.
+        if ($this->hasAuthorizedConvertedBeneficiary()) {
+            return (string) $this->beneficiary_user_id;
+        }
+
         return (string) $this->creator_user_id;
+    }
+
+    /**
+     * El admin autorizó acreditar este premio externo a la cuenta en la que se
+     * convirtió el comprador. Se revalida contra el comprador: si el vínculo
+     * cambió, el premio vuelve a quedar retenido.
+     */
+    public function hasAuthorizedConvertedBeneficiary() : bool
+    {
+        if (! $this->beneficiary_user_id || ! $this->external_player_id) {
+            return false;
+        }
+
+        return ExternalPlayer::withTrashed()
+            ->whereKey($this->external_player_id)
+            ->where('converted_user_id', $this->beneficiary_user_id)
+            ->exists();
     }
 
     public function hasCompletedPayment() : bool
@@ -198,6 +225,7 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
         if (! $this->winning_card_id) {
             return false;
         }
+
         return ExternalPlayerParticipation::withTrashed()
             ->where('participable_type', BingoCard::class)
             ->whereRaw('JSON_UNQUOTE(participable_id) = ?', [(string) $this->winning_card_id])
