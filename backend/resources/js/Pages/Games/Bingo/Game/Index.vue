@@ -335,7 +335,8 @@ const _stopTickWatch = watch(drawStartingSecs, (s) => { if (s > 0 && s <= 5) pla
 // Estado de compra/premios del jugador externo, al día sin recargar.
 const externalStatus = useExternalPlayerStatus({
   apiBase,
-  initial: props.externalPlayer?.status ?? null
+  initial: props.externalPlayer?.status ?? null,
+  onDelivered: () => toast.success('¡Tu premio fue entregado! Revisa el aviso en pantalla.', { timeout: 8000 })
 })
 
 const claimVerificationRequired = ref(props.externalPlayer?.claim_verification_required ?? false)

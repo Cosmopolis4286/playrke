@@ -8,6 +8,8 @@ export interface UseExternalPlayerStatusOptions {
   initial: ExternalPlayerStatus | null | undefined
   /** Milisegundos entre consultas mientras la pestaña está visible. */
   intervalMs?: number
+  /** Se llama con el número de premios que pasaron a 'entregado' desde la última consulta. */
+  onDelivered?: (newlyDelivered: number) => void
 }
 
 /**
@@ -20,8 +22,12 @@ export interface UseExternalPlayerStatusOptions {
  * y se actualiza de inmediato al volver. Un fallo de red conserva el último
  * estado conocido.
  */
+function deliveredCount(s: ExternalPlayerStatus | null): number {
+  return s?.prizes.filter(p => p.status === 'claimed').length ?? 0
+}
+
 export function useExternalPlayerStatus(options: UseExternalPlayerStatusOptions) {
-  const { apiBase, initial, intervalMs = 30_000 } = options
+  const { apiBase, initial, intervalMs = 30_000, onDelivered } = options
 
   const status = ref<ExternalPlayerStatus | null>(initial ?? null)
   let timer: ReturnType<typeof setInterval> | null = null
@@ -32,9 +38,14 @@ export function useExternalPlayerStatus(options: UseExternalPlayerStatusOptions)
     inFlight = true
     try {
       const { data } = await backendClient.get<{ success: boolean, data: ExternalPlayerStatus }>(
-        `${apiBase.value}/status`,
+        `${apiBase.value}/status`
       )
-      if (data.success && data.data) status.value = data.data
+      if (data.success && data.data) {
+        const before = deliveredCount(status.value)
+        status.value = data.data
+        const delta = deliveredCount(data.data) - before
+        if (delta > 0) onDelivered?.(delta)
+      }
     } catch {
       // Se conserva el último estado: la próxima vuelta reintenta.
     } finally {

@@ -237,6 +237,10 @@ final class BingoGameService
                 'currency_symbol' => (string) ($prize->currency?->symbol ?? ''),
                 'status' => (string) $prize->prize_status,
                 'status_label' => $statusLabels[$prize->prize_status] ?? (string) $prize->prize_status,
+                // Aviso de entrega: cuándo se entregó y si fue a su cuenta
+                // (comprador convertido) o fuera del sistema.
+                'delivered_at' => $prize->prize_status === 'claimed' ? $prize->claimed_at?->toIso8601String() : null,
+                'credited_to_account' => $prize->prize_status === 'claimed' && $prize->beneficiary_user_id !== null,
             ])->values()->all(),
             'sold_by' => $soldBy,
             'commerce_name' => $commerceName,
