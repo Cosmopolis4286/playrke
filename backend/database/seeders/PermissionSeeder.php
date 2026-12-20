@@ -204,6 +204,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'external-players.manage', 'guard_name' => 'web', 'description' => 'Gestionar jugadores externos'],
             ['name' => 'external-players.block', 'guard_name' => 'web', 'description' => 'Bloquear/desbloquear jugadores externos'],
             ['name' => 'external-players.export', 'guard_name' => 'web', 'description' => 'Exportar jugadores externos'],
+            ['name' => 'external-players.regenerate-link', 'guard_name' => 'web', 'description' => 'Regenerar el enlace de sus propios jugadores externos'],
 
             ['name' => 'prizes.view', 'guard_name' => 'web', 'description' => 'Ver premios'],
             ['name' => 'prizes.create', 'guard_name' => 'web', 'description' => 'Crear premios'],

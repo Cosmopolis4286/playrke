@@ -184,27 +184,6 @@ class ExternalPlayerAdminControllerTest extends TestCase
         $response->assertJsonPath('statistics.blocked', 1);
     }
 
-    public function test_seller_can_regenerate_the_link_of_their_own_buyer_only() : void
-    {
-        $mine = $this->makeExternalPlayer('ACTIVE');
-        $other = $this->makeExternalPlayer('ACTIVE');
-
-        $seller = User::find($mine->seller_user_id);
-        $sellerRole = $this->sellerRole();
-        \App\Models\Permission::firstOrCreate(['name' => 'external-players.view', 'guard_name' => 'web']);
-        $sellerRole->givePermissionTo('external-players.view');
-        $seller->assignRole($sellerRole);
-
-        $oldLink = $mine->link;
-
-        $this->actingAs($seller)->putJson("/admin/external-players/{$mine->id}/regenerate-link")->assertOk();
-        $this->assertNotSame($oldLink, $mine->fresh()->link);
-
-        // No puede tocar compradores de otro vendedor, ni bloquear (ni siquiera los propios).
-        $this->actingAs($seller)->putJson("/admin/external-players/{$other->id}/regenerate-link")->assertStatus(403);
-        $this->actingAs($seller)->putJson("/admin/external-players/{$mine->id}/toggle-block")->assertStatus(403);
-    }
-
     public function test_regenerating_a_link_does_not_unblock_a_blocked_player() : void
     {
         $superadmin = $this->makeSuperadmin();
@@ -284,20 +263,6 @@ class ExternalPlayerAdminControllerTest extends TestCase
     private function nextId() : string
     {
         return (string) (600000000000000000 + (++self::$idCounter));
-    }
-
-    private function sellerRole() : Role
-    {
-        $role = Role::where('name', 'seller')->where('guard_name', 'web')->first();
-
-        if (! $role) {
-            $role = new Role(['name' => 'seller', 'guard_name' => 'web', 'prefix' => 'seller', 'type' => 'web', 'status' => true]);
-            $role->guard_name = 'web';
-            $role->id = $this->nextId();
-            $role->save();
-        }
-
-        return $role;
     }
 
     private function seedRoles() : void

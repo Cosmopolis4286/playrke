@@ -256,6 +256,13 @@ Route::middleware('auth')->group(function() {
      * pasa siempre vía RoleAuthorizationService. La autorización fina por
      * acción vive en ExternalPlayerPolicy.
      */
+    // Delegación del permiso de regenerar enlaces a vendedores. ANTES del grupo
+    // con {externalPlayer} para que 'link-renewal' no se capture como su valor.
+    role_protected_routes(['multiPermission:external-players.manage'], 'admin/external-players/link-renewal', \App\Http\Controllers\Roles\Admin\SellerLinkRenewalController::class, [
+        'sellers' => ['method' => 'get', 'uri' => 'sellers', 'action' => 'index'],
+        'sellerUpdate' => ['method' => 'put', 'uri' => 'sellers/{sellerUser}', 'action' => 'update'],
+    ], 'sellerUser');
+
     role_protected_routes(['multiPermission:external-players.view'], 'admin/external-players', ExternalPlayerAdminController::class, [
         'index' => ['method' => 'get', 'uri' => '',              'action' => 'index'],
         'fetchList' => ['method' => 'get', 'uri' => 'fetch-list',    'action' => 'fetchList'],
@@ -270,7 +277,7 @@ Route::middleware('auth')->group(function() {
         'prizeHistory' => ['method' => 'get', 'uri' => '{externalPlayer}/prize-history',      'action' => 'prizeHistory'],
         'auditHistory' => ['method' => 'get', 'uri' => '{externalPlayer}/audit-history',      'action' => 'auditHistory'],
         'toggleBlock' => ['method' => 'put', 'uri' => '{externalPlayer}/toggle-block', 'action' => 'toggleBlock', 'middleware' => 'multiPermission:external-players.block'],
-        'regenerateLink' => ['method' => 'put', 'uri' => '{externalPlayer}/regenerate-link', 'action' => 'regenerateLink', 'middleware' => 'multiPermission:external-players.view'],
+        'regenerateLink' => ['method' => 'put', 'uri' => '{externalPlayer}/regenerate-link', 'action' => 'regenerateLink', 'middleware' => 'multiPermission:external-players.manage,external-players.regenerate-link'],
         'reactivate' => ['method' => 'put', 'uri' => '{externalPlayer}/reactivate', 'action' => 'reactivate', 'middleware' => 'multiPermission:external-players.manage'],
         'convertToUser' => ['method' => 'put', 'uri' => '{externalPlayer}/convert-to-user', 'action' => 'convertToUser', 'middleware' => 'multiPermission:external-players.manage'],
     ], 'externalPlayer');

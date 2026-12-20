@@ -36,19 +36,16 @@ class ExternalPlayerPolicy
 
     /**
      * Regenerar el enlace (invalida el anterior, no cambia el estado del
-     * jugador). Además de quien tiene `manage`, el vendedor puede hacerlo con
-     * SUS propios compradores: es quien reenvía el enlace por WhatsApp y el
-     * primero en enterarse si se filtró. Bloquear o reactivar sigue siendo
-     * solo de quien tiene `block`/`manage`.
+     * jugador). Lo puede quien tiene `manage` o el permiso propio
+     * `external-players.regenerate-link`, SIEMPRE sobre jugadores de su
+     * árbol (el vendedor, solo los que captó él). Ese permiso no viene con el
+     * rol de vendedor: lo delega un admin o un superior de su jerarquía (ver
+     * SellerLinkRenewalService). Bloquear/reactivar no cambia.
      */
     public function regenerateLink(User $user, ExternalPlayer $externalPlayer) : bool
     {
-        if ($this->update($user, $externalPlayer)) {
-            return true;
-        }
-
-        return $user->hasRole('seller')
-            && $this->hasPermission($user, 'external-players.view')
+        return ($this->hasPermission($user, 'external-players.manage')
+                || $this->hasPermission($user, 'external-players.regenerate-link'))
             && $this->ownsExternalPlayer($user, $externalPlayer);
     }
 

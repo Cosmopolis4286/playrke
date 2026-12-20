@@ -9,6 +9,9 @@
     <section class="content">
       <div class="container-fluid">
         <div class="row">
+          <div v-if="props.canDelegateLinkRenewal" class="col-12">
+            <SellerLinkRenewalPanel />
+          </div>
           <div class="col-12">
             <ExternalPlayerPanel
               :players="players"
@@ -42,6 +45,7 @@
 <script setup lang="ts">
 import ExternalPlayerPanel from '@/js/Components/Roles/Admin/ExternalPlayer/ExternalPlayerPanel.vue'
 import ExternalPlayerDetailModal from '@/js/Components/Roles/Admin/ExternalPlayer/ExternalPlayerDetailModal.vue'
+import SellerLinkRenewalPanel from '@/js/Components/Roles/Admin/ExternalPlayer/SellerLinkRenewalPanel.vue'
 import PageHeader from '@/js/Components/Common/PageHeader/PageHeader.vue'
 import { useExternalPlayers } from '@/js/composables/roles/admin/external-player/useExternalPlayers'
 import { useExternalPlayerDetail } from '@/js/composables/roles/admin/external-player/useExternalPlayerDetail'
@@ -56,6 +60,7 @@ const props = defineProps<{
   statistics: ExternalPlayerStatistics
   games: GameOption[]
   hierarchy: HierarchyOptions
+  canDelegateLinkRenewal?: boolean
 }>()
 
 const breadcrumbItems = [

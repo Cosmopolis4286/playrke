@@ -129,6 +129,10 @@ final class ExternalPlayerAdminController extends Controller
             ]),
             'games' => $this->service->availableGames(),
             'hierarchy' => $this->service->hierarchyOptions(),
+            // Quien puede gestionar jugadores externos puede delegar a sus
+            // vendedores el permiso de regenerar enlaces (ver SellerLinkRenewalService).
+            'canDelegateLinkRenewal' => app(\App\Services\Auth\RoleAuthorizationService::class)
+                ->hasAnyPermission($request->user(), 'external-players.manage'),
         ]);
     }
 
