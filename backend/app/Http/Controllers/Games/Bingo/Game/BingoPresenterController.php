@@ -46,7 +46,9 @@ class BingoPresenterController extends Controller
 
     public function next(Request $request, BingoRoom $room) : JsonResponse
     {
-        return $this->handleServiceJson(fn () => ['state' => $this->presenter->requestNext($request->user(), $room)]);
+        $data = $request->validate(['chip' => ['nullable', 'integer', 'min:1', 'max:90']]);
+
+        return $this->handleServiceJson(fn () => ['state' => $this->presenter->requestNext($request->user(), $room, isset($data['chip']) ? (int) $data['chip'] : null)]);
     }
 
     public function pause(Request $request, BingoRoom $room) : JsonResponse

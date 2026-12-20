@@ -129,7 +129,7 @@ class BingoDrawIntegrityTest extends TestCase
         config(['bingo.host_min_gap_seconds' => 0]);
 
         // El presentador pide la bola antes de que el worker la espere.
-        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), 1, 60);
+        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => null], 60);
 
         $result = app(BingoDrawService::class)->startDraw($room->fresh());
 
@@ -186,6 +186,63 @@ class BingoDrawIntegrityTest extends TestCase
         }
 
         $this->assertFalse($service->resume($presenter, $room)['paused']);
+    }
+
+    /** Bolillero físico: la bola que el presentador sortea a mano es la que se persiste y emite. */
+    #[Test]
+    public function sala_en_vivo_usa_la_bola_sorteada_a_mano_por_el_presentador() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0]);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+
+        app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)->requestNext($presenter, $room, 42);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertSame([42], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->map(fn ($c) => (int) $c)->all());
+        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_ball')->where('user_id', $presenter->id)->exists(), 'Queda auditado quién dio la bola');
+    }
+
+    #[Test]
+    public function el_presentador_no_puede_dar_bolas_invalidas_repetidas_ni_encoladas() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        foreach ([0, 76] as $bad) {
+            try {
+                $service->requestNext($presenter, $room, $bad);
+                $this->fail("Bola {$bad} fuera de rango");
+            } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+                $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_BALL', $e->errorCode());
+            }
+        }
+
+        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
+        ]);
+        try {
+            $service->requestNext($presenter, $room, 7);
+            $this->fail('Bola repetida');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', $e->errorCode());
+        }
+
+        $service->requestNext($presenter, $room, 8);
+        try {
+            $service->requestNext($presenter, $room, 9);
+            $this->fail('Una bola pendiente a la vez');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_PENDING', $e->errorCode());
+        }
     }
 
     #[Test]

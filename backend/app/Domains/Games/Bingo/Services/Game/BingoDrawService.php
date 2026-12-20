@@ -728,6 +728,31 @@ final class BingoDrawService
         );
     }
 
+    /**
+     * Bola sorteada a mano por el presentador: solo vale si está en rango y no
+     * salió ya (defensa en profundidad: BingoPresenterService ya lo valida al
+     * recibirla). Si no vale, se cae a la elección del sistema y se deja log.
+     *
+     * @param int[] $drawn
+     */
+    private function resolveHostChip(?int $chip, int $totalChips, array $drawn, string $roomId) : ?int
+    {
+        if ($chip === null) {
+            return null;
+        }
+
+        if ($chip < 1 || $chip > $totalChips || in_array($chip, $drawn, true)) {
+            Log::error('[BingoDrawService] Bola manual del presentador inválida — la elige el sistema', [
+                'room_id' => $roomId,
+                'chip' => $chip,
+            ]);
+
+            return null;
+        }
+
+        return $chip;
+    }
+
     private function isHostPaced(BingoRoom $room) : bool
     {
         return ($room->config?->draw_pacing ?? BingoPresenterService::PACING_AUTO) === BingoPresenterService::PACING_HOST;
@@ -735,12 +760,13 @@ final class BingoDrawService
 
     /**
      * Sala en vivo: espera la señal "siguiente bola" del presentador en vez de
-     * dormir time_chip segundos. Respeta la pausa, descarta pulsaciones durante
+     * dormir time_chip segundos. Devuelve la bola que el presentador sorteó a
+     * mano (null = la elige el sistema). Respeta la pausa, descarta pulsaciones durante
      * el mínimo entre bolas (doble clic) y, si el presentador desaparece
      * (host_idle_auto_seconds), retoma el ritmo automático para no colgar el
      * worker. Renueva el latido mientras espera y sale si la sala se cancela.
      */
-    private function awaitHostSignal(BingoRoom $room, bool $first = false) : void
+    private function awaitHostSignal(BingoRoom $room, bool $first = false) : ?int
     {
         $roomId = (string) $room->id;
         $gap = (int) config('bingo.host_min_gap_seconds', 2);
@@ -754,7 +780,7 @@ final class BingoDrawService
                     sleep($auto);
                 }
 
-                return;
+                return null;
             }
             Cache::forget(BingoPresenterService::autoKey($roomId));
         }
@@ -768,21 +794,22 @@ final class BingoDrawService
             Cache::forget(BingoPresenterService::nextKey($roomId));
         }
 
-        $idleLimit = (int) config('bingo.host_idle_auto_seconds', 300);
+        $idleLimit = (int) config('bingo.host_idle_auto_seconds', 0);
         $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
 
         while (true) {
             $this->beatHeartbeat($roomId);
 
             if ($this->roomWasCancelled($roomId)) {
-                return;
+                return null;
             }
 
             if (Cache::has(BingoPresenterService::pausedKey($roomId))) {
                 // En pausa no corre el reloj de inactividad.
                 $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
-            } elseif (Cache::pull(BingoPresenterService::nextKey($roomId))) {
-                return;
+            } elseif (is_array($signal = Cache::pull(BingoPresenterService::nextKey($roomId)))) {
+                // ['chip' => n] = bola sorteada a mano por el presentador; ['chip' => null] = la elige el sistema.
+                return isset($signal['chip']) ? (int) $signal['chip'] : null;
             } elseif ($deadline !== null && microtime(true) >= $deadline) {
                 Cache::put(BingoPresenterService::autoKey($roomId), 1, now()->addDay());
                 Log::warning('[BingoDrawService] El presentador no respondió — se retoma el ritmo automático', ['room_id' => $roomId]);
@@ -792,7 +819,7 @@ final class BingoDrawService
                     report($e);
                 }
 
-                return;
+                return null;
             }
 
             usleep(300_000);
@@ -1707,9 +1734,10 @@ final class BingoDrawService
                 BingoDrawCode::where('room_id', $roomId)->where('round_id', $roundId)->delete();
             });
 
-            // En vivo: la primera bola también la pide el presentador.
+            // En vivo: la primera bola también la da el presentador.
+            $hostChip = null;
             if ($this->isHostPaced($room)) {
-                $this->awaitHostSignal($room, first: true);
+                $hostChip = $this->awaitHostSignal($room, first: true);
 
                 if ($this->roomWasCancelled((string) $roomId)) {
                     return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'cancelled' => true];
@@ -1717,7 +1745,7 @@ final class BingoDrawService
             }
 
             // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
-            $firstChip = $this->drawNextChip($totalChips, []);
+            $firstChip = $this->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, []);
             $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
 
             try {
@@ -1749,8 +1777,9 @@ final class BingoDrawService
         for ($i = $startIndex; $i < $totalChips; $i++) {
             // sleep() intencional — este método siempre corre en el worker dedicado
             // 'bingo-draw' (StartBingoDrawJob, $timeout=0), nunca en el servidor web.
+            $hostChip = null;
             if ($this->isHostPaced($room)) {
-                $this->awaitHostSignal($room);
+                $hostChip = $this->awaitHostSignal($room);
             } elseif ($interval > 0) {
                 sleep($interval);
             }
@@ -1769,7 +1798,7 @@ final class BingoDrawService
             }
 
             // La ficha se elige recién ahora, entre las que faltan.
-            $chip = $this->drawNextChip($totalChips, $drawnSoFar);
+            $chip = $this->resolveHostChip($hostChip, $totalChips, $drawnSoFar, (string) $roomId) ?? $this->drawNextChip($totalChips, $drawnSoFar);
             // time = segundos transcurridos desde la primera ficha (índice * intervalo).
             // Nunca 0 para que el ORDER BY time preserve el orden de inserción.
             // ORDEN CRÍTICO: persist → broadcast → append a $drawnSoFar → detectWinner.

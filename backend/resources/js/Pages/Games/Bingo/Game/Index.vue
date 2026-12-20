@@ -150,6 +150,20 @@ const drawStalling        = ref(false)
 
 // ── Pausa entre rondas (evento RoundStarting) ──────────────────────────────────
 const nextRound = ref<{ round: number; startsAt: number } | null>(null)
+
+// Sala En Vivo: pausa del presentador y avisos de texto.
+const presenterPaused = ref(false)
+const presenterMessage = ref('')
+let presenterMessageTimer: ReturnType<typeof setTimeout> | null = null
+onUnmounted(() => { if (presenterMessageTimer) clearTimeout(presenterMessageTimer) })
+function onPresenterUpdated(e: { status: 'live' | 'paused' | 'auto'; message?: string }): void {
+  presenterPaused.value = e.status === 'paused'
+  if (e.message) {
+    presenterMessage.value = e.message
+    if (presenterMessageTimer) clearTimeout(presenterMessageTimer)
+    presenterMessageTimer = setTimeout(() => { presenterMessage.value = '' }, 20000)
+  }
+}
 const nowTick   = ref(Date.now())
 const nextRoundTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
 onUnmounted(() => clearInterval(nextRoundTimer))
@@ -377,7 +391,8 @@ const { subscribe, unsubscribe, resetCalledNumbers, markNumbersAsSeen, isReconne
   },
   onGameEnded: (e) => handleGameEnded(e, bingoConfirmed),
   onReconnected: ()  => { resyncDrawState() },
-  onReaction: (e) => { reactionsRef.value?.show(e.emoji) }
+  onReaction: (e) => { reactionsRef.value?.show(e.emoji) },
+  onPresenterUpdated
 })
 
 bindEchoHelpers({ markNumbersAsSeen, resetCalledNumbers })
@@ -603,6 +618,15 @@ onUnmounted(() => {
         :api-base="apiBase"
         :disabled="isFinished"
       />
+
+      <div v-if="presenterPaused" class="alert alert-warning text-center my-2" role="status">
+        <i class="fas fa-pause mr-1" />
+        El presentador pausó el sorteo. Enseguida continúa.
+      </div>
+      <div v-if="presenterMessage" class="alert alert-primary text-center my-2" role="status">
+        <i class="fas fa-microphone mr-1" />
+        {{ presenterMessage }}
+      </div>
 
       <div v-if="nextRound" class="alert alert-info text-center my-2" role="status">
         <i class="fas fa-hourglass-half mr-1" />

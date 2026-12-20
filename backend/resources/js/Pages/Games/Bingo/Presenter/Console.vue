@@ -54,6 +54,21 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** Bola marcada en el tablero, pendiente de confirmar (evita un clic accidental). */
+const pendingChip = ref<number | null>(null)
+
+function pick(n: number): void {
+  if (busy.value || finished.value || state.value.paused || drawnSet.value.has(n)) return
+  pendingChip.value = pendingChip.value === n ? null : n
+}
+
+async function confirmChip(): Promise<void> {
+  const chip = pendingChip.value
+  if (chip === null) return
+  await call('next', { chip })
+  if (!errorMessage.value) pendingChip.value = null
+}
+
 async function sendAnnouncement(): Promise<void> {
   const message = announcement.value.trim()
   if (!message) return
@@ -100,10 +115,17 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <div class="d-grid gap-2">
             <button
               class="btn btn-primary btn-lg"
+              :disabled="busy || finished || state.paused || pendingChip === null"
+              @click="confirmChip"
+            >
+              {{ pendingChip === null ? 'Toca en el tablero la bola que salió' : `Confirmar bola ${pendingChip}` }}
+            </button>
+            <button
+              class="btn btn-outline-secondary btn-sm"
               :disabled="busy || finished || state.paused"
               @click="call('next')"
             >
-              {{ state.total === 0 ? 'Cantar primera bola' : 'Cantar siguiente bola' }}
+              Sortear con el sistema (aleatoria)
             </button>
             <button
               v-if="!state.paused"
@@ -146,7 +168,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               v-for="n in allNumbers"
               :key="n"
               class="presenter__cell"
-              :class="{ 'presenter__cell--drawn': drawnSet.has(n), 'presenter__cell--last': n === state.last }"
+              :class="{ 'presenter__cell--drawn': drawnSet.has(n), 'presenter__cell--last': n === state.last, 'presenter__cell--pending': n === pendingChip }"
+              role="button"
+              @click="pick(n)"
             >{{ n }}</span>
           </div>
         </div>
@@ -185,5 +209,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
   opacity: 0.55;
 }
 .presenter__cell--drawn { opacity: 1; background: #198754; color: #fff; border-color: #198754; }
+.presenter__cell { cursor: pointer; }
+.presenter__cell--drawn { cursor: default; }
+.presenter__cell--pending { opacity: 1; outline: 3px solid #0d6efd; }
 .presenter__cell--last { background: #d6336c; border-color: #d6336c; }
 </style>
