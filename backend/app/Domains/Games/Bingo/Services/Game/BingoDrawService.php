@@ -585,6 +585,11 @@ final class BingoDrawService
         // worker entre mientras el primer sorteo sigue activo.
         $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
         $expectedDrawSeconds = BingoVariant::totalChips($variant) * $this->resolveChipInterval($room);
+        if ($this->isHostPaced($room)) {
+            // En vivo: el ritmo lo marca el presentador; margen amplio (el latido
+            // se renueva mientras espera, así que un worker muerto se sigue detectando).
+            $expectedDrawSeconds = max($expectedDrawSeconds, 6 * 3600);
+        }
         $lockTtl = max(
             self::DRAW_LOCK_MIN_TTL_SECONDS,
             $expectedDrawSeconds + self::DRAW_LOCK_SAFETY_MARGIN_SECONDS,
@@ -721,6 +726,77 @@ final class BingoDrawService
             idempotencyKey: "bingo-round-no-winner-{$round->id}",
             details: ['round_id' => (string) $round->id, 'currency' => 'USD'],
         );
+    }
+
+    private function isHostPaced(BingoRoom $room) : bool
+    {
+        return ($room->config?->draw_pacing ?? BingoPresenterService::PACING_AUTO) === BingoPresenterService::PACING_HOST;
+    }
+
+    /**
+     * Sala en vivo: espera la señal "siguiente bola" del presentador en vez de
+     * dormir time_chip segundos. Respeta la pausa, descarta pulsaciones durante
+     * el mínimo entre bolas (doble clic) y, si el presentador desaparece
+     * (host_idle_auto_seconds), retoma el ritmo automático para no colgar el
+     * worker. Renueva el latido mientras espera y sale si la sala se cancela.
+     */
+    private function awaitHostSignal(BingoRoom $room, bool $first = false) : void
+    {
+        $roomId = (string) $room->id;
+        $gap = (int) config('bingo.host_min_gap_seconds', 2);
+
+        // El presentador ya no respondía: la sala sigue en automático hasta que
+        // vuelva a pedir una bola (requestNext limpia esta marca).
+        if (Cache::has(BingoPresenterService::autoKey($roomId))) {
+            if (! Cache::has(BingoPresenterService::nextKey($roomId))) {
+                $auto = $this->resolveChipInterval($room);
+                if ($auto > 0) {
+                    sleep($auto);
+                }
+
+                return;
+            }
+            Cache::forget(BingoPresenterService::autoKey($roomId));
+        }
+
+        if (! $first && $gap > 0) {
+            sleep($gap);
+        }
+        // Pulsaciones durante la bola anterior / el mínimo: no cuentan. La
+        // señal previa a la primera bola sí vale (el presentador puede adelantarse).
+        if (! $first) {
+            Cache::forget(BingoPresenterService::nextKey($roomId));
+        }
+
+        $idleLimit = (int) config('bingo.host_idle_auto_seconds', 300);
+        $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
+
+        while (true) {
+            $this->beatHeartbeat($roomId);
+
+            if ($this->roomWasCancelled($roomId)) {
+                return;
+            }
+
+            if (Cache::has(BingoPresenterService::pausedKey($roomId))) {
+                // En pausa no corre el reloj de inactividad.
+                $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
+            } elseif (Cache::pull(BingoPresenterService::nextKey($roomId))) {
+                return;
+            } elseif ($deadline !== null && microtime(true) >= $deadline) {
+                Cache::put(BingoPresenterService::autoKey($roomId), 1, now()->addDay());
+                Log::warning('[BingoDrawService] El presentador no respondió — se retoma el ritmo automático', ['room_id' => $roomId]);
+                try {
+                    broadcast(new \App\Domains\Games\Bingo\Events\BingoPresenterUpdated((int) $roomId, 'auto', null));
+                } catch (Throwable $e) {
+                    report($e);
+                }
+
+                return;
+            }
+
+            usleep(300_000);
+        }
     }
 
     /** Marca de "sigo sorteando" del worker que tiene el lock (se renueva cada ficha). */
@@ -1631,6 +1707,15 @@ final class BingoDrawService
                 BingoDrawCode::where('room_id', $roomId)->where('round_id', $roundId)->delete();
             });
 
+            // En vivo: la primera bola también la pide el presentador.
+            if ($this->isHostPaced($room)) {
+                $this->awaitHostSignal($room, first: true);
+
+                if ($this->roomWasCancelled((string) $roomId)) {
+                    return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'cancelled' => true];
+                }
+            }
+
             // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
             $firstChip = $this->drawNextChip($totalChips, []);
             $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
@@ -1664,7 +1749,9 @@ final class BingoDrawService
         for ($i = $startIndex; $i < $totalChips; $i++) {
             // sleep() intencional — este método siempre corre en el worker dedicado
             // 'bingo-draw' (StartBingoDrawJob, $timeout=0), nunca en el servidor web.
-            if ($interval > 0) {
+            if ($this->isHostPaced($room)) {
+                $this->awaitHostSignal($room);
+            } elseif ($interval > 0) {
                 sleep($interval);
             }
 

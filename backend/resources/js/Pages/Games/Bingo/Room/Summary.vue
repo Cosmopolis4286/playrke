@@ -1,310 +1,310 @@
 <script setup lang="ts">
-  /**
+/**
    * Página Juego BINGO → GameRoom/Summary
    */
-  import { computed, ref, watch } from 'vue'
-  import backendClient from '@js/plugins/axios'
+import { computed, ref, watch } from 'vue'
+import backendClient from '@js/plugins/axios'
 
-  // ==========================================================================
-  // Componentes
-  // ==========================================================================
-  import TableWithFilterBridge from '@js/Components/Common/Table/TableWithFilterBridge.vue'
-  import Modal from '@/js/Components/Common/Modal/Modal.vue'
-  import BingoRoomForm from '@/js/Components/games/bingo/Room/Form/BingoRoomForm.vue'
-  import BingoRoomDetails from '@/js/Components/games/bingo/Room/BingoRoomDetails.vue'
-  import BingoRoomActivateModal from '@/js/Components/games/bingo/Room/BingoRoomActivateModal.vue'
-  import BingoRoomInvitationsModal from '@/js/Components/games/bingo/Room/BingoRoomInvitationsModal.vue'
-  import StatTile from '@/js/Components/Common/StatTile/StatTile.vue'
+// ==========================================================================
+// Componentes
+// ==========================================================================
+import TableWithFilterBridge from '@js/Components/Common/Table/TableWithFilterBridge.vue'
+import Modal from '@/js/Components/Common/Modal/Modal.vue'
+import BingoRoomForm from '@/js/Components/games/bingo/Room/Form/BingoRoomForm.vue'
+import BingoRoomDetails from '@/js/Components/games/bingo/Room/BingoRoomDetails.vue'
+import BingoRoomActivateModal from '@/js/Components/games/bingo/Room/BingoRoomActivateModal.vue'
+import BingoRoomInvitationsModal from '@/js/Components/games/bingo/Room/BingoRoomInvitationsModal.vue'
+import StatTile from '@/js/Components/Common/StatTile/StatTile.vue'
 
-  // ==========================================================================
-  // Composables
-  // ==========================================================================
-  import { useCrudEventListener } from '@/js/composables/form/useCrudEventListener'
-  import { useModalForm } from '@/js/composables/common/useModalForm'
-  import { useBingoRoom } from '@/js/composables/games/bingo/room/default/useBingoRoom'
-  import { useBingoRoomStatusChecks } from '@js/composables/games/bingo/room/summary/useBingoRoomStatusChecks'
-  import { useRoomDetailsModal } from '@js/composables/games/bingo/room/summary/useRoomDetailsModal'
-  import { useRoomActivateModal } from '@js/composables/games/bingo/room/summary/useRoomActivateModal'
-  import { useRoomInvitationsModal } from '@js/composables/games/bingo/room/summary/useRoomInvitationsModal'
-  import { useMissingRateModal } from '@js/composables/games/bingo/room/summary/useMissingRateModal'
-  import { useRoomSummaryFilters, useRoomSummaryExtraButtons } from '@js/composables/games/bingo/room/summary/useRoomSummaryTableConfig'
-  import { useDateRangeExport } from '@js/composables/common/table/useDateRangeExport'
-  import { usePage, router } from '@inertiajs/vue3'
+// ==========================================================================
+// Composables
+// ==========================================================================
+import { useCrudEventListener } from '@/js/composables/form/useCrudEventListener'
+import { useModalForm } from '@/js/composables/common/useModalForm'
+import { useBingoRoom } from '@/js/composables/games/bingo/room/default/useBingoRoom'
+import { useBingoRoomStatusChecks } from '@js/composables/games/bingo/room/summary/useBingoRoomStatusChecks'
+import { useRoomDetailsModal } from '@js/composables/games/bingo/room/summary/useRoomDetailsModal'
+import { useRoomActivateModal } from '@js/composables/games/bingo/room/summary/useRoomActivateModal'
+import { useRoomInvitationsModal } from '@js/composables/games/bingo/room/summary/useRoomInvitationsModal'
+import { useMissingRateModal } from '@js/composables/games/bingo/room/summary/useMissingRateModal'
+import { useRoomSummaryFilters, useRoomSummaryExtraButtons } from '@js/composables/games/bingo/room/summary/useRoomSummaryTableConfig'
+import { useDateRangeExport } from '@js/composables/common/table/useDateRangeExport'
+import { usePage } from '@inertiajs/vue3'
 
-  // ==========================================================================
-  // Types
-  // ==========================================================================
-  import type { BingoRoomSummaryPageProps } from '@/js/types/games/bingo/room/summary/bingo-room-summary-page'
-  import type { ServerQuery } from '@/js/composables/common/table/useTableController'
-  import type { Pagination } from '@/js/types/common/table/pagination'
+// ==========================================================================
+// Types
+// ==========================================================================
+import type { BingoRoomSummaryPageProps } from '@/js/types/games/bingo/room/summary/bingo-room-summary-page'
+import type { ServerQuery } from '@/js/composables/common/table/useTableController'
+import type { Pagination } from '@/js/types/common/table/pagination'
 
-  // ==========================================================================
-  // Props (Inertia)
-  // ==========================================================================
-  const props = defineProps<BingoRoomSummaryPageProps>()
+// ==========================================================================
+// Props (Inertia)
+// ==========================================================================
+const props = defineProps<BingoRoomSummaryPageProps>()
 
-  // ==========================================================================
-  // Role checking
-  // ==========================================================================
-  const page = usePage()
+// ==========================================================================
+// Role checking
+// ==========================================================================
+const page = usePage()
 
-  /** Verifica si el usuario es admin o superadmin usando props de Inertia */
-  const isAdmin = computed(() => {
-    const userRoles = (page.props.auth as any)?.user?.userRoles || [];
-    return userRoles.some((ur: { role?: { prefix?: string } }) =>
-      ur.role?.prefix === 'admin' || ur.role?.prefix === 'superadmin'
-    );
-  });
-
-  // ==========================================================================
-  // Lógica de negocio
-  // ==========================================================================
-  const {
-    roomData,
-    soldCurrencyIds,
-    hostUserLabel,
-    roomFormData,
-    rooms,
-    loading,
-    setInitialRooms,
-    create,
-    edit,
-    copyRoom,
-    toggleStatusBulk,
-    removeBulk,
-    submit,
-    goToRoom,
-    cancelRoom,
-    activateRoomNow,
-    scheduleRoomStart,
-    fetchRoomDetails
-  } = useBingoRoom()
-
-  setInitialRooms(props.rooms.rows)
-
-  // ==========================================================================
-  // Paginación server-side (Room/Summary.vue)
-  // ==========================================================================
-  // El backend solo pagina 15 salas por vez (BingoRoomContextService::
-  // resolveSummaryGameRooms) — sin esto, las salas más allá de la página 1
-  // quedaban invisibles y sin forma de buscarlas. Los filtros por columna
-  // calculada (config_roomtype_label, etc.) mapean a su condición SQL real
-  // vía BingoRoomController::summaryData; la búsqueda de texto libre solo
-  // filtra por uuid_code (única columna de texto real en bingo_rooms), no
-  // por tipo/modo/tipo bote (esas son labels calculados sin columna SQL
-  // única que las cubra con seguridad).
-  const pagination = ref<Pagination>(
-    props.rooms_pagination ?? { total: props.rooms.rows.length, per_page: 15, current_page: 1, last_page: 1, from: null, to: null }
+/** Verifica si el usuario es admin o superadmin usando props de Inertia */
+const isAdmin = computed(() => {
+  const userRoles = (page.props.auth as any)?.user?.userRoles || []
+  return userRoles.some((ur: { role?: { prefix?: string } }) =>
+    ur.role?.prefix === 'admin' || ur.role?.prefix === 'superadmin'
   )
+})
 
-  const FILTER_KEY_TO_PARAM: Record<string, string> = {
-    config_roomtype_label: 'room_type_id',
-    config_gamemode_label: 'game_mode_id',
-    config_prizepooltype_label: 'prize_pool_type_id',
-    currency_ids: 'currency_id',
-    status: 'status',
-    from_house: 'from_house',
-    commerce_id: 'commerce_id',
-  }
+// ==========================================================================
+// Lógica de negocio
+// ==========================================================================
+const {
+  roomData,
+  soldCurrencyIds,
+  hostUserLabel,
+  roomFormData,
+  rooms,
+  loading,
+  setInitialRooms,
+  create,
+  edit,
+  copyRoom,
+  toggleStatusBulk,
+  removeBulk,
+  submit,
+  goToRoom,
+  cancelRoom,
+  activateRoomNow,
+  scheduleRoomStart,
+  fetchRoomDetails
+} = useBingoRoom()
 
-  // Última query de la tabla (búsqueda/filtros/página) — se conserva para
-  // poder re-disparar el fetch a página 1 cuando cambia el rango de fechas
-  // sin perder el resto de filtros activos (mismo patrón que
-  // useWalletMovementsList.applyDateRange/fetchMovements).
-  const lastQuery = ref<ServerQuery>({ search: '', filters: {}, sort: { key: null, direction: 'asc' }, page: 1 })
+setInitialRooms(props.rooms.rows)
 
-  async function fetchSummaryPage(query: ServerQuery) {
-    lastQuery.value = query
-    loading.value = true
-    try {
-      const params: Record<string, string | number> = {
-        page: query.page,
-        per_page: pagination.value.per_page,
-      }
+// ==========================================================================
+// Paginación server-side (Room/Summary.vue)
+// ==========================================================================
+// El backend solo pagina 15 salas por vez (BingoRoomContextService::
+// resolveSummaryGameRooms) — sin esto, las salas más allá de la página 1
+// quedaban invisibles y sin forma de buscarlas. Los filtros por columna
+// calculada (config_roomtype_label, etc.) mapean a su condición SQL real
+// vía BingoRoomController::summaryData; la búsqueda de texto libre solo
+// filtra por uuid_code (única columna de texto real en bingo_rooms), no
+// por tipo/modo/tipo bote (esas son labels calculados sin columna SQL
+// única que las cubra con seguridad).
+const pagination = ref<Pagination>(
+  props.rooms_pagination ?? { total: props.rooms.rows.length, per_page: 15, current_page: 1, last_page: 1, from: null, to: null }
+)
 
-      if (query.search) params.search = query.search
+const FILTER_KEY_TO_PARAM: Record<string, string> = {
+  config_roomtype_label: 'room_type_id',
+  config_gamemode_label: 'game_mode_id',
+  config_prizepooltype_label: 'prize_pool_type_id',
+  currency_ids: 'currency_id',
+  status: 'status',
+  from_house: 'from_house',
+  commerce_id: 'commerce_id'
+}
 
-      for (const [filterKey, value] of Object.entries(query.filters)) {
-        if (!value) continue
-        const param = FILTER_KEY_TO_PARAM[filterKey]
-        if (param) params[param] = value
-      }
+// Última query de la tabla (búsqueda/filtros/página) — se conserva para
+// poder re-disparar el fetch a página 1 cuando cambia el rango de fechas
+// sin perder el resto de filtros activos (mismo patrón que
+// useWalletMovementsList.applyDateRange/fetchMovements).
+const lastQuery = ref<ServerQuery>({ search: '', filters: {}, sort: { key: null, direction: 'asc' }, page: 1 })
 
-      if (dateFrom.value) params.date_from = dateFrom.value
-      if (dateTo.value) params.date_to = dateTo.value
-
-      const { data } = await backendClient.get('/bingo-rooms/summary-data', { params })
-
-      rooms.value = data.rooms?.rows ?? []
-      if (data.pagination) pagination.value = data.pagination
-    } catch {
-      // silencioso — la tabla conserva la última página cargada correctamente
-    } finally {
-      loading.value = false
+async function fetchSummaryPage(query: ServerQuery) {
+  lastQuery.value = query
+  loading.value = true
+  try {
+    const params: Record<string, string | number> = {
+      page: query.page,
+      per_page: pagination.value.per_page
     }
-  }
 
-  // ==========================================================================
-  // Filtro por período + exportación CSV — mismo patrón que /wallet-movements
-  // (ver useDateRangeExport, extraído de ahí para reutilizar en ambas pantallas).
-  // ==========================================================================
-  const { dateFrom, dateTo, applyDateRange, exportUrl: exportUrlBase } = useDateRangeExport(
-    '/bingo-rooms/export',
-    () => fetchSummaryPage({ ...lastQuery.value, page: 1 }),
-  )
+    if (query.search) params.search = query.search
 
-  function exportUrl(): string {
-    const params: Record<string, string | undefined> = {}
-    if (lastQuery.value.search) params.search = lastQuery.value.search
-    for (const [filterKey, value] of Object.entries(lastQuery.value.filters)) {
+    for (const [filterKey, value] of Object.entries(query.filters)) {
       if (!value) continue
       const param = FILTER_KEY_TO_PARAM[filterKey]
       if (param) params[param] = value
     }
-    return exportUrlBase(params)
+
+    if (dateFrom.value) params.date_from = dateFrom.value
+    if (dateTo.value) params.date_to = dateTo.value
+
+    const { data } = await backendClient.get('/bingo-rooms/summary-data', { params })
+
+    rooms.value = data.rooms?.rows ?? []
+    if (data.pagination) pagination.value = data.pagination
+  } catch {
+    // silencioso — la tabla conserva la última página cargada correctamente
+  } finally {
+    loading.value = false
   }
+}
 
-  // ==========================================================================
-  // Modal de Detalles
-  // ==========================================================================
-  const { showDetailsModal, selectedRoomDetails, loadingDetails, openRoomDetails, closeDetailsModal } =
-    useRoomDetailsModal(fetchRoomDetails)
+// ==========================================================================
+// Filtro por período + exportación CSV — mismo patrón que /wallet-movements
+// (ver useDateRangeExport, extraído de ahí para reutilizar en ambas pantallas).
+// ==========================================================================
+const { dateFrom, dateTo, applyDateRange, exportUrl: exportUrlBase } = useDateRangeExport(
+  '/bingo-rooms/export',
+  () => fetchSummaryPage({ ...lastQuery.value, page: 1 })
+)
 
-  // ==========================================================================
-  // Modal de Activación / Programación de inicio (salas sin horario)
-  // ==========================================================================
-  const {
-    showActivateModal, selectedActivateRoom, isActivatingRoom, isSchedulingRoom,
-    openActivateModal, handleActivateNow, handleScheduleStart,
-  } = useRoomActivateModal({ rooms, activateRoomNow, scheduleRoomStart })
+function exportUrl(): string {
+  const params: Record<string, string | undefined> = {}
+  if (lastQuery.value.search) params.search = lastQuery.value.search
+  for (const [filterKey, value] of Object.entries(lastQuery.value.filters)) {
+    if (!value) continue
+    const param = FILTER_KEY_TO_PARAM[filterKey]
+    if (param) params[param] = value
+  }
+  return exportUrlBase(params)
+}
 
-  // ==========================================================================
-  // Modal + Form handler
-  // ==========================================================================
+// ==========================================================================
+// Modal de Detalles
+// ==========================================================================
+const { showDetailsModal, selectedRoomDetails, loadingDetails, openRoomDetails, closeDetailsModal } =
+  useRoomDetailsModal(fetchRoomDetails)
 
-  const {
-    showModalForm,
-    modalTitle,
-    formRef: gameBingoRoomFormRef,
-    isSubmitting,
-    handleSubmit
-  } = useModalForm(roomData, submit, {
-    defaultTitle: 'Sala de Bingo'
-  })
+// ==========================================================================
+// Modal de Activación / Programación de inicio (salas sin horario)
+// ==========================================================================
+const {
+  showActivateModal, selectedActivateRoom, isActivatingRoom, isSchedulingRoom,
+  openActivateModal, handleActivateNow, handleScheduleStart
+} = useRoomActivateModal({ rooms, activateRoomNow, scheduleRoomStart })
 
-  // ==========================================================================
-  // CRUD global (eventos tabla)
-  // ==========================================================================
+// ==========================================================================
+// Modal + Form handler
+// ==========================================================================
 
-  useCrudEventListener({
-    create: () => {
-      create()
+const {
+  showModalForm,
+  modalTitle,
+  formRef: gameBingoRoomFormRef,
+  isSubmitting,
+  handleSubmit
+} = useModalForm(roomData, submit, {
+  defaultTitle: 'Sala de Bingo'
+})
+
+// ==========================================================================
+// CRUD global (eventos tabla)
+// ==========================================================================
+
+useCrudEventListener({
+  create: () => {
+    create()
+    showModalForm.value = true
+  },
+
+  edit: async ids => {
+    if (!ids || ids.length !== 1) return
+
+    const ok = await edit(ids[0])
+    if (ok) {
       showModalForm.value = true
-    },
-
-    edit: async ids => {
-      if (!ids || ids.length !== 1) return
-
-      const ok = await edit(ids[0])
-      if (ok) {
-        showModalForm.value = true
-      }
-    },
-
-    delete: async ids => {
-      if (!ids) return
-      await removeBulk(ids)
-    },
-
-    toggleStatus: async ids => {
-      if (!ids) return
-      await toggleStatusBulk(ids)
-    },
-
-    copy: async ids => {
-      if (!ids || ids.length !== 1) return
-      await copyRoom(ids[0])
     }
-  })
+  },
 
-  /**
+  delete: async ids => {
+    if (!ids) return
+    await removeBulk(ids)
+  },
+
+  toggleStatus: async ids => {
+    if (!ids) return
+    await toggleStatusBulk(ids)
+  },
+
+  copy: async ids => {
+    if (!ids || ids.length !== 1) return
+    await copyRoom(ids[0])
+  }
+})
+
+/**
    * Opciones para tipos de sala.
    */
-  const roomTypeOptions = computed(() => {
-    return (props.roomTypes ?? []).map(r => ({
-      value: String(r.id),
-      code: r.code,
-      label: r.label
-    }))
-  })
+const roomTypeOptions = computed(() => {
+  return (props.roomTypes ?? []).map(r => ({
+    value: String(r.id),
+    code: r.code,
+    label: r.label
+  }))
+})
 
-  /**
+/**
    * Opciones para modo de juego (catálogo real game_modes: Solitario, Múltiple,
    * Ranking...) — NO confundir con `props.gameModes`, que hoy mapea Tipo de
    * Conexión por un rename pendiente (ver comentario en BingoRoomSummaryDTO).
    */
-  const gameModeOptions = computed(() => {
-    return (props.gameModeCatalog ?? []).map(g => ({
-      value: String(g.id),
-      label: g.label
-    }))
-  })
+const gameModeOptions = computed(() => {
+  return (props.gameModeCatalog ?? []).map(g => ({
+    value: String(g.id),
+    label: g.label
+  }))
+})
 
-  /**
+/**
    * Opciones para tipo de conexión.
    * Nota: `props.gameModes` es la key expuesta por Inertia (el backend aún no
    * la renombró) — se mapea aquí a vocabulario interno "Tipo de Conexión".
    */
-  const connectionTypeOptions = computed(() => {
-    return (props.gameModes ?? []).map(g => ({
-      value: String(g.id),
-      label: g.label
-    }))
-  })
+const connectionTypeOptions = computed(() => {
+  return (props.gameModes ?? []).map(g => ({
+    value: String(g.id),
+    label: g.label
+  }))
+})
 
-  /**
+/**
    * Opciones para tipos de prize pool.
    */
-  const prizePoolTypeOptions = computed(() => {
-    return (props.prizePoolTypes ?? []).map(p => ({
-      value: String(p.id),
-      code: p.code,
-      label: p.label
-    }))
-  })
+const prizePoolTypeOptions = computed(() => {
+  return (props.prizePoolTypes ?? []).map(p => ({
+    value: String(p.id),
+    code: p.code,
+    label: p.label
+  }))
+})
 
-  /**
+/**
    * Opciones para tipos de jackpot.
    */
-  const jackpotTypeOptions = computed(() => {
-    return (props.jackpotTypes ?? []).map(j => ({
-      value: String(j.id),
-      code: j.code,
-      label: j.label
-    }))
-  })
+const jackpotTypeOptions = computed(() => {
+  return (props.jackpotTypes ?? []).map(j => ({
+    value: String(j.id),
+    code: j.code,
+    label: j.label
+  }))
+})
 
-  /**
+/**
    * Opciones de monedas permitidas.
    */
-  const allowedCurrenciesOptions = computed(() => {
-    return (props.currencies ?? []).map(c => ({
-      value: String(c.id),
-      label: c.iso_code
-    }))
-  })
+const allowedCurrenciesOptions = computed(() => {
+  return (props.currencies ?? []).map(c => ({
+    value: String(c.id),
+    label: c.iso_code
+  }))
+})
 
-  /**
+/**
    * Opciones de patrones de bingo.
    */
-  const bingoPatternOptions = computed(() => {
-    return (props.bingoPatterns ?? []).map(p => ({
-      value: String(p.id),
-      label: p.name
-    }))
-  })
+const bingoPatternOptions = computed(() => {
+  return (props.bingoPatterns ?? []).map(p => ({
+    value: String(p.id),
+    label: p.name
+  }))
+})
 
-  /**
+/**
    * Opciones de comercializadoras — solo llega poblado para admin/superadmin
    * (ver BingoRoomContextService::summaryGameRooms), usado por el filtro
    * "Comercializadora" y la columna homónima de la tabla. Incluye la opción
@@ -312,122 +312,142 @@
    * BingoRoomContextService::resolveSummaryGameRooms) para aislar las salas
    * creadas directo por un admin/superadmin, sin comercio asociado.
    */
-  const commerceOptions = computed(() => {
-    const options = (props.commerces ?? []).map(c => ({
-      value: String(c.id),
-      label: c.name
-    }))
-    options.push({ value: '__SYSTEM__', label: 'Salas de sistema (admin)' })
-    return options
-  })
+const commerceOptions = computed(() => {
+  const options = (props.commerces ?? []).map(c => ({
+    value: String(c.id),
+    label: c.name
+  }))
+  options.push({ value: '__SYSTEM__', label: 'Salas de sistema (admin)' })
+  return options
+})
 
-  /**
+/**
    * true si la sala en edición es programada (no manual) y su fecha/hora ya pasó.
    * En edición, useBingoRoomBaseForm omite la validación de fecha pasada (el usuario
    * no puede cambiar una fecha ya vencida, pero sí otros campos), así que sin este
    * chequeo se podía activar una sala cuyo horario programado ya no tiene sentido.
    */
-  const isScheduledDateInPast = computed(() => {
-    if (roomFormData.value.startMode !== 'SCHEDULED') return false
-    const { date, time } = roomFormData.value
-    if (!date || !time) return false
-    return new Date(`${date}T${time}:00`) < new Date()
-  })
+const isScheduledDateInPast = computed(() => {
+  if (roomFormData.value.startMode !== 'SCHEDULED') return false
+  const { date, time } = roomFormData.value
+  if (!date || !time) return false
+  return new Date(`${date}T${time}:00`) < new Date()
+})
 
-  // Si la fecha/hora programada de la sala en edición queda vencida (o ya lo estaba
-  // al abrir el modal), evita que quede marcada para activarse.
-  watch(isScheduledDateInPast, isPast => {
-    if (isPast && roomFormData.value.activateRoom) {
-      roomFormData.value = { ...roomFormData.value, activateRoom: false }
-    }
-  })
-
-  // ==========================================================================
-  // Modal: monedas sin tasa de cambio activa
-  // ==========================================================================
-  const {
-    showMissingRateModal, currenciesMissingRateLabels,
-    onSaveClick, goToExchangeRates, continueWithoutMissingCurrencies, canAttemptSave,
-  } = useMissingRateModal({
-    formRef: gameBingoRoomFormRef,
-    allowedCurrenciesOptions,
-    handleSubmit,
-  })
-
-  // ==========================================================================
-  // Filtros
-  // ==========================================================================
-
-  const { filters } = useRoomSummaryFilters({
-    roomTypeOptions, connectionTypeOptions, prizePoolTypeOptions, allowedCurrenciesOptions, isAdmin, commerceOptions,
-  })
-
-  // ==========================================================================
-  // Botones extra
-  // ==========================================================================
-
-  const {
-    isExpired, hasPlayers, hasActiveStatus, isNotEditableStatus,
-    canCancelRoom, canActivateNow, isManualRoom, canManageInvitations,
-  } = useBingoRoomStatusChecks(rooms)
-
-  // Lista de invitados de salas VIP (creador o admin).
-  const {
-    showInvitationsModal, invitationsRoom, invitations, loadingInvitations, savingInvitation, invitationError,
-    requirements: vipRequirements, savingRequirements,
-    openInvitationsModal, addInvitation, removeInvitation, saveRequirements,
-  } = useRoomInvitationsModal(rooms)
-
-  async function handleAddInvitation(payload: Parameters<typeof addInvitation>[0], done: (ok: boolean) => void) {
-    done(await addInvitation(payload))
+// Si la fecha/hora programada de la sala en edición queda vencida (o ya lo estaba
+// al abrir el modal), evita que quede marcada para activarse.
+watch(isScheduledDateInPast, isPast => {
+  if (isPast && roomFormData.value.activateRoom) {
+    roomFormData.value = { ...roomFormData.value, activateRoom: false }
   }
+})
 
-  /**
+// ==========================================================================
+// Modal: monedas sin tasa de cambio activa
+// ==========================================================================
+const {
+  showMissingRateModal, currenciesMissingRateLabels,
+  onSaveClick, goToExchangeRates, continueWithoutMissingCurrencies, canAttemptSave
+} = useMissingRateModal({
+  formRef: gameBingoRoomFormRef,
+  allowedCurrenciesOptions,
+  handleSubmit
+})
+
+// ==========================================================================
+// Filtros
+// ==========================================================================
+
+const { filters } = useRoomSummaryFilters({
+  roomTypeOptions, connectionTypeOptions, prizePoolTypeOptions, allowedCurrenciesOptions, isAdmin, commerceOptions
+})
+
+// ==========================================================================
+// Botones extra
+// ==========================================================================
+
+const {
+  isExpired, hasPlayers, isNotEditableStatus,
+  canCancelRoom, canActivateNow, isManualRoom, canManageInvitations, canPresent
+} = useBingoRoomStatusChecks(rooms)
+
+// Lista de invitados de salas VIP (creador o admin).
+const {
+  showInvitationsModal, invitationsRoom, invitations, loadingInvitations, savingInvitation, invitationError,
+  requirements: vipRequirements, savingRequirements,
+  openInvitationsModal, addInvitation, removeInvitation, saveRequirements
+} = useRoomInvitationsModal(rooms)
+
+async function handleAddInvitation(payload: Parameters<typeof addInvitation>[0], done: (ok: boolean) => void) {
+  done(await addInvitation(payload))
+}
+
+/**
    * true si la sala actualmente en edición ya tiene jugadores registrados —
    * en ese caso el formulario bloquea el switch de estado (¿Activar sala?),
    * pero permite seguir editando el resto (monedas, precios, bote, rondas,
    * comisión, jackpot, tiempo ficha, min. cartones, modo/horario de inicio).
    */
-  const editingRoomHasPlayers = computed(() => hasPlayers([String(roomData.value.id ?? '')]))
+const editingRoomHasPlayers = computed(() => hasPlayers([String(roomData.value.id ?? '')]))
 
-  const extraButtons = useRoomSummaryExtraButtons({
-    isExpired, hasPlayers, canCancelRoom, canActivateNow, isManualRoom, canManageInvitations,
-    openRoomDetails, openInvitationsModal, openActivateModal, goToRoom, cancelRoom,
-  })
+const extraButtons = useRoomSummaryExtraButtons({
+  isExpired, hasPlayers, canCancelRoom, canActivateNow, isManualRoom, canManageInvitations, canPresent,
+  openRoomDetails, openInvitationsModal, openActivateModal, goToRoom, cancelRoom
+})
 
-  const subtitle = `<a title="Ir a configuración del Bingo" href="/bingo/config" class="text-primary font-weight-bold">Ir a configuración</a>`
+const subtitle = `<a title="Ir a configuración del Bingo" href="/bingo/config" class="text-primary font-weight-bold">Ir a configuración</a>`
 
-  /** "Paso X de Y" para orientar al usuario dentro del wizard del modal. */
-  const stepProgressLabel = computed(() => {
-    const ref = gameBingoRoomFormRef.value
-    if (!ref?.steps || !ref.step) return ''
-    const idx = ref.steps.indexOf(ref.step)
-    if (idx === -1) return ''
-    return `Paso ${idx + 1} de ${ref.steps.length}`
-  })
+/** "Paso X de Y" para orientar al usuario dentro del wizard del modal. */
+const stepProgressLabel = computed(() => {
+  const ref = gameBingoRoomFormRef.value
+  if (!ref?.steps || !ref.step) return ''
+  const idx = ref.steps.indexOf(ref.step)
+  if (idx === -1) return ''
+  return `Paso ${idx + 1} de ${ref.steps.length}`
+})
 </script>
 
 <template>
   <!-- KPIs por estado (todas las salas que ve el usuario, sin filtros) -->
   <div v-if="props.statusCounts?.total" class="room-kpis">
-    <StatTile label="Disponibles" :value="props.statusCounts.active" icon="fa-door-open" variant="success" />
-    <StatTile label="Inician hoy" :value="props.statusCounts.today" icon="fa-calendar-day" :variant="props.statusCounts.today ? 'info' : 'default'" />
-    <StatTile label="En juego" :value="props.statusCounts.in_progress" icon="fa-circle-play" :variant="props.statusCounts.in_progress ? 'warning' : 'default'" />
+    <StatTile
+      label="Disponibles"
+      :value="props.statusCounts.active"
+      icon="fa-door-open"
+      variant="success"
+    />
+    <StatTile
+      label="Inician hoy"
+      :value="props.statusCounts.today"
+      icon="fa-calendar-day"
+      :variant="props.statusCounts.today ? 'info' : 'default'"
+    />
+    <StatTile
+      label="En juego"
+      :value="props.statusCounts.in_progress"
+      icon="fa-circle-play"
+      :variant="props.statusCounts.in_progress ? 'warning' : 'default'"
+    />
     <StatTile label="Finalizadas" :value="props.statusCounts.finished" icon="fa-flag-checkered" />
-    <StatTile label="Canceladas" :value="props.statusCounts.cancelled" icon="fa-ban" :variant="props.statusCounts.cancelled ? 'danger' : 'default'" />
+    <StatTile
+      label="Canceladas"
+      :value="props.statusCounts.cancelled"
+      icon="fa-ban"
+      :variant="props.statusCounts.cancelled ? 'danger' : 'default'"
+    />
   </div>
 
   <TableWithFilterBridge
-    tableId="bingo-room-table"
+    table-id="bingo-room-table"
     :title="props.title"
     :subtitle="subtitle"
     :columns="props.rooms.columns"
     :rows="rooms"
     :filters="filters"
     search-placeholder="Buscar por código de sala..."
-    showCreateButton
-    showEditButton
-    showDeleteButton
+    show-create-button
+    show-edit-button
+    show-delete-button
     :disable-edit="isNotEditableStatus"
     disable-edit-reason="No se puede editar una sala En Juego, Finalizada o Cancelada"
     :disable-delete="hasPlayers"
@@ -446,7 +466,7 @@
           class="form-control form-control-sm"
           title="Desde"
           @change="applyDateRange"
-        />
+        >
         <span class="room-date-range__sep">—</span>
         <input
           v-model="dateTo"
@@ -454,10 +474,10 @@
           class="form-control form-control-sm"
           title="Hasta"
           @change="applyDateRange"
-        />
+        >
       </div>
       <a class="btn btn-sm btn-outline-secondary" title="Exportar salas filtradas a CSV" :href="exportUrl()">
-        <i class="fas fa-file-csv mr-1"></i>Exportar
+        <i class="fas fa-file-csv mr-1" />Exportar
       </a>
     </template>
   </TableWithFilterBridge>
@@ -500,7 +520,7 @@
             title="Ver ventas, ganadores y desglose financiero sin cerrar la edición"
             @click="openRoomDetails([String(roomData.id)])"
           >
-            <i class="fas fa-info-circle"></i> <span class="brf__details-text">Ver Detalles</span>
+            <i class="fas fa-info-circle" /> <span class="brf__details-text">Ver Detalles</span>
           </button>
           <small v-if="stepProgressLabel" class="text-muted brf__step-label">
             {{ stepProgressLabel }}
@@ -509,15 +529,17 @@
             v-if="gameBingoRoomFormRef?.draftStatus === 'saving' || gameBingoRoomFormRef?.draftStatus === 'saved'"
             class="text-muted brf__draft-label"
           >
-            <i class="fa-solid fa-circle-notch fa-spin mr-1" v-if="gameBingoRoomFormRef?.draftStatus === 'saving'"></i>
-            <i class="fa-solid fa-check mr-1" v-else></i>
+            <i v-if="gameBingoRoomFormRef?.draftStatus === 'saving'" class="fa-solid fa-circle-notch fa-spin mr-1" />
+            <i v-else class="fa-solid fa-check mr-1" />
             {{ gameBingoRoomFormRef?.draftStatus === 'saving' ? 'Guardando borrador...' : 'Borrador guardado' }}
           </small>
         </div>
 
         <!-- Fila de acciones: navegación del wizard, siempre visible y clickeable -->
         <div class="brf__actions">
-          <button class="btn btn-sm btn-secondary brf__btn" :disabled="isSubmitting" @click="showModalForm = false">Cerrar</button>
+          <button class="btn btn-sm btn-secondary brf__btn" :disabled="isSubmitting" @click="showModalForm = false">
+            Cerrar
+          </button>
           <button
             v-if="gameBingoRoomFormRef?.canGoPrev"
             type="button"
@@ -525,7 +547,7 @@
             :disabled="isSubmitting"
             @click="gameBingoRoomFormRef?.goPrev()"
           >
-            <i class="fa-solid fa-arrow-left mr-1"></i> Anterior
+            <i class="fa-solid fa-arrow-left mr-1" /> Anterior
           </button>
           <button
             v-if="gameBingoRoomFormRef?.step !== 'review'"
@@ -535,7 +557,7 @@
             :title="!gameBingoRoomFormRef?.canGoNext ? 'Corrige los errores de este paso para continuar' : ''"
             @click="gameBingoRoomFormRef?.goNext()"
           >
-            Siguiente <i class="fa-solid fa-arrow-right ml-1"></i>
+            Siguiente <i class="fa-solid fa-arrow-right ml-1" />
           </button>
           <button
             v-else
@@ -544,8 +566,13 @@
             :title="!canAttemptSave ? 'Corrige los errores señalados en el resumen antes de guardar' : ''"
             @click="onSaveClick"
           >
-            <span v-if="isSubmitting" class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-            <i v-else class="fa-solid fa-floppy-disk mr-1"></i>
+            <span
+              v-if="isSubmitting"
+              class="spinner-border spinner-border-sm mr-1"
+              role="status"
+              aria-hidden="true"
+            />
+            <i v-else class="fa-solid fa-floppy-disk mr-1" />
             {{ isSubmitting ? 'Guardando...' : 'Guardar' }}
           </button>
         </div>
@@ -560,7 +587,7 @@
     size="sm"
   >
     <div class="py-2">
-      <i class="fas fa-exclamation-triangle text-warning fa-2x d-block mb-3 text-center"></i>
+      <i class="fas fa-exclamation-triangle text-warning fa-2x d-block mb-3 text-center" />
       <p class="mb-2">
         Las siguientes monedas no tienen tasa de cambio activa: <strong>{{ currenciesMissingRateLabels }}</strong>.
       </p>
@@ -570,9 +597,15 @@
       </p>
     </div>
     <template #footer>
-      <button class="btn btn-sm btn-secondary" @click="showMissingRateModal = false">Cancelar</button>
-      <button class="btn btn-sm btn-warning" @click="goToExchangeRates">Ir a Tasas de Cambio</button>
-      <button class="btn btn-sm btn-primary" @click="continueWithoutMissingCurrencies">Continuar sin esas monedas</button>
+      <button class="btn btn-sm btn-secondary" @click="showMissingRateModal = false">
+        Cancelar
+      </button>
+      <button class="btn btn-sm btn-warning" @click="goToExchangeRates">
+        Ir a Tasas de Cambio
+      </button>
+      <button class="btn btn-sm btn-primary" @click="continueWithoutMissingCurrencies">
+        Continuar sin esas monedas
+      </button>
     </template>
   </Modal>
 
@@ -584,14 +617,23 @@
   >
     <!-- Loader mientras se cargan los detalles -->
     <div v-if="loadingDetails" class="d-flex flex-column align-items-center justify-content-center py-5">
-      <span class="spinner-border text-primary mb-3" role="status" aria-hidden="true" style="width:2.5rem;height:2.5rem;"></span>
-      <p class="text-muted mb-0">Cargando detalles de la sala...</p>
+      <span
+        class="spinner-border text-primary mb-3"
+        role="status"
+        aria-hidden="true"
+        style="width:2.5rem;height:2.5rem;"
+      />
+      <p class="text-muted mb-0">
+        Cargando detalles de la sala...
+      </p>
     </div>
 
     <!-- Error si no cargó -->
     <div v-else-if="!selectedRoomDetails" class="d-flex flex-column align-items-center justify-content-center py-5">
-      <i class="fas fa-exclamation-circle fa-3x text-danger mb-3"></i>
-      <p class="text-muted mb-0">No se pudieron cargar los detalles. Intenta de nuevo.</p>
+      <i class="fas fa-exclamation-circle fa-3x text-danger mb-3" />
+      <p class="text-muted mb-0">
+        No se pudieron cargar los detalles. Intenta de nuevo.
+      </p>
     </div>
 
     <BingoRoomDetails
@@ -606,7 +648,9 @@
     />
 
     <template #footer>
-      <button class="btn btn-sm btn-secondary" @click="closeDetailsModal">Cerrar</button>
+      <button class="btn btn-sm btn-secondary" @click="closeDetailsModal">
+        Cerrar
+      </button>
     </template>
   </Modal>
 

@@ -119,6 +119,90 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertNotContains((int) $rejected->creator_user_id, $userIds);
     }
 
+    /** En vivo: la primera bola solo sale cuando el presentador la pide. */
+    #[Test]
+    public function sala_en_vivo_canta_la_bola_cuando_el_presentador_la_pide() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $approved = $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0]);
+
+        // El presentador pide la bola antes de que el worker la espere.
+        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), 1, 60);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertSame([(string) $approved->id], array_column($result['winners'], 'card_id'));
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->count());
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'La señal se consume');
+    }
+
+    /** Si el presentador desaparece, el servidor retoma el ritmo y la sala no queda colgada. */
+    #[Test]
+    public function sala_en_vivo_retoma_el_ritmo_automatico_si_el_presentador_no_responde() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0, 'bingo.host_idle_auto_seconds' => 1]);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertNotEmpty($result['winners']);
+        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::autoKey((string) $room->id)));
+    }
+
+    #[Test]
+    public function solo_el_presentador_dirige_la_sala_y_la_pausa_bloquea_las_bolas() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $stranger = User::factory()->create();
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        try {
+            $service->requestNext($stranger, $room);
+            $this->fail('Un extraño no puede cantar bolas');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
+        }
+
+        $this->assertTrue($service->requestNext($presenter, $room)['host_paced']);
+        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)));
+
+        $this->assertTrue($service->pause($presenter, $room)['paused']);
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Pausar descarta la señal pendiente');
+
+        try {
+            $service->requestNext($presenter, $room);
+            $this->fail('En pausa no se piden bolas');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_PAUSED', $e->errorCode());
+        }
+
+        $this->assertFalse($service->resume($presenter, $room)['paused']);
+    }
+
+    #[Test]
+    public function una_sala_automatica_no_acepta_comandos_de_presentador() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room = $room->fresh();
+
+        try {
+            app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)
+                ->requestNext(User::findOrFail($room->creator_user_id), $room);
+            $this->fail('Sala AUTO no es en vivo');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_HOST_PACED', $e->errorCode());
+        }
+    }
+
     #[Test]
     public function cartón_con_pago_pendiente_no_gana_en_el_sorteo() : void
     {

@@ -281,4 +281,28 @@ final class BingoRoomException extends DomainException
     {
         return new self('BINGO_ROOM_VOID_DRAW_NOT_STARTED', 409);
     }
+
+    /** Presentador: la sala no es en vivo (draw_pacing != HOST). */
+    public static function notHostPaced() : self
+    {
+        return new self('BINGO_ROOM_NOT_HOST_PACED', 409);
+    }
+
+    /** Presentador: solo el anfitrión de la sala (o un admin) puede dirigir el sorteo. */
+    public static function notPresenter() : self
+    {
+        return new self('BINGO_ROOM_NOT_PRESENTER', 403);
+    }
+
+    /** Presentador: el sorteo está en pausa; hay que reanudarlo antes de pedir bolas. */
+    public static function presenterPaused() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_PAUSED', 409);
+    }
+
+    /** Presentador: la sala no está activa/en curso (terminada, cancelada o aún sin abrir). */
+    public static function presenterRoomNotLive() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE', 409);
+    }
 }
