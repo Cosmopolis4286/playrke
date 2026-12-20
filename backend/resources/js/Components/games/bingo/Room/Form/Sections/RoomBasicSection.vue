@@ -432,6 +432,18 @@ function onHostUserNoResults(query: string): void {
       @update:model-value="emit('update:modelValue', { ...modelValue, drawPacing: $event } as any)"
     />
 
+    <!-- Transmisión del presentador (solo En Vivo) -->
+    <FormInput
+      v-if="(modelValue as any).drawPacing === 'HOST'"
+      label="Transmisión (YouTube, Twitch o Vimeo)"
+      name="live_stream_url"
+      :error="(errors as any).liveStreamUrl"
+      placeholder="https://www.youtube.com/watch?v=..."
+      col="col-sm-6 col-md-8 col-lg-6"
+      :model-value="(modelValue as any).liveStreamUrl ?? ''"
+      @update:model-value="emit('update:modelValue', { ...modelValue, liveStreamUrl: $event } as any)"
+    />
+
     <!-- Tipo Bote -->
     <FormSelect
       label="Tipo Bote"

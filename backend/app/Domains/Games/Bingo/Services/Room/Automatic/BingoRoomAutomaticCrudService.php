@@ -90,6 +90,8 @@ final class BingoRoomAutomaticCrudService
             'gameMode' => $room->game_mode_id,
             'accessCode' => $room->access_code,
             'hostUserId' => $room->host_user_id,
+            'drawPacing' => $room->draw_pacing ?? 'AUTO',
+            'liveStreamUrl' => $room->live_stream_url,
             // roomPassword deliberadamente NO se copia: la sala copiada queda sin
             // contraseña hasta que el admin defina una nueva desde el formulario.
             'roomPassword' => null,
@@ -126,6 +128,8 @@ final class BingoRoomAutomaticCrudService
                 'days' => $dto->days ?? null,
                 'time' => $dto->time,
                 'in_live' => $dto->inLive ?? 'N',
+                'draw_pacing' => $dto->drawPacing ?? 'AUTO',
+                'live_stream_url' => \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::canonical($dto->liveStreamUrl),
                 'connection_type_id' => $dto->connectionType,
                 'game_mode_id' => $dto->gameMode,
                 'room_type_id' => $dto->roomType,

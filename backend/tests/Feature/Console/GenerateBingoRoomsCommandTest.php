@@ -119,6 +119,21 @@ class GenerateBingoRoomsCommandTest extends TestCase
         $this->assertSame($host, (string) $config->host_user_id);
     }
 
+    #[Test]
+    public function service_copies_live_presenter_mode_and_stream_to_the_generated_room() : void
+    {
+        $this->makeTemplate([
+            'draw_pacing' => 'HOST',
+            'live_stream_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        ]);
+
+        app(AutoGenerateBingoRoomsService::class)->createBingoRooms();
+
+        $config = BingoRoom::sole()->config;
+        $this->assertSame('HOST', $config->draw_pacing);
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $config->live_stream_url);
+    }
+
     // ─── Serials config ───────────────────────────────────────────────────────
 
     #[Test]

@@ -63,6 +63,8 @@ interface Props {
   roomRouteKey?:  string
   initialWinners?: WinnerEntry[]
   gameVariant?:   string
+  /** Sala En Vivo: URL de incrustación (YouTube/Twitch/Vimeo) de la transmisión del presentador. */
+  liveStream?:    string | null
   roomFinished?:  boolean
   hotThreshold?:  number
   /** Presente solo cuando la vista se sirve vía ExternalPlayerGameController
@@ -101,6 +103,7 @@ const props = withDefaults(defineProps<Props>(), {
   roomId: '',
   roomRouteKey: '',
   gameVariant: 'BINGO_75',
+  liveStream: null,
   roomFinished: false,
   hotThreshold: 10,
   externalPlayer: null
@@ -156,12 +159,14 @@ const drawStalling        = ref(false)
 const nextRound = ref<{ round: number; startsAt: number } | null>(null)
 
 // Sala En Vivo: pausa del presentador y avisos de texto.
+const liveStreamUrl = ref<string | null>(props.liveStream ?? null)
 const presenterPaused = ref(false)
 const presenterMessage = ref('')
 let presenterMessageTimer: ReturnType<typeof setTimeout> | null = null
 onUnmounted(() => { if (presenterMessageTimer) clearTimeout(presenterMessageTimer) })
-function onPresenterUpdated(e: { status: 'live' | 'paused' | 'auto'; message?: string }): void {
+function onPresenterUpdated(e: { status: 'live' | 'paused' | 'auto'; message?: string; stream?: string }): void {
   presenterPaused.value = e.status === 'paused'
+  if (e.stream !== undefined) liveStreamUrl.value = e.stream || null
   if (e.message) {
     presenterMessage.value = e.message
     if (presenterMessageTimer) clearTimeout(presenterMessageTimer)
@@ -638,6 +643,16 @@ onUnmounted(() => {
         :disabled="isFinished"
       />
 
+      <div v-if="liveStreamUrl" class="ig-live-stream">
+        <iframe
+          :src="liveStreamUrl"
+          title="Transmisión en vivo del presentador"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"
+          loading="lazy"
+        />
+      </div>
       <div v-if="presenterPaused" class="alert alert-warning text-center my-2" role="status">
         <i class="fas fa-pause mr-1" />
         El presentador pausó el sorteo. Enseguida continúa.
@@ -777,6 +792,24 @@ onUnmounted(() => {
 }
 
 .ig-cards-section { width: 100%; }
+
+.ig-live-stream {
+  position: relative;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0.5rem auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: #000;
+}
+.ig-live-stream iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
 
 .ig-external-player-banner {
   display: flex;

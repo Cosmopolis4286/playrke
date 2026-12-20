@@ -54,6 +54,8 @@ class BingoRoomAutomaticResource extends JsonResource
                 'serials_pct' => $this->use_serials ? $this->serials_pct : null,
                 'num_serials' => $this->use_serials ? $this->num_serials : null,
                 'in_live' => $this->in_live,
+                'draw_pacing' => $this->draw_pacing ?? 'AUTO',
+                'live_stream_url' => $this->live_stream_url,
                 'allow_custom_card' => (bool) $this->allow_custom_card,
                 'custom_card_price_pct' => $this->custom_card_price_pct,
                 'custom_card_mode' => $this->custom_card_mode,

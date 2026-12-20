@@ -11,10 +11,11 @@ interface PresenterState {
   total: number
   last: number | null
   status: string | null
+  stream_url?: string | null
 }
 
 const props = defineProps<{
-  room: { id: string; name: string; variant: string; host_paced: boolean }
+  room: { id: string; name: string; variant: string; host_paced: boolean; stream_url?: string | null }
   state: PresenterState
 }>()
 
@@ -22,6 +23,7 @@ const state = ref<PresenterState>(props.state)
 const busy = ref(false)
 const errorMessage = ref('')
 const announcement = ref('')
+const streamUrl = ref(props.room.stream_url ?? '')
 
 const totalChips = computed(() => getBingoVariantDef(props.room.variant).totalChips)
 const allNumbers = computed(() => Array.from({ length: totalChips.value }, (_, i) => i + 1))
@@ -67,6 +69,12 @@ async function confirmChip(): Promise<void> {
   if (chip === null) return
   await call('next', { chip })
   if (!errorMessage.value) pendingChip.value = null
+}
+
+/** Publica (o quita, si está vacío) la transmisión que ven los jugadores. */
+async function saveStream(): Promise<void> {
+  await call('stream', { url: streamUrl.value.trim() || null })
+  if (!errorMessage.value) streamUrl.value = state.value.stream_url ?? ''
 }
 
 async function sendAnnouncement(): Promise<void> {
@@ -149,6 +157,19 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           </p>
 
           <div class="input-group mt-4">
+            <input
+              v-model="streamUrl"
+              class="form-control"
+              maxlength="255"
+              placeholder="Transmisión: enlace de YouTube, Twitch o Vimeo"
+              @keyup.enter="saveStream"
+            >
+            <button class="btn btn-outline-secondary" :disabled="busy || finished" @click="saveStream">
+              {{ streamUrl.trim() ? 'Publicar' : 'Quitar' }}
+            </button>
+          </div>
+
+          <div class="input-group mt-2">
             <input
               v-model="announcement"
               class="form-control"

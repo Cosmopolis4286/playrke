@@ -248,6 +248,7 @@ Route::middleware(['auth', 'verified'])
         Route::post('pause', 'pause')->middleware('throttle:60,1')->name('pause');
         Route::post('resume', 'resume')->middleware('throttle:60,1')->name('resume');
         Route::post('announce', 'announce')->middleware('throttle:30,1')->name('announce');
+        Route::post('stream', 'stream')->middleware('throttle:20,1')->name('stream');
     });
 
 // Solo disponible en entorno local — utilidades de desarrollo

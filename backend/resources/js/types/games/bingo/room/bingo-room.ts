@@ -318,6 +318,8 @@ export interface BingoRoomFormData {
     gameVariant?: BingoGameVariant | null
     /** AUTO = el sistema canta las bolas; HOST = En Vivo, las canta un presentador. */
     drawPacing?: 'AUTO' | 'HOST' | null
+    /** Enlace (YouTube/Twitch/Vimeo) de la transmisión del presentador; solo En Vivo. */
+    liveStreamUrl?: string | null
     prizePoolType?: number | string | null
     allowedCurrencies?: (number | string)[]
     roomsPerCurrency?: boolean

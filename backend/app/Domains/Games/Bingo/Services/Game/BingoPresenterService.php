@@ -8,6 +8,7 @@ use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
+use App\Domains\Games\Bingo\ValueObjects\BingoLiveStream;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
@@ -150,6 +151,32 @@ class BingoPresenterService
         return $this->state($room);
     }
 
+    /**
+     * Cambia (o quita, con null/vacío) la transmisión en vivo de la sala. Solo
+     * enlaces de YouTube/Twitch/Vimeo (BingoLiveStream); los jugadores la ven
+     * incrustada al instante.
+     */
+    public function setStream(User $user, BingoRoom $room, ?string $url) : array
+    {
+        $this->assertCanDrive($user, $room);
+
+        $canonical = null;
+        if (trim((string) $url) !== '') {
+            $canonical = BingoLiveStream::canonical($url);
+
+            if ($canonical === null) {
+                throw BingoRoomException::presenterInvalidStream();
+            }
+        }
+
+        $room->loadMissing('config');
+        $room->config?->update(['live_stream_url' => $canonical]);
+
+        $this->broadcast($room, $this->isPaused($room) ? 'paused' : 'live', null, BingoLiveStream::embedUrl($canonical, BingoLiveStream::parentHost()) ?? '');
+
+        return $this->state($room);
+    }
+
     public function isPaused(BingoRoom $room) : bool
     {
         return Cache::has(self::pausedKey((string) $room->id));
@@ -170,7 +197,7 @@ class BingoPresenterService
                 ->orderBy('time')->orderBy('created_at')->orderBy('id')->pluck('chip')->map(fn ($c) => (int) $c)->all()
             : [];
 
-        $room->loadMissing('status');
+        $room->loadMissing(['status', 'config']);
 
         return [
             'host_paced' => $this->isHostPaced($room),
@@ -180,6 +207,7 @@ class BingoPresenterService
             'total' => count($drawn),
             'last' => $drawn !== [] ? end($drawn) : null,
             'status' => $room->status?->code,
+            'stream_url' => $room->config?->live_stream_url,
         ];
     }
 
@@ -200,10 +228,10 @@ class BingoPresenterService
         }
     }
 
-    private function broadcast(BingoRoom $room, string $status, ?string $message = null) : void
+    private function broadcast(BingoRoom $room, string $status, ?string $message = null, ?string $stream = null) : void
     {
         try {
-            broadcast(new BingoPresenterUpdated((int) $room->id, $status, $message));
+            broadcast(new BingoPresenterUpdated((int) $room->id, $status, $message, $stream));
         } catch (\Throwable $e) {
             // Informativo: un fallo de websocket no debe romper el control del presentador.
             report($e);

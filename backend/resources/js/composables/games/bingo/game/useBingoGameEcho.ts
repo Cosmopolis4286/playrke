@@ -40,7 +40,7 @@ export interface UseBingoGameEchoOptions {
   /** Reacción (emoji) de otro jugador de la sala; el payload no trae identidad. */
   onReaction?:       (e: { emoji: string }) => void
   /** Sala En Vivo: el presentador pausó/reanudó, envió un aviso o dejó de responder (auto). */
-  onPresenterUpdated?: (e: { status: 'live' | 'paused' | 'auto'; message?: string }) => void
+  onPresenterUpdated?: (e: { status: 'live' | 'paused' | 'auto'; message?: string; stream?: string }) => void
 }
 
 const ROOM_EVENTS = [
@@ -122,7 +122,7 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
       options.onReaction?.(e)
     })
 
-    channel.listen('.BingoPresenterUpdated', (e: { status: 'live' | 'paused' | 'auto'; message?: string }) => {
+    channel.listen('.BingoPresenterUpdated', (e: { status: 'live' | 'paused' | 'auto'; message?: string; stream?: string }) => {
       options.onPresenterUpdated?.(e)
     })
 

@@ -80,6 +80,8 @@ class BingoRoomAutomatic extends Model
         'card_currencies' => 'array',
         'card_prices' => 'array',
         'in_live' => 'string',
+        'draw_pacing' => 'string',
+        'live_stream_url' => 'string',
         'game_time' => 'datetime:H:i:s',
         'start_date' => 'date',
         'end_date' => 'date',
@@ -122,6 +124,8 @@ class BingoRoomAutomatic extends Model
     protected $fillable = [
         'template_id',
         'in_live',
+        'draw_pacing',
+        'live_stream_url',
         'connection_type_id',
         'game_mode_id',
         'room_type_id',

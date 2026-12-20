@@ -352,6 +352,10 @@ const scheduleLabel = computed(() => {
             <dd>{{ gameVariantLabel ?? '—' }}</dd>
             <dt>Sorteo</dt>
             <dd>{{ (form as any).drawPacing === 'HOST' ? 'En Vivo (presentador)' : 'Automático' }}</dd>
+            <template v-if="(form as any).drawPacing === 'HOST' && (form as any).liveStreamUrl">
+              <dt>Transmisión</dt>
+              <dd>{{ (form as any).liveStreamUrl }}</dd>
+            </template>
             <dt>Tipo de bote</dt>
             <dd :class="{ 'bingo-review-step__dd--error': fieldError('prizePoolType') }">
               {{ prizePoolTypeLabel ?? (fieldError('prizePoolType') ?? '—') }}
