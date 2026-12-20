@@ -152,7 +152,7 @@ final class ExternalPlayerLinkService
         // mezclaba compradores entre comercios (external_players no tiene
         // unique por sala+teléfono: cada red lleva su propio registro).
         $player = ExternalPlayer::where('game_id', $data['gameId'])->where('room_id', $data['roomId'])
-            ->where('phone', $playerPhone)
+            ->whereIn('phone', ExternalPlayerPhone::lookupVariants($playerPhone))
             ->whereIn('seller_user_id', $this->actorNetworkUserIds(auth()->id()))
             ->first(['id', 'link']);
 
@@ -161,11 +161,9 @@ final class ExternalPlayerLinkService
             $playerLastName = $data['playerLastName'] ?? null;
             $country = $data['country'];
 
-            // Limpiar teléfono para que quepa en 14 caracteres (eliminar espacios y guiones)
-            $cleanPhone = preg_replace('/[\s\-]/', '', $playerPhone);
-            if (strlen($cleanPhone) > 14) {
-                $cleanPhone = substr($cleanPhone, 0, 14);
-            }
+            // Misma forma canónica en ambas tablas (columnas de 20): sin
+            // truncar a 14 ni guardar texto con espacios/guiones.
+            $cleanPhone = ExternalPlayerPhone::normalize($playerPhone);
 
             $purchaseCode = UserPurchaseCode::create([
                 'first_name' => $playerName,
@@ -205,7 +203,7 @@ final class ExternalPlayerLinkService
                 'first_name' => (string) $playerName,
                 'last_name' => (string) $playerLastName,
                 'identification' => null,
-                'phone' => (string) $playerPhone,
+                'phone' => $cleanPhone,
                 'purchase_code_id' => (string) $purchaseCode,
                 'expiration_date' => $this->expirationFor((string) $data['roomId']),
             ];

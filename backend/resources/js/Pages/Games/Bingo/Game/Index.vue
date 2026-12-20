@@ -8,6 +8,7 @@ import RoomReactions             from '@js/Components/games/bingo/views/inGame/R
 import { useBingoGameEcho }      from '@js/composables/games/bingo/game/useBingoGameEcho'
 import { useDrawScheduler }      from '@js/composables/games/bingo/game/useDrawScheduler'
 import { useBingoDetection }     from '@js/composables/games/bingo/game/useBingoDetection'
+import { useExternalPlayerStatus } from '@js/composables/games/bingo/game/useExternalPlayerStatus'
 import { useModalDismiss }       from '@js/composables/games/bingo/game/useModalDismiss'
 import { useTimerRegistry }      from '@js/composables/games/bingo/game/useTimerRegistry'
 import { useGameEndFlow }        from '@js/composables/games/bingo/game/useGameEndFlow'
@@ -329,6 +330,12 @@ const _stopTickWatch = watch(drawStartingSecs, (s) => { if (s > 0 && s <= 5) pla
 // ─────────────────────────────────────────────────────────────────────────────
 // Bingo detection
 // ─────────────────────────────────────────────────────────────────────────────
+// Estado de compra/premios del jugador externo, al día sin recargar.
+const externalStatus = useExternalPlayerStatus({
+  apiBase,
+  initial: props.externalPlayer?.status ?? null,
+})
+
 const claimVerificationRequired = ref(props.externalPlayer?.claim_verification_required ?? false)
 
 const { handleBingoDetected, retryClaim, claimingBingo } = useBingoDetection({
@@ -532,6 +539,7 @@ function focusCard(id?: string) {
 // ─────────────────────────────────────────────────────────────────────────────
 onMounted(() => {
   initModalDismiss()
+  if (props.externalPlayer) externalStatus.start()
 
   scheduleRetry(() => { revealed.value = true }, 80)
   initCountdown([countdownRoomShim.value as any])
@@ -564,6 +572,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   _unmounted = true
+  externalStatus.stop()
   stopCountdown()
   _stopTickWatch()
   unsubscribe()
@@ -596,7 +605,7 @@ onUnmounted(() => {
         @verified="claimVerificationRequired = false; toast.success('Verificado. Ya puedes cantar BINGO.', { timeout: 3000 }); retryClaim()"
       />
 
-      <ExternalPlayerStatusNotices v-if="externalPlayer?.status" :status="externalPlayer.status" />
+      <ExternalPlayerStatusNotices v-if="externalPlayer && externalStatus.status.value" :status="externalStatus.status.value" />
 
       <GameHeader
         :prize-pool-type="prizePoolType"

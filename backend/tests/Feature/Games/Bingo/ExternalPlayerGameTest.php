@@ -270,6 +270,34 @@ class ExternalPlayerGameTest extends TestCase
         $this->postJson($url, ['phone_last4' => '4567'])->assertStatus(429);
     }
 
+    /** @test */
+    public function status_endpoint_returns_the_players_status_without_caching() : void
+    {
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+
+        $response = $this->getJson("/bingo/external/{$player->link}/status");
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonStructure(['data' => ['pending_cards', 'rejected_cards', 'prizes', 'sold_by', 'commerce_name']]);
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /** @test */
+    public function status_endpoint_rejects_unknown_and_expired_links() : void
+    {
+        $this->getJson('/bingo/external/this-link-does-not-exist-000000/status')->assertNotFound();
+
+        $room = $this->makeRoom();
+        $roomUser = $this->makeSharedRoomUser($room);
+        $player = $this->makeExternalPlayer($room, $roomUser, '+584121234567');
+        $player->update(['expiration_date' => now()->subDay()]);
+
+        $this->getJson("/bingo/external/{$player->link}/status")->assertStatus(410);
+    }
+
     private function makeCardForPlayer(BingoRoom $room, BingoRoomUser $roomUser, ExternalPlayer $player) : BingoCard
     {
         $card = BingoCard::create([

@@ -151,6 +151,22 @@ final class ExternalPlayerGameController extends Controller
     }
 
     /**
+     * Estado de compra y premios del jugador (API): pagos en revisión o
+     * rechazados, premios y a quién acudir. La pantalla lo consulta cada
+     * cierto tiempo para que un premio aprobado o un pago rechazado aparezca
+     * sin recargar. Sin caché: es información del jugador.
+     */
+    public function status(string $link) : JsonResponse
+    {
+        $player = $this->resolvePlayer($link);
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->service->getExternalPlayerPurchaseStatus($player),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    /**
      * Confirma el segundo factor (últimos 4 dígitos del teléfono) que
      * habilita reclamar bingo desde este navegador.
      */

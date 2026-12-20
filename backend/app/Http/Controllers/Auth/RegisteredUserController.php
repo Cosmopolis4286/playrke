@@ -187,7 +187,7 @@ class RegisteredUserController extends Controller
                 return;
             }
 
-            $matches = ExternalPlayer::where('phone', $origin->phone)
+            $matches = ExternalPlayer::whereIn('phone', \App\Services\Roles\Player\External\ExternalPlayerPhone::lookupVariants($origin->phone))
                 ->where('country_id', $origin->country_id)
                 ->whereNull('converted_user_id')
                 ->get();

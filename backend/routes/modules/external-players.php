@@ -37,6 +37,7 @@ Route::middleware(['throttle:external-player-game'])
         // Mismo sufijo 'user-cards' que bingo.user-cards (routes/modules/games/bingo.php)
         // a propósito: el frontend (useGameEndFlow, etc.) solo varía el prefijo
         // base según sea User o ExternalPlayer, no el sufijo por endpoint.
+        Route::get('/status', [ExternalPlayerGameController::class, 'status'])->name('status');
         Route::get('/user-cards', [ExternalPlayerGameController::class, 'getUserCards'])->name('user-cards');
         Route::middleware('throttle:external-player-claim')->group(function() {
             Route::post('/verify-claim', [ExternalPlayerGameController::class, 'verifyClaim'])->name('verify-claim');
