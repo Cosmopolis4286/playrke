@@ -78,7 +78,9 @@ class SecurityHeaders
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: blob:",
             'connect-src ' . implode(' ', $connectSrc),
-            'frame-src https://challenges.cloudflare.com',
+            // Cloudflare (captcha) + reproductores de la transmisión del presentador
+            // (BingoLiveStream solo genera URLs de estos hosts).
+            'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.twitch.tv https://player.vimeo.com',
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

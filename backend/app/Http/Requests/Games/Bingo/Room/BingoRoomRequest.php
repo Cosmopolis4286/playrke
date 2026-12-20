@@ -169,6 +169,11 @@ class BingoRoomRequest extends BaseRequest
             'gameMode' => ['required', 'exists:game_modes,id'],
             'gameVariant' => ['nullable', 'string', 'in:BINGO_75,BINGO_90,BINGO_80,BINGO_30'],
             'drawPacing' => ['nullable', 'string', 'in:AUTO,HOST'],
+            'liveStreamUrl' => ['nullable', 'string', 'max:255', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::isValid($value)) {
+                    $fail('La transmisión debe ser un enlace de YouTube, Twitch o Vimeo.');
+                }
+            }],
             'prizePoolType' => ['required', 'exists:prize_pool_types,id'],
 
             // Sala privada (solo aplica cuando roomType = tipo de sala PRIVATE)

@@ -304,6 +304,8 @@ final class BingoGameService
             'roomId' => (string) $bingoRoom->id,
             'roomRouteKey' => $bingoRoom->getRouteKey(),
             'gameVariant' => $config?->game_variant ?? \App\Domains\Games\Bingo\ValueObjects\BingoVariant::BINGO_75,
+            // Sala En Vivo: URL de incrustación de la transmisión del presentador (o null).
+            'liveStream' => \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::embedUrl($config?->live_stream_url, \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::parentHost()),
             'cartons' => $cartons,
             'customerLogo' => null,
             'currencySym' => $pricing->currencySymbol,

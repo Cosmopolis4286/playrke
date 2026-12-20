@@ -173,6 +173,7 @@ return [
     'BINGO_ROOM_PRESENTER_INVALID_BALL' => 'Esa bola no existe en esta variante de bingo.',
     'BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN' => 'Esa bola ya salió en esta ronda.',
     'BINGO_ROOM_PRESENTER_BALL_PENDING' => 'Hay una bola en camino. Espera a que se emita antes de dar la siguiente.',
+    'BINGO_ROOM_PRESENTER_INVALID_STREAM' => 'La transmisión debe ser un enlace de YouTube, Twitch o Vimeo.',
     'BINGO_CARD_DUPLICATE_PURCHASE' => 'Esta misma compra se acaba de enviar. Espera unos segundos y revisa «Mis cartones» antes de comprar de nuevo.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'Tienes demasiadas ventas pendientes de revisión. Pídele a tu comercializadora que las apruebe antes de registrar nuevas.',

@@ -323,4 +323,10 @@ final class BingoRoomException extends DomainException
     {
         return new self('BINGO_ROOM_PRESENTER_BALL_PENDING', 409);
     }
+
+    /** Presentador: la transmisión debe ser un enlace de YouTube, Twitch o Vimeo. */
+    public static function presenterInvalidStream() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_INVALID_STREAM', 422);
+    }
 }

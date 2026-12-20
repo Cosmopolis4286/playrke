@@ -39,6 +39,7 @@ class BingoPresenterController extends Controller
                 'name' => (string) $room->uuid_code,
                 'variant' => $room->config?->game_variant ?? 'BINGO_75',
                 'host_paced' => $this->presenter->isHostPaced($room),
+                'stream_url' => $room->config?->live_stream_url,
             ],
             'state' => $this->presenter->state($room),
         ]);
@@ -59,6 +60,13 @@ class BingoPresenterController extends Controller
     public function resume(Request $request, BingoRoom $room) : JsonResponse
     {
         return $this->handleServiceJson(fn () => ['state' => $this->presenter->resume($request->user(), $room)]);
+    }
+
+    public function stream(Request $request, BingoRoom $room) : JsonResponse
+    {
+        $data = $request->validate(['url' => ['nullable', 'string', 'max:255']]);
+
+        return $this->handleServiceJson(fn () => ['state' => $this->presenter->setStream($request->user(), $room, $data['url'] ?? null)]);
     }
 
     public function state(Request $request, BingoRoom $room) : JsonResponse

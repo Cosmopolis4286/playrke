@@ -306,6 +306,7 @@ class BingoRoomCrudService
             'gameMode' => $config->game_mode_id,
             'gameVariant' => $config->game_variant ?? 'BINGO_75',
             'drawPacing' => $config->draw_pacing ?? 'AUTO',
+            'liveStreamUrl' => $config->live_stream_url,
             'prizePoolType' => $config->prize_pool_type_id,
             'allowedCurrencies' => $config->allowed_currencies ?? [],
             'amountAddedPrizePool' => $config->amount_added_prize_pool ? (float) $config->amount_added_prize_pool : null,
@@ -1159,6 +1160,8 @@ class BingoRoomCrudService
             'game_variant' => $dto->gameVariant ?? 'BINGO_75',
             // AUTO = el servidor canta al ritmo de time_chip; HOST = canta el presentador.
             'draw_pacing' => $dto->drawPacing ?? 'AUTO',
+            // Solo enlaces reconocidos (YouTube/Twitch/Vimeo), en forma canónica.
+            'live_stream_url' => \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::canonical($dto->liveStreamUrl),
             'date' => $dto->date,
             'time' => $dto->time,
             'unix_date' => $unixDate,
@@ -1840,6 +1843,7 @@ class BingoRoomCrudService
             'gameMode' => $dto->gameMode,
             'gameVariant' => $dto->gameVariant,
             'drawPacing' => $dto->drawPacing ?? 'AUTO',
+            'liveStreamUrl' => $dto->liveStreamUrl,
             'prizePoolType' => $dto->prizePoolType,
             'allowedCurrencies' => [$currencyId],
             'amountAddedPrizePool' => $dto->amountAddedPrizePool,

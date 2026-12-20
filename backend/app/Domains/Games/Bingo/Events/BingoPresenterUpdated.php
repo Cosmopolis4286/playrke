@@ -23,6 +23,11 @@ class BingoPresenterUpdated implements ShouldBroadcastNow
         public readonly int $roomId,
         public readonly string $status,
         public readonly ?string $message = null,
+        /**
+         * null = sin cambio en la transmisión; '' = la transmisión se quitó;
+         * URL = nueva transmisión (ya convertida a la URL de incrustación).
+         */
+        public readonly ?string $stream = null,
     ) {
     }
 
@@ -41,6 +46,7 @@ class BingoPresenterUpdated implements ShouldBroadcastNow
         return array_filter([
             'status' => $this->status,
             'message' => $this->message,
+            'stream' => $this->stream,
         ], fn ($v) => $v !== null);
     }
 }

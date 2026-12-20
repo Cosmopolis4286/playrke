@@ -246,6 +246,37 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function el_presentador_configura_y_quita_la_transmision_en_vivo() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $stranger = User::factory()->create();
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        $state = $service->setStream($presenter, $room, 'https://youtu.be/dQw4w9WgXcQ');
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $state['stream_url']);
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $room->config()->value('live_stream_url'));
+
+        try {
+            $service->setStream($presenter, $room->fresh(), 'https://evil.example/x');
+            $this->fail('Enlace no permitido');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_STREAM', $e->errorCode());
+        }
+
+        try {
+            $service->setStream($stranger, $room->fresh(), 'https://youtu.be/dQw4w9WgXcQ');
+            $this->fail('Solo el presentador');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
+        }
+
+        $this->assertNull($service->setStream($presenter, $room->fresh(), '')['stream_url']);
+    }
+
+    #[Test]
     public function una_sala_automatica_no_acepta_comandos_de_presentador() : void
     {
         ['room' => $room] = $this->makeRoom('N3');

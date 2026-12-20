@@ -90,6 +90,8 @@ final class AutoGenerateBingoRoomsService extends BingoRoomCrudService
             'useBaseUsd' => (bool) $template->use_base_usd,
             'timeChip' => (int) $template->time_chip,
             'roundPauseSeconds' => $template->round_pause_seconds,
+            'drawPacing' => $template->draw_pacing ?? 'AUTO',
+            'liveStreamUrl' => $template->live_stream_url,
             'rounds' => (int) ($template->rounds ?? 1),
             'useSerials' => (bool) $template->use_serials,
             'activateRoom' => true,
@@ -159,6 +161,8 @@ final class AutoGenerateBingoRoomsService extends BingoRoomCrudService
             // resuelve único entre las salas privadas abiertas.
             ...$this->privateAccessFromTemplate($template, $currencyOverride),
             'host_user_id' => $template->host_user_id,
+            'draw_pacing' => $template->draw_pacing ?? 'AUTO',
+            'live_stream_url' => $template->live_stream_url,
         ]);
     }
 

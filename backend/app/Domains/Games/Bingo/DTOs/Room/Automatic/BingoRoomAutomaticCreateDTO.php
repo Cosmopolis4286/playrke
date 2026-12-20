@@ -43,6 +43,8 @@ final class BingoRoomAutomaticCreateDTO
             roundsConfig: $data['roundsConfig'] ?? null,
             activateRoom: (bool) ($data['activateRoom'] ?? false),
             inLive: ($data['inLive'] ?? 'N') === 'Y' ? 'Y' : 'N',
+            drawPacing: ($data['drawPacing'] ?? 'AUTO') === 'HOST' ? 'HOST' : 'AUTO',
+            liveStreamUrl: $data['liveStreamUrl'] ?? null,
             // Nuevos campos de programación avanzada
             recurrenceType: $data['recurrenceType'] ?? 'WEEKLY',
             recurrenceDays: $data['recurrenceDays'] ?? null,
@@ -100,6 +102,8 @@ final class BingoRoomAutomaticCreateDTO
         public readonly ?array $roundsConfig = null,
         public readonly bool $activateRoom = false,
         public readonly string $inLive = 'N',
+        public readonly string $drawPacing = 'AUTO',
+        public readonly ?string $liveStreamUrl = null,
         // Nuevos campos de programación avanzada
         public readonly string $recurrenceType = 'WEEKLY',
         public readonly ?array $recurrenceDays = null,

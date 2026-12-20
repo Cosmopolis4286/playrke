@@ -197,6 +197,14 @@ class BingoRoomAutomaticRequest extends BaseRequest
             'jackpotPct' => ['required_with:jackpotType', 'nullable', 'numeric', 'min:1', 'max:15'],
             'jackpotType' => ['required_with:jackpotPct', 'nullable', 'exists:jackpot_types,id'],
 
+            // Modo de sorteo (AUTO / En Vivo) y transmisión del presentador.
+            'drawPacing' => ['nullable', 'string', 'in:AUTO,HOST'],
+            'liveStreamUrl' => ['nullable', 'string', 'max:255', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! \App\Domains\Games\Bingo\ValueObjects\BingoLiveStream::isValid($value)) {
+                    $fail('La transmisión debe ser un enlace de YouTube, Twitch o Vimeo.');
+                }
+            }],
+
             // Configuración general del juego
             'timeChip' => ['required', 'integer', 'min:3', 'max:10'],
             // Vacío = pausa global entre rondas (config bingo.round_pause_seconds).
