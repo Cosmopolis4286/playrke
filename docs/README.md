@@ -45,6 +45,7 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 
 - [Alcance de juegos y comercio](product/ALCANCE_JUEGOS_Y_COMERCIO.md)
 - [Estrategia de nuevos juegos y plataforma](product/ESTRATEGIA_NUEVOS_JUEGOS.md)
+- [Mockups de nuevos juegos](product/mockups/README.md)
 - [Estrategia de producto](product/ESTRATEGIA_ANALISIS.md) · [plan](product/ESTRATEGIA_PLAN.md)
 - [Planes técnicos](product/GAME_ENGINE_PLAN.md), [matchmaking](product/MATCHMAKING_PLAN.md), [XP/logros](product/XP_LOGROS_PLAN.md)
 - [Historial de arquitectura](history/CHANGELOG_ARQUITECTURA.md)
