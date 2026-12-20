@@ -634,6 +634,12 @@ final class BingoRoomContextService
             $row['can_manage_invitations'] = $row['room_type_code'] === 'VIP' && ($isCreator || $isAdmin)
                 && ! in_array($row['status'], ['FINISHED', 'CANCELLED'], true);
 
+            // Sala En Vivo: consola del presentador (anfitrión, o creador si no hay; o admin).
+            $presenterId = (string) ($config?->host_user_id ?: ($config?->creator_user_id ?: $model?->creator_user_id));
+            $row['can_present'] = ($config?->draw_pacing ?? 'AUTO') === 'HOST'
+                && ($isAdmin || ($authUserId && $presenterId === (string) $authUserId))
+                && in_array($row['status'], ['ACTIVE', 'IN_PROGRESS'], true);
+
             // Quitar prefijo "Bote " del tipo de bote (ahorra espacio en la columna).
             // OJO: normalizeKey() convierte 'config.prizePoolType.label' a
             // 'config_prizepooltype_label' (minúsculas + guiones bajos) — buscar la key

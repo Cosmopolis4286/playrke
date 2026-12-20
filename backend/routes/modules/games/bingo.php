@@ -4,6 +4,7 @@ use App\Http\Controllers\Games\Bingo\Card\BingoCardController;
 use App\Http\Controllers\Games\Bingo\Config\BingoConfigController;
 use App\Http\Controllers\Games\Bingo\Game\BingoDrawReplayController;
 use App\Http\Controllers\Games\Bingo\Game\BingoGameController;
+use App\Http\Controllers\Games\Bingo\Game\BingoPresenterController;
 use App\Http\Controllers\Games\Bingo\History\PlayerGameHistoryController;
 use App\Http\Controllers\Games\Bingo\Pattern\BingoPatternController;
 use App\Http\Controllers\Games\Bingo\Report\BingoReportController;
@@ -230,6 +231,24 @@ route_group('bingo', 'bingo.', ['auth', 'verified', 'multiPermission:games.bingo
     'view-card' => ['method' => 'get',  'uri' => '{room}/card/{card}',   'action' => 'viewCard', 'middleware' => ['throttle:bingo-game-read']],
     'react' => ['method' => 'post', 'uri' => '{room}/react',         'action' => 'react', 'middleware' => ['throttle:bingo-game-read']],
 ]);
+
+/*
+ * BINGO EN VIVO — consola del presentador (salas con draw_pacing = HOST).
+ * Solo 'auth': la autorización (anfitrión de la sala o admin) la hace
+ * BingoPresenterService, porque el presentador no tiene por qué tener cartones.
+ */
+Route::middleware(['auth', 'verified'])
+    ->prefix('bingo-presenter/{room}')
+    ->name('bingo-presenter.')
+    ->controller(BingoPresenterController::class)
+    ->group(function() {
+        Route::get('', 'console')->name('console');
+        Route::get('state', 'state')->middleware('throttle:bingo-game-read')->name('state');
+        Route::post('next', 'next')->middleware('throttle:60,1')->name('next');
+        Route::post('pause', 'pause')->middleware('throttle:60,1')->name('pause');
+        Route::post('resume', 'resume')->middleware('throttle:60,1')->name('resume');
+        Route::post('announce', 'announce')->middleware('throttle:30,1')->name('announce');
+    });
 
 // Solo disponible en entorno local — utilidades de desarrollo
 if (app()->environment('local')) {

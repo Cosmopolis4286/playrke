@@ -64,8 +64,13 @@ export function useBingoRoomStatusChecks(rooms: Ref<BingoRoom[]>) {
     ids.length === 1 &&
     rooms.value.some(r => String(r.id) === String(ids[0]) && r.can_manage_invitations === true)
 
+  const canPresent = (ids: string[]): boolean =>
+    ids.length === 1 &&
+    rooms.value.some(r => String(r.id) === String(ids[0]) && r.can_present === true)
+
   return {
+    canPresent,
     isExpired, hasPlayers, hasActiveStatus, isNotEditableStatus,
-    canCancelRoom, canActivateNow, isManualRoom, canManageInvitations,
+    canCancelRoom, canActivateNow, isManualRoom, canManageInvitations
   }
 }

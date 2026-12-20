@@ -168,6 +168,7 @@ class BingoRoomRequest extends BaseRequest
             'connectionType' => ['required', 'exists:connection_types,id'],
             'gameMode' => ['required', 'exists:game_modes,id'],
             'gameVariant' => ['nullable', 'string', 'in:BINGO_75,BINGO_90,BINGO_80,BINGO_30'],
+            'drawPacing' => ['nullable', 'string', 'in:AUTO,HOST'],
             'prizePoolType' => ['required', 'exists:prize_pool_types,id'],
 
             // Sala privada (solo aplica cuando roomType = tipo de sala PRIVATE)

@@ -350,6 +350,8 @@ const scheduleLabel = computed(() => {
             </dd>
             <dt>Variante</dt>
             <dd>{{ gameVariantLabel ?? '—' }}</dd>
+            <dt>Sorteo</dt>
+            <dd>{{ (form as any).drawPacing === 'HOST' ? 'En Vivo (presentador)' : 'Automático' }}</dd>
             <dt>Tipo de bote</dt>
             <dd :class="{ 'bingo-review-step__dd--error': fieldError('prizePoolType') }">
               {{ prizePoolTypeLabel ?? (fieldError('prizePoolType') ?? '—') }}

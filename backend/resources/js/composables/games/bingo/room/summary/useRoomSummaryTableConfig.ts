@@ -92,13 +92,14 @@ export function useRoomSummaryExtraButtons(deps: {
   canActivateNow: (ids: string[]) => boolean
   isManualRoom: (ids: string[]) => boolean
   canManageInvitations: (ids: string[]) => boolean
+  canPresent: (ids: string[]) => boolean
   openRoomDetails: (ids: string[]) => void
   openInvitationsModal: (ids: string[]) => void
   openActivateModal: (ids: string[]) => void
   goToRoom: (ids: string[]) => void
   cancelRoom: (roomId: string) => void
 }): ExtraButton[] {
-  const { isExpired, hasPlayers, canCancelRoom, canActivateNow, isManualRoom, canManageInvitations, openRoomDetails, openInvitationsModal, openActivateModal, goToRoom, cancelRoom } = deps
+  const { isExpired, hasPlayers, canCancelRoom, canActivateNow, isManualRoom, canManageInvitations, canPresent, openRoomDetails, openInvitationsModal, openActivateModal, goToRoom, cancelRoom } = deps
 
   return [
     {
@@ -144,6 +145,15 @@ export function useRoomSummaryExtraButtons(deps: {
       title: 'Invitados (VIP)',
       show: (ids: string[]) => canManageInvitations(ids),
       onClick: openInvitationsModal
+    },
+    {
+      icon: 'fas fa-microphone',
+      class: 'btn-danger',
+      title: 'Consola En Vivo (presentador)',
+      show: (ids: string[]) => canPresent(ids),
+      onClick: (ids: string[]) => {
+        if (ids.length === 1) window.location.href = `/bingo-presenter/${ids[0]}`
+      }
     },
     {
       icon: 'fas fa-copy',
