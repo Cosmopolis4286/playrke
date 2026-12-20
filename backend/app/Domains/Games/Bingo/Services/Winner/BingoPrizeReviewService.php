@@ -8,6 +8,8 @@ use App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize;
 use App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrizePayment;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Common\Services\PrizePayoutRetryPolicy;
+use App\Domains\Wallet\Services\WalletService;
+use App\Models\Roles\Player\External\ExternalPlayer;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +58,56 @@ final class BingoPrizeReviewService
         });
 
         return $prize->fresh();
+    }
+
+    /**
+     * Acredita a la billetera de la cuenta en la que se convirtió el comprador
+     * externo el premio que ganó con su enlace. Es una decisión del admin (no
+     * automática): exige un único comprador resuelto, ya convertido, con
+     * billetera activa en la moneda del premio y sin pago previo.
+     */
+    public function creditToConvertedAccount(string $prizeId, string $actorId) : BingoCardPrize
+    {
+        $prize = DB::transaction(function() use ($prizeId) {
+            $prize = $this->lockReviewable($prizeId, allowProcessing: false);
+
+            if (! $prize->external_player_id) {
+                throw new DomainException('No se pudo identificar al comprador externo de este premio: registra la entrega fuera del sistema.');
+            }
+
+            if ($prize->hasCompletedPayment()) {
+                throw new DomainException('Este premio ya tiene un pago registrado.');
+            }
+
+            $player = ExternalPlayer::withTrashed()->find($prize->external_player_id);
+            if (! $player?->converted_user_id) {
+                throw new DomainException('El comprador aún no tiene cuenta: registra la entrega fuera del sistema.');
+            }
+
+            $wallet = app(WalletService::class)->findActiveWallet((string) $player->converted_user_id, (string) $prize->currency_id);
+            if ($wallet === null) {
+                throw new DomainException('La cuenta del comprador no tiene una billetera activa en la moneda del premio.');
+            }
+
+            $prize->beneficiary_user_id = (string) $player->converted_user_id;
+            $prize->prize_status = 'waiting';
+            $prize->prize_notes = $this->appendNote($prize->prize_notes, 'Acreditación a la cuenta convertida autorizada por el administrador');
+            $prize->save();
+
+            return $prize;
+        });
+
+        // Fuera de la transacción: payout() abre la suya con lockForUpdate e
+        // idempotencia propias.
+        $this->payoutService->payout($prize);
+
+        $prize->refresh();
+        $this->audit($prize, BingoRoomAuditLogger::EVENT_STATUS_CHANGED, 'Premio de comprador convertido acreditado a su cuenta (revisión admin)', [
+            'result' => $prize->prize_status,
+            'beneficiary_user_id' => $prize->beneficiary_user_id,
+        ], $actorId);
+
+        return $prize;
     }
 
     /**
@@ -112,7 +164,7 @@ final class BingoPrizeReviewService
         $exhaustedIds = $failedCounts->filter(fn (int $n) => $n >= PrizePayoutRetryPolicy::MAX_ATTEMPTS)->keys()->all();
 
         return BingoCardPrize::query()
-            ->with(['room:id,uuid_code', 'currency:id,iso_code,symbol', 'creatorUser:id,first_name,last_name,username', 'externalPlayer:id,first_name,last_name'])
+            ->with(['room:id,uuid_code', 'currency:id,iso_code,symbol', 'creatorUser:id,first_name,last_name,username', 'externalPlayer:id,first_name,last_name,converted_user_id'])
             ->where(function($q) use ($exhaustedIds) {
                 $q->where('prize_status', 'suspended');
                 if ($exhaustedIds !== []) {
@@ -140,7 +192,7 @@ final class BingoPrizeReviewService
         $prize = DB::transaction(function() use ($prizeId) {
             $prize = $this->lockReviewable($prizeId, allowProcessing: true);
 
-            if ($prize->hasExternalBeneficiary()) {
+            if ($prize->hasExternalBeneficiary() && ! $prize->hasAuthorizedConvertedBeneficiary()) {
                 throw new DomainException('El ganador es un comprador externo sin billetera: registra la entrega fuera del sistema.');
             }
 

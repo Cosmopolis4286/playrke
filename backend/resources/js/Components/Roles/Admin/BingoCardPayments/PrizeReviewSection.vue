@@ -32,7 +32,7 @@ function errorMessage(e: unknown, fallback: string): string {
   return firstValidation ?? data?.message ?? fallback
 }
 
-async function send(prize: BingoPrizeReview, action: 'retry' | 'deliver' | 'cancel', payload: Record<string, string>, success: string) {
+async function send(prize: BingoPrizeReview, action: 'retry' | 'credit' | 'deliver' | 'cancel', payload: Record<string, string>, success: string) {
   busyId.value = prize.id
   try {
     await backendClient.post(`/bingo/prize-review/${prize.id}/${action}`, payload)
@@ -56,6 +56,20 @@ async function retry(prize: BingoPrizeReview) {
     reverseButtons: true
   })
   if (isConfirmed) await send(prize, 'retry', {}, 'Reintento enviado. Si sigue sin billetera, el premio vuelve a la cola.')
+}
+
+async function credit(prize: BingoPrizeReview) {
+  const { isConfirmed } = await Swal.fire({
+    title: 'Acreditar a su cuenta',
+    text: `${prize.winner} ya tiene cuenta. Se acreditarán ${prize.amount_label} a su billetera. Esta acción no se puede deshacer.`,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'Acreditar',
+    cancelButtonText: 'Cancelar',
+    reverseButtons: true,
+    focusCancel: true
+  })
+  if (isConfirmed) await send(prize, 'credit', {}, 'Premio acreditado a la billetera de la cuenta convertida.')
 }
 
 async function deliver(prize: BingoPrizeReview) {
@@ -150,6 +164,15 @@ async function cancel(prize: BingoPrizeReview) {
                 @click="retry(prize)"
               >
                 <i class="fas fa-rotate-right mr-1" />Reintentar
+              </button>
+              <button
+                v-if="prize.reason === 'external' && prize.converted"
+                type="button"
+                class="btn btn-xs btn-outline-primary mr-1"
+                :disabled="busyId === prize.id"
+                @click="credit(prize)"
+              >
+                <i class="fas fa-wallet mr-1" />Acreditar a su cuenta
               </button>
               <button
                 v-if="prize.prize_status !== 'processing'"

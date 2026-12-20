@@ -30,6 +30,13 @@ final class BingoPrizeReviewController extends Controller
         ]);
     }
 
+    public function credit(BingoCardPrize $prize) : JsonResponse
+    {
+        return $this->handleServiceJson(fn () => [
+            'data' => ['prize_status' => $this->reviewService->creditToConvertedAccount((string) $prize->id, (string) Auth::id())->prize_status],
+        ]);
+    }
+
     public function deliver(Request $request, BingoCardPrize $prize) : JsonResponse
     {
         $validated = $request->validate([

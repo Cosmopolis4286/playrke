@@ -186,6 +186,7 @@ final class BingoCardPaymentReviewController extends Controller
                 'amount_label' => $network->formatAmount((string) $item['prize']->currency_id, (float) $item['prize']->local_amount),
                 'prize_status' => $item['prize']->prize_status,
                 'reason' => $item['reason'],
+                'converted' => (bool) $item['prize']->externalPlayer?->converted_user_id,
                 'attempts' => $item['attempts'],
                 'last_error' => $item['last_error'],
                 'created_at' => $item['prize']->created_at?->toIso8601String(),
