@@ -34,6 +34,40 @@ class BingoPattern extends Model
 
     protected $table = 'bingo_patterns';
 
+    /**
+     * num_id de los patrones de sistema entre los que rota el "patrón del día":
+     * los temáticos (18-24) más DIAGONALES (17) y LINEAS (14). FULL HOUSE y las
+     * líneas sueltas quedan fuera para que el destacado siempre sea una variante.
+     */
+    public const FEATURED_POOL = [14, 17, 18, 19, 20, 21, 22, 23, 24];
+
+    /** num_id del patrón del día: rota cada día de forma determinista (zona de la app). */
+    public static function ofTheDayNumId(?\Carbon\CarbonInterface $now = null) : int
+    {
+        $now ??= now();
+
+        return self::FEATURED_POOL[((int) $now->format('Y') * 366 + (int) $now->format('z')) % count(self::FEATURED_POOL)];
+    }
+
+    /**
+     * Marca en el nombre (solo para mostrar, no se persiste) el patrón del día
+     * dentro de una colección que incluya num_id.
+     *
+     * @param \Illuminate\Support\Collection<int, self> $patterns
+     */
+    public static function labelPatternOfTheDay(\Illuminate\Support\Collection $patterns) : \Illuminate\Support\Collection
+    {
+        $featured = self::ofTheDayNumId();
+
+        return $patterns->map(function(self $pattern) use ($featured) {
+            if ($pattern->user_id === null && (int) $pattern->num_id === $featured) {
+                $pattern->name = '★ ' . $pattern->name . ' (patrón del día)';
+            }
+
+            return $pattern;
+        });
+    }
+
     public static function nextNumIdForUser(string $userId) : int
     {
         $max = static::where('user_id', $userId)->where('num_id', '>', self::SYSTEM_NUM_ID_MAX)->max('num_id');

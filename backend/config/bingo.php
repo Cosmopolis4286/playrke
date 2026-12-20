@@ -13,5 +13,35 @@ return [
      * time_chip (0 = sin pausa). Antes se leía con env() desde el servicio,
      * que no funciona con la configuración cacheada.
      */
+    /*
+     * Tope de dinero "sin confirmar" por vendedor (USD): suma de sus ventas a
+     * compradores externos con pago PENDING. Al superarlo no puede registrar más
+     * ventas hasta que el comercio revise la cola. 0 = sin tope.
+     */
+    'seller_max_unreviewed_usd' => (float) env('BINGO_SELLER_MAX_UNREVIEWED_USD', 0),
+
+    /* Horas que un pago puede seguir PENDING antes de escalarlo a conciliación. */
+    'stale_payment_hours' => (int) env('BINGO_STALE_PAYMENT_HOURS', 6),
+
+    /*
+     * Días que el enlace de un jugador externo sigue vivo tras terminar o
+     * cancelarse su sala (para ver resultados y el estado de su premio). Pasado
+     * ese plazo el enlace expira (410), salvo que tenga un premio sin resolver.
+     * 0 = nunca expira.
+     */
+    'external_link_grace_days' => (int) env('BINGO_EXTERNAL_LINK_GRACE_DAYS', 7),
+
+    /*
+     * Bingo en vivo (draw_pacing = HOST): el presentador pide cada bola.
+     *  - host_min_gap_seconds: mínimo entre bola y bola (un doble clic no canta dos).
+     *  - host_idle_auto_seconds: si el presentador no da bola ni pausa en este
+     *    tiempo, el servidor sortea solo para no dejar la sala colgada. 0 (por
+     *    defecto) = esperar indefinidamente: con bolas sorteadas a mano (bolillero
+     *    físico) que el sistema cante por su cuenta contradiría lo que se ve en
+     *    cámara; una sala abandonada se anula/cancela desde administración.
+     */
+    'host_min_gap_seconds' => (int) env('BINGO_HOST_MIN_GAP_SECONDS', 2),
+    'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 0),
+
     'dev_chip_interval_seconds' => (int) env('BINGO_DEV_INTERVAL_SECONDS', 3),
 ];

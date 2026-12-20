@@ -168,6 +168,7 @@ class BingoRoomRequest extends BaseRequest
             'connectionType' => ['required', 'exists:connection_types,id'],
             'gameMode' => ['required', 'exists:game_modes,id'],
             'gameVariant' => ['nullable', 'string', 'in:BINGO_75,BINGO_90,BINGO_80,BINGO_30'],
+            'drawPacing' => ['nullable', 'string', 'in:AUTO,HOST'],
             'prizePoolType' => ['required', 'exists:prize_pool_types,id'],
 
             // Sala privada (solo aplica cuando roomType = tipo de sala PRIVATE)
@@ -261,6 +262,7 @@ class BingoRoomRequest extends BaseRequest
             $allowedCurrencies = $this->validateCurrencies($validator);
             $this->validateFixedRoundPrizes($validator, $allowedCurrencies);
             $this->validatePercentageSum($validator);
+            $this->validatePrizePoolShare($validator);
             $this->validateGameMode($validator);
             $this->validateMoveFreeSpace($validator);
             $this->validateCapacityPairs($validator);
@@ -540,6 +542,27 @@ class BingoRoomRequest extends BaseRequest
                 'moveFreeSpaceMode',
                 'Mover la casilla libre solo aplica a Bingo 75 bolas.',
             );
+        }
+    }
+
+    /**
+     * RKE + sala + jackpot + red comercial no puede superar 100: el bote de
+     * premios de cada venta sería negativo (ver BingoPrizePoolShareGuard).
+     */
+    private function validatePrizePoolShare($validator) : void
+    {
+        if ($validator->errors()->has('roomCommn') || $validator->errors()->has('jackpotPct')) {
+            return;
+        }
+
+        $message = \App\Domains\Games\Bingo\Services\Room\BingoPrizePoolShareGuard::violationMessage(
+            (float) ($this->input('roomCommn') ?? 0),
+            (float) ($this->input('jackpotPct') ?? 0),
+            $this->route('room')?->creator_user_id ?? $this->user()?->id,
+        );
+
+        if ($message !== null) {
+            $validator->errors()->add('percentageSum', $message);
         }
     }
 

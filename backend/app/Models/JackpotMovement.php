@@ -24,6 +24,8 @@ class JackpotMovement extends Model
 {
     use \App\Traits\SnowflakeId;
 
+    /** Entrega del pozo a un ganador (JackpotLedgerService::award). */
+    public const TYPE_AWARD = 'AWARD';
     public const TYPE_CONTRIBUTION = 'CONTRIBUTION';
     /** Reversa de un aporte cuya venta se reembolsó (JackpotLedgerService::reverseContribution). */
     public const TYPE_REVERSAL = 'REVERSAL';

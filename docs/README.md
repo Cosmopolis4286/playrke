@@ -18,6 +18,8 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 - [Bingo](domains/BINGO.md)
 - [Trivia](domains/TRIVIA.md)
 - [Arquitectura detallada de Trivia](domains/TRIVIA_ARCHITECTURE.md)
+- [Stop (propuesta de diseño)](domains/STOP.md)
+- [Cargas — Transportistas vs Cazadores (propuesta de diseño)](domains/CARGAS.md)
 - [Helpers de formularios](frontend/FORM_HELPERS.md)
 - [Frontend Nuxt 4 aislado](frontends/NUXT4.md)
 
@@ -42,6 +44,8 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 `product/` contiene alcance, estrategia y planes de producto/ingeniería conservados como material de referencia. `history/` contiene changelogs y auditorías fechadas. Antes de ejecutar una tarea descrita allí, verifica si sigue vigente en el código.
 
 - [Alcance de juegos y comercio](product/ALCANCE_JUEGOS_Y_COMERCIO.md)
+- [Estrategia de nuevos juegos y plataforma](product/ESTRATEGIA_NUEVOS_JUEGOS.md)
+- [Mockups de nuevos juegos](product/mockups/README.md)
 - [Estrategia de producto](product/ESTRATEGIA_ANALISIS.md) · [plan](product/ESTRATEGIA_PLAN.md)
 - [Planes técnicos](product/GAME_ENGINE_PLAN.md), [matchmaking](product/MATCHMAKING_PLAN.md), [XP/logros](product/XP_LOGROS_PLAN.md)
 - [Historial de arquitectura](history/CHANGELOG_ARQUITECTURA.md)

@@ -23,6 +23,22 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_GENERATION_FAILED', 422);
     }
 
+    /**
+     * Las comisiones configuradas (RKE + sala + red + jackpot) suman más que la
+     * venta: el bote de premios quedaría en negativo. Se rechaza la venta en vez
+     * de registrar un bote sin sentido.
+     */
+    public static function prizePoolWouldBeNegative() : self
+    {
+        return new self('BINGO_PRIZE_POOL_NEGATIVE', 422);
+    }
+
+    /** La venta llegó sin tasa de cambio válida: no se puede convertir a USD. */
+    public static function exchangeRateMissing() : self
+    {
+        return new self('BINGO_CARD_EXCHANGE_RATE_MISSING', 422);
+    }
+
     public static function commerceNotFound() : self
     {
         return new self('BINGO_CARD_COMMERCE_NOT_FOUND', 404);
@@ -71,6 +87,43 @@ final class BingoCardGenerateException extends DomainException
     public static function duplicateReceipt() : self
     {
         return new self('BINGO_CARD_DUPLICATE_RECEIPT', 409);
+    }
+
+    /**
+     * El vendedor acumula demasiado dinero de ventas aún sin revisar por el
+     * comercio (config bingo.seller_max_unreviewed_usd). 409.
+     */
+    public static function sellerExposureExceeded() : self
+    {
+        return new self('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', 409);
+    }
+
+    /**
+     * El jugador envió la misma compra (sala, cantidad, cartones y billetera)
+     * hace unos segundos — doble clic o reintento de red. Evita cobrarla dos
+     * veces. 409.
+     */
+    public static function duplicatePurchase() : self
+    {
+        return new self('BINGO_CARD_DUPLICATE_PURCHASE', 409);
+    }
+
+    /**
+     * Otra venta del mismo vendedor se está registrando y no terminó a tiempo
+     * (lock de exposición). Se puede reintentar. 409.
+     */
+    public static function sellerBusy() : self
+    {
+        return new self('BINGO_CARD_SELLER_BUSY', 409);
+    }
+
+    /**
+     * La misma venta idéntica (vendedor, sala, comprador, cantidad) llegó dos
+     * veces en pocos segundos — doble clic o reintento de red. 409.
+     */
+    public static function duplicateSubmission() : self
+    {
+        return new self('BINGO_CARD_DUPLICATE_SUBMISSION', 409);
     }
 
     /**

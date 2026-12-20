@@ -20,7 +20,7 @@ export interface PendingCardPayment {
     seller_network: string | null
     commerce_name: string | null
     pending_policy: PendingPaymentPolicy
-    external_player: { name: string; phone: string | null } | null
+    external_player: { name: string; phone: string | null; country_iso2: string | null; game_url: string | null } | null
     card_count: number | null
     payment_amount: number
     currency_code: string | null
@@ -44,9 +44,26 @@ export interface CardPaymentRefundFailure {
     last_attempted_at: string | null
 }
 
+export interface RecentApprovedPayment {
+    id: string
+    room_short_code: string | null
+    seller_name: string | null
+    buyer: string | null
+    phone: string | null
+    country_iso2: string | null
+    game_url: string | null
+    card_count: number | null
+    can_reverse: boolean
+    amount_label: string
+    reviewed_by_role: string | null
+    processed_at: string | null
+}
+
 export interface CardPaymentReviewPageProps {
     title: string
     payments: PendingCardPayment[]
+    /** Aprobados recientes que la comercializadora/admin puede revertir. */
+    recentApproved?: RecentApprovedPayment[]
     refundFailures: CardPaymentRefundFailure[]
     /** Premios suspendidos o con reintentos agotados (solo admin). */
     prizeReviews?: BingoPrizeReview[]

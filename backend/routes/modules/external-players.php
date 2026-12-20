@@ -42,4 +42,5 @@ Route::middleware(['throttle:external-player-game'])
             Route::post('/verify-claim', [ExternalPlayerGameController::class, 'verifyClaim'])->name('verify-claim');
             Route::post('/check-bingo', [ExternalPlayerGameController::class, 'checkBingo'])->name('check-bingo');
         });
+        Route::post('/react', [ExternalPlayerGameController::class, 'react'])->name('react');
     });

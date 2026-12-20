@@ -55,6 +55,11 @@ const GAME_VARIANT_OPTIONS: SelectOption[] = [
   { value: 'BINGO_30', label: 'Speed Bingo 30 bolas (3×3)' }
 ]
 
+const DRAW_PACING_OPTIONS: SelectOption[] = [
+  { value: 'AUTO', label: 'Automático (el sistema canta)' },
+  { value: 'HOST', label: 'En Vivo (el anfitrión/creador canta las bolas)' }
+]
+
 const START_MODE_OPTIONS: SelectOption[] = [
   { value: 'SCHEDULED', label: 'Programado' },
   { value: 'MANUAL', label: 'Manual (sin horario fijo)' }
@@ -411,6 +416,20 @@ function onHostUserNoResults(query: string): void {
       col="col-sm-6 col-md-4 col-lg-3"
       :model-value="(modelValue as any).gameVariant ?? 'BINGO_75'"
       @update:model-value="emit('update:modelValue', { ...modelValue, gameVariant: $event } as any)"
+    />
+
+    <!-- Modo de sorteo: automático o En Vivo (presentador) -->
+    <FormSelect
+      label="Sorteo"
+      name="draw_pacing"
+      :error="(errors as any).drawPacing"
+      :disabled="lockedBySales"
+      :options="DRAW_PACING_OPTIONS"
+      option-value="value"
+      option-label="label"
+      col="col-sm-6 col-md-4 col-lg-3"
+      :model-value="(modelValue as any).drawPacing ?? 'AUTO'"
+      @update:model-value="emit('update:modelValue', { ...modelValue, drawPacing: $event } as any)"
     />
 
     <!-- Tipo Bote -->

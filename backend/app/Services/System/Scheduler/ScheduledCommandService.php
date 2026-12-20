@@ -32,6 +32,8 @@ final class ScheduledCommandService
         'check:expired-bingo-rooms' => '* * * * *',
         'bingo:start-pending-draws' => '* * * * *',
         'bingo:handle-pending-payments-at-start' => '* * * * *',
+        'bingo:expire-external-links' => '0 4 * * *',
+        'bingo:audit-network' => '0 * * * *',
         'validate:transactions' => '*/5 * * * *',
         'bingo:retry-failed-prize-payouts' => '*/5 * * * *',
         'bingo:retry-failed-refunds' => '*/5 * * * *',

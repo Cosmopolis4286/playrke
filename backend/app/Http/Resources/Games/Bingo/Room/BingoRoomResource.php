@@ -158,6 +158,7 @@ class BingoRoomResource extends JsonResource
                 'connection_type_id' => $config->connection_type_id,
                 'game_mode_id' => $config->game_mode_id,
                 'game_variant' => $config->game_variant ?? 'BINGO_75',
+                'draw_pacing' => $config->draw_pacing ?? 'AUTO',
                 'prize_pool_type_id' => $config->prize_pool_type_id,
                 'amount_added_prize_pool' => $config->amount_added_prize_pool,
                 'room_commission' => $config->room_commission,

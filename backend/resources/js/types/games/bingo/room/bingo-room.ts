@@ -130,6 +130,8 @@ export interface BingoRoom {
     readonly room_type_code?: BingoRoomType | null
     /** true si es VIP y quien mira puede gestionar su lista de invitados (creador o admin) */
     readonly can_manage_invitations?: boolean
+    /** Sala En Vivo y el usuario es su presentador (o admin): habilita la consola. */
+    readonly can_present?: boolean
 
     // Usuario que creó la sala (relación creator() sobre creator_user_id).
     readonly created_by?: BingoRoomCreatedBy | null
@@ -314,6 +316,8 @@ export interface BingoRoomFormData {
     connectionType?: number | string | null
     gameMode?: number | string | null
     gameVariant?: BingoGameVariant | null
+    /** AUTO = el sistema canta las bolas; HOST = En Vivo, las canta un presentador. */
+    drawPacing?: 'AUTO' | 'HOST' | null
     prizePoolType?: number | string | null
     allowedCurrencies?: (number | string)[]
     roomsPerCurrency?: boolean

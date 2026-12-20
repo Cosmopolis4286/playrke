@@ -133,7 +133,12 @@ final class BingoCardGenerationService
 
             // Formatear Monto de Venta
             $saleAmount = round($cardCount * $cardOrder['cardPrice'], 2);
-            $exchangeRate = (float) ($cardOrder['exchangeRate'] ?? 1);
+            // Sin tasa no se puede convertir a USD: asumir 1 registraría moneda local
+            // como dólares. Ambos callers (billetera del jugador y POS) la envían.
+            if (empty($cardOrder['exchangeRate']) || (float) $cardOrder['exchangeRate'] <= 0) {
+                throw BingoCardGenerateException::exchangeRateMissing();
+            }
+            $exchangeRate = (float) $cardOrder['exchangeRate'];
             $saleAmountUsd = isset($cardOrder['saleAmountUsd'])
                 ? round((float) $cardOrder['saleAmountUsd'], 3)
                 : $this->toUsdAmount($saleAmount, $exchangeRate);
@@ -292,7 +297,7 @@ final class BingoCardGenerationService
                 );
             }
 
-            return ['room_user_id' => $roomUserId];
+            return ['room_user_id' => $roomUserId, 'lot_id' => (string) $lotID];
         } catch (\App\Exceptions\Domain\DomainException $e) {
             // Errores de dominio con código propio (comprobante, capacidad,
             // etc.) se propagan intactos para que el usuario vea su mensaje

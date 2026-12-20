@@ -4,6 +4,7 @@ use App\Http\Controllers\Games\Bingo\Card\BingoCardController;
 use App\Http\Controllers\Games\Bingo\Config\BingoConfigController;
 use App\Http\Controllers\Games\Bingo\Game\BingoDrawReplayController;
 use App\Http\Controllers\Games\Bingo\Game\BingoGameController;
+use App\Http\Controllers\Games\Bingo\Game\BingoPresenterController;
 use App\Http\Controllers\Games\Bingo\History\PlayerGameHistoryController;
 use App\Http\Controllers\Games\Bingo\Pattern\BingoPatternController;
 use App\Http\Controllers\Games\Bingo\Report\BingoReportController;
@@ -228,7 +229,26 @@ route_group('bingo', 'bingo.', ['auth', 'verified', 'multiPermission:games.bingo
     'user-cards' => ['method' => 'get',  'uri' => '{room}/user-cards',    'action' => 'getUserCards', 'middleware' => ['throttle:bingo-game-read']],
     'check-bingo' => ['method' => 'post', 'uri' => '{room}/check-bingo',   'action' => 'checkBingo', 'middleware' => ['throttle:bingo-check-bingo']],
     'view-card' => ['method' => 'get',  'uri' => '{room}/card/{card}',   'action' => 'viewCard', 'middleware' => ['throttle:bingo-game-read']],
+    'react' => ['method' => 'post', 'uri' => '{room}/react',         'action' => 'react', 'middleware' => ['throttle:bingo-game-read']],
 ]);
+
+/*
+ * BINGO EN VIVO — consola del presentador (salas con draw_pacing = HOST).
+ * Solo 'auth': la autorización (anfitrión de la sala o admin) la hace
+ * BingoPresenterService, porque el presentador no tiene por qué tener cartones.
+ */
+Route::middleware(['auth', 'verified'])
+    ->prefix('bingo-presenter/{room}')
+    ->name('bingo-presenter.')
+    ->controller(BingoPresenterController::class)
+    ->group(function() {
+        Route::get('', 'console')->name('console');
+        Route::get('state', 'state')->middleware('throttle:bingo-game-read')->name('state');
+        Route::post('next', 'next')->middleware('throttle:60,1')->name('next');
+        Route::post('pause', 'pause')->middleware('throttle:60,1')->name('pause');
+        Route::post('resume', 'resume')->middleware('throttle:60,1')->name('resume');
+        Route::post('announce', 'announce')->middleware('throttle:30,1')->name('announce');
+    });
 
 // Solo disponible en entorno local — utilidades de desarrollo
 if (app()->environment('local')) {
@@ -291,6 +311,30 @@ route_group('bingo/card-payments', 'bingo-card-payments.', ['auth', 'multiPermis
     'proof' => ['method' => 'get',  'uri' => '{payment}/proof', 'action' => 'proof'],
     'approve' => ['method' => 'post', 'uri' => '{payment}/approve', 'action' => 'approve'],
     'reject' => ['method' => 'post', 'uri' => '{payment}/reject',  'action' => 'reject'],
+    'reverse' => ['method' => 'post', 'uri' => '{payment}/reverse', 'action' => 'reverse'],
+]);
+
+/*
+ * Cierre de caja diario por vendedor (ver BingoCashClosingController).
+ */
+route_group('bingo/cash-closings', 'bingo-cash-closings.', ['auth', 'multiPermission:games.manage,games.bingo.payments.review'], \App\Http\Controllers\Games\Bingo\Payment\BingoCashClosingController::class, [
+    'index' => ['method' => 'get', 'uri' => '', 'action' => 'index'],
+    'close' => ['method' => 'post', 'uri' => '', 'action' => 'close'],
+]);
+
+/*
+ * Remesas de la agencia a su comercializadora (ver BingoRemittanceController):
+ * la agencia declara, la comercializadora confirma o disputa, admin solo lee.
+ * Mismo permiso que la cola de pagos; el alcance fino vive en el controlador.
+ */
+route_group('bingo/remittances', 'bingo-remittances.', ['auth', 'multiPermission:games.manage,games.bingo.payments.review'], \App\Http\Controllers\Games\Bingo\Payment\BingoRemittanceController::class, [
+    'index' => ['method' => 'get', 'uri' => '', 'action' => 'index'],
+    'store' => ['method' => 'post', 'uri' => '', 'action' => 'store'],
+    'proof' => ['method' => 'get', 'uri' => '{remittance}/proof', 'action' => 'proof'],
+    'confirm' => ['method' => 'post', 'uri' => '{remittance}/confirm', 'action' => 'confirm'],
+    'dispute' => ['method' => 'post', 'uri' => '{remittance}/dispute', 'action' => 'dispute'],
+    'account-store' => ['method' => 'post', 'uri' => 'accounts', 'action' => 'accountStore'],
+    'account-toggle' => ['method' => 'patch', 'uri' => 'accounts/{account}/toggle', 'action' => 'accountToggle'],
 ]);
 
 /*

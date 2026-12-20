@@ -272,6 +272,7 @@ class BingoRoomAutomaticRequest extends BaseRequest
             $allowedCurrencies = $this->validateCurrencies($validator);
             $this->validateFixedRoundPrizes($validator, $allowedCurrencies);
             $this->validatePercentageSum($validator);
+            $this->validatePrizePoolShare($validator);
         });
     }
 
@@ -503,6 +504,27 @@ class BingoRoomAutomaticRequest extends BaseRequest
                 'moveFreeSpaceMode',
                 'Mover la casilla libre requiere permitir cartón personalizado.',
             );
+        }
+    }
+
+    /**
+     * RKE + sala + jackpot + red comercial no puede superar 100: el bote de
+     * premios de cada venta sería negativo (ver BingoPrizePoolShareGuard).
+     */
+    private function validatePrizePoolShare($validator) : void
+    {
+        if ($validator->errors()->has('roomCommn') || $validator->errors()->has('jackpotPct')) {
+            return;
+        }
+
+        $message = \App\Domains\Games\Bingo\Services\Room\BingoPrizePoolShareGuard::violationMessage(
+            (float) ($this->input('roomCommn') ?? 0),
+            (float) ($this->input('jackpotPct') ?? 0),
+            $this->route('room')?->creator_user_id ?? $this->user()?->id,
+        );
+
+        if ($message !== null) {
+            $validator->errors()->add('percentageSum', $message);
         }
     }
 

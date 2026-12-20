@@ -137,6 +137,8 @@ final class BingoCardGenerateService
 
         $cardPriceUsd = $this->toUsdAmount($cardPrice, $exchangeRate);
 
+        $this->assertSellerExposure((string) Auth::id(), round($cardPriceUsd * $dto->cardCount, 3));
+
         // Efectivo no trae comprobante (null): no hay referencia que deduplicar.
         $receiptNumber = trim($dto->receiptNumber) !== ''
             ? $this->normalizeReceiptNumber($dto->receiptNumber)
@@ -187,7 +189,25 @@ final class BingoCardGenerateService
         //    chequeo de duplicado antes de que ninguno comiteara. Sin
         //    comprobante (efectivo) no hay nada que deduplicar.
         if ($receiptNumber === null) {
-            $result = $this->runSaleTransaction($cardOrder);
+            // Efectivo: sin comprobante no hay dedupe natural, y un doble clic o
+            // un reintento de red registraba (y cobraba comisión por) dos ventas.
+            // Una venta idéntica dentro de la misma ventana se rechaza.
+            $dedupeKey = 'bingo:pos-dedupe:' . sha1(implode('|', [
+                Auth::id(), $room->id, preg_replace('/\D+/', '', (string) $dto->playerPhone), $dto->cardCount, $dto->paymentMethod,
+            ]));
+
+            if (! Cache::add($dedupeKey, 1, 8)) {
+                throw BingoCardGenerateException::duplicateSubmission();
+            }
+
+            try {
+                $result = $this->runSaleUnderExposureLock($cardOrder);
+            } catch (Throwable $e) {
+                // La venta no se registró: el vendedor puede reintentar de inmediato.
+                Cache::forget($dedupeKey);
+
+                throw $e;
+            }
         } else {
             $networkUserIds = $commerceModel->networkUserIds();
             $lock = Cache::lock('bingo:receipt:' . $commerce . ':' . sha1($receiptNumber), 30);
@@ -199,7 +219,7 @@ final class BingoCardGenerateService
             try {
                 $this->assertReceiptNotUsed($receiptNumber, $networkUserIds);
 
-                $result = $this->runSaleTransaction($cardOrder);
+                $result = $this->runSaleUnderExposureLock($cardOrder);
             } finally {
                 $lock->release();
             }
@@ -655,7 +675,7 @@ final class BingoCardGenerateService
      *                                   count($customMatrices) debe ser === $cardCount. Cada elemento es el mismo shape
      *                                   que BingoVariant::generateCardMatrix. Se valida cada matriz individualmente.
      */
-    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null) : array
+    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null) : array
     {
         $userId = $this->userContext->resolveUserId();
 
@@ -722,6 +742,13 @@ final class BingoCardGenerateService
         $priceInfo = $this->getPlayerCardPrice($roomId, $userId, $currencyId);
         $basePrice = $priceInfo['card_price'];
 
+        // Precio que el jugador vio al confirmar (opcional): si la tasa o el precio
+        // cambiaron desde entonces no se le cobra un monto distinto sin avisarle.
+        // Sin el dato (clientes antiguos) se cobra el precio vigente, como antes.
+        if ($expectedCardPrice !== null && abs($expectedCardPrice - (float) $basePrice) > 0.005) {
+            throw BingoCardGenerateException::priceChanged($expectedCardPrice, (float) $basePrice);
+        }
+
         // Precio de cartones personalizados según la modalidad configurada en la sala
         // (custom_card_mode). Solo aplica a cartones con matrices enviadas (los sin
         // matriz se generan al azar → siempre precio base).
@@ -780,35 +807,54 @@ final class BingoCardGenerateService
             'saleChannel' => $isDemo ? 'demo' : 'wallet',
         ];
 
+        // Doble clic o reintento de red: la misma compra dentro de la ventana corta
+        // se rechaza (cada una pasaría la validación de saldo y se cobraría dos
+        // veces). Sala demo no cobra, no hace falta.
+        $dedupeKey = null;
+        if (! $isDemo) {
+            $dedupeKey = 'bingo:player-dedupe:' . sha1(implode('|', [
+                $userId, $roomId, $cardCount, $currencyId, json_encode($customMatrices),
+            ]));
+
+            if (! Cache::add($dedupeKey, 1, 5)) {
+                throw BingoCardGenerateException::duplicatePurchase();
+            }
+        }
+
         // Generar cartones y debitar wallet en una sola transacción atómica.
         // Si recordCardPurchase falla, generateInTransaction se revierte y el jugador
         // no queda con cartones sin pago.
         $description = "Compra de {$cardCount} cartón(es) — Sala {$room->uuid_code}";
         $newBalance = null;
-        DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $roomId, $userId, $isDemo, &$newBalance) {
-            $this->cardGenerationService->generateInTransaction($cardOrder);
-            if ($isDemo) {
-                $newBalance = (float) $playerWallet->getPlayableBalance();
+        try {
+            DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $userId, $isDemo, &$newBalance) {
+                $generated = $this->cardGenerationService->generateInTransaction($cardOrder);
+                if ($isDemo) {
+                    $newBalance = (float) $playerWallet->getPlayableBalance();
 
-                return;
-            }
-            $purchase = $this->walletService->recordCardPurchase($playerWallet->id, $totalAmount, $description);
-            $newBalance = (float) $purchase['wallet']->getPlayableBalance();
+                    return;
+                }
+                $purchase = $this->walletService->recordCardPurchase($playerWallet->id, $totalAmount, $description);
+                $newBalance = (float) $purchase['wallet']->getPlayableBalance();
 
-            // Propagar el desglose bono/real al lote recién creado para poder
-            // reembolsar proporcionalmente si la sala se cancela (ver
-            // WalletService::recordRefund() y BingoCardLotRefundJob). Solo un
-            // lote se crea por llamada (createCardLot() en generateCards()),
-            // así que el más reciente para esta sala+usuario dentro de esta
-            // misma transacción es inequívocamente el que se acaba de generar.
-            if ($purchase['bonus_spent'] > 0) {
-                \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $roomId)
-                    ->where('user_id', $userId)
-                    ->latest('created_at')
-                    ->first()
-                    ?->update(['bonus_amount' => $purchase['bonus_spent']]);
+                // Propagar el desglose bono/real al lote recién creado para poder
+                // reembolsar proporcionalmente si la sala se cancela (ver
+                // WalletService::recordRefund() y BingoCardLotRefundJob). Se actualiza
+                // POR ID del lote que devolvió la generación: buscar «el más reciente
+                // del jugador» era ambiguo con dos compras en el mismo segundo.
+                if ($purchase['bonus_spent'] > 0) {
+                    \App\Domains\Games\Bingo\Models\Card\BingoCardLot::whereKey($generated['lot_id'])
+                        ->update(['bonus_amount' => $purchase['bonus_spent']]);
+                }
+            });
+        } catch (Throwable $e) {
+            // La compra no se registró: el jugador puede reintentar de inmediato.
+            if ($dedupeKey !== null) {
+                Cache::forget($dedupeKey);
             }
-        });
+
+            throw $e;
+        }
 
         // Emitir evento de actualización de sala via WebSocket (fuera de la transacción)
         $fresh = $this->broadcastRoomUpdated($roomId, toOthers: true);
@@ -881,6 +927,32 @@ final class BingoCardGenerateService
      * sala y este usuario — misma intersección que ya arma el selector de
      * países (getAvailableCountries). Antes solo se validaba en el frontend.
      */
+    /**
+     * Tope de ventas sin confirmar por vendedor (bingo.seller_max_unreviewed_usd).
+     * Cuenta lo ya vendido a compradores externos con pago PENDING más esta venta.
+     */
+    private function assertSellerExposure(string $sellerUserId, float $newSaleUsd) : void
+    {
+        $cap = (float) config('bingo.seller_max_unreviewed_usd', 0);
+
+        if ($cap <= 0) {
+            return;
+        }
+
+        $pendingUsd = (float) DB::table('bingo_card_payments as p')
+            ->join('bingo_card_lots as l', 'l.id', '=', 'p.card_lot_id')
+            ->where('p.seller_user_id', $sellerUserId)
+            ->where('p.payment_status', 'PENDING')
+            ->whereNull('p.deleted_at')
+            ->where('l.status', 'ACTIVE')
+            ->selectRaw('COALESCE(SUM(l.sale_amount / NULLIF(l.exchange_rate, 0)), 0) as usd')
+            ->value('usd');
+
+        if ($pendingUsd + $newSaleUsd > $cap) {
+            throw BingoCardGenerateException::sellerExposureExceeded();
+        }
+    }
+
     private function assertCountryAllowed(string $roomId, int|string $userId, string $countryId) : void
     {
         $allowed = collect($this->getAvailableCountries($roomId, (string) $userId)['countries'] ?? [])
@@ -1385,6 +1457,41 @@ final class BingoCardGenerateService
     /**
      * @return array{type: string, message: string, playerLink: string|null, paymentStatus: string}
      */
+    /**
+     * Serializa las ventas de UN vendedor mientras haya tope de exposición.
+     *
+     * El chequeo previo (assertSellerExposure en la fase de validación) no
+     * bastaba: dos ventas simultáneas del mismo vendedor leían el mismo
+     * pendiente y ambas pasaban. Aquí se toma un lock por vendedor, se
+     * re-evalúa el tope con el estado ya comprometido por la venta anterior y
+     * se ejecuta la transacción; el lock se libera tras el commit. Sin tope
+     * configurado no hay lock ni costo. Solo se serializan las ventas del mismo
+     * vendedor (otros vendedores no se bloquean entre sí).
+     */
+    private function runSaleUnderExposureLock(array $cardOrder) : array
+    {
+        if ((float) config('bingo.seller_max_unreviewed_usd', 0) <= 0) {
+            return $this->runSaleTransaction($cardOrder);
+        }
+
+        $sellerId = (string) Auth::id();
+        $lock = Cache::lock('bingo:seller-exposure:' . $sellerId, 30);
+
+        try {
+            $lock->block(10);
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            throw BingoCardGenerateException::sellerBusy();
+        }
+
+        try {
+            $this->assertSellerExposure($sellerId, (float) $cardOrder['saleAmountUsd']);
+
+            return $this->runSaleTransaction($cardOrder);
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function runSaleTransaction(array $cardOrder) : array
     {
         return DB::transaction(function() use ($cardOrder) {

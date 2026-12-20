@@ -38,6 +38,14 @@ class BingoPatternSeeder extends Seeder
             ['num_id' => 15, 'type_pattern' => 'UNIQUE',   'name' => 'DIAGONAL B1-O5',   'boxes' => 'B1;I2;G4;O5',     'status' => 'ACTIVE'],
             ['num_id' => 16, 'type_pattern' => 'UNIQUE',   'name' => 'DIAGONAL B5-O1',   'boxes' => 'B5;I4;G2;O1',     'status' => 'ACTIVE'],
             ['num_id' => 17, 'type_pattern' => 'MULTIPLE', 'name' => 'DIAGONALES',       'boxes' => '15;16',            'status' => 'ACTIVE'],
+            // Patrones temáticos (num_id 18-24). La casilla libre N3 no se lista, igual que arriba.
+            ['num_id' => 18, 'type_pattern' => 'UNIQUE',   'name' => 'ESQUINAS',         'boxes' => 'B1;B5;O1;O5',                                                  'status' => 'ACTIVE'],
+            ['num_id' => 19, 'type_pattern' => 'UNIQUE',   'name' => 'MARCO',            'boxes' => 'B1;B2;B3;B4;B5;I1;I5;N1;N5;G1;G5;O1;O2;O3;O4;O5',              'status' => 'ACTIVE'],
+            ['num_id' => 20, 'type_pattern' => 'UNIQUE',   'name' => 'EQUIS (X)',        'boxes' => 'B1;I2;G4;O5;B5;I4;G2;O1',                                      'status' => 'ACTIVE'],
+            ['num_id' => 21, 'type_pattern' => 'UNIQUE',   'name' => 'LETRA T',          'boxes' => 'B1;I1;N1;G1;O1;N2;N4;N5',                                      'status' => 'ACTIVE'],
+            ['num_id' => 22, 'type_pattern' => 'UNIQUE',   'name' => 'LETRA L',          'boxes' => 'B1;B2;B3;B4;B5;I5;N5;G5;O5',                                   'status' => 'ACTIVE'],
+            ['num_id' => 23, 'type_pattern' => 'UNIQUE',   'name' => 'CRUZ',             'boxes' => 'N1;N2;N4;N5;B3;I3;G3;O3',                                      'status' => 'ACTIVE'],
+            ['num_id' => 24, 'type_pattern' => 'UNIQUE',   'name' => 'DIAMANTE',         'boxes' => 'N1;I2;G2;B3;O3;I4;G4;N5',                                      'status' => 'ACTIVE'],
         ];
 
         // num_id es la clave estable de búsqueda (user_id=NULL → patrones de sistema).

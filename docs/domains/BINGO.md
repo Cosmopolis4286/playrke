@@ -46,3 +46,13 @@ Los controladores HTTP se encuentran fuera del dominio, en `backend/app/Http/Con
 - [Preparación para lanzamiento](../guides/RELEASE_READINESS.md)
 
 Este documento reemplaza el antiguo checklist de migración del dominio, que describía como pendientes directorios y capas que ya existen en la estructura actual.
+## Bingo En Vivo (presentador)
+
+Al crear una sala se elige **Sorteo**: *Automático* (el sistema canta una bola cada `time_chip` segundos) o *En Vivo* (`draw_pacing = HOST`).
+
+- **Quién presenta:** el anfitrión (`host_user_id`) o, si no hay, el creador de la sala; también un admin. Entra por la consola `/bingo-presenter/{sala}` (botón del micrófono en el resumen de salas).
+- **Bolas sorteadas a mano:** el presentador sortea físicamente (bolillero) y marca en el tablero la bola que salió; tras confirmarla, el servidor la **valida** (rango de la variante, no repetida, una pendiente a la vez), la **audita** (`presenter_ball` en `bingo_room_audits`, con quién y cuándo) y la emite a todos a la vez (`BingoNumberCalled`). Existe un botón secundario "Sortear con el sistema" (CSPRNG). Detección de ganadores, premios, jackpot y cierre son los mismos del modo automático.
+- **Confianza:** con bolas manuales el resultado depende del presentador; la mitigación es la trazabilidad (auditoría y repetición del sorteo) y que presente el anfitrión/creador de la sala o un admin. No hay deshacer: un error se corrige anulando el sorteo desde administración antes de que haya premios.
+- **Jugadores en vivo:** reciben cada bola por el canal de la sala; la pantalla de juego muestra la pausa del presentador y sus avisos de texto (`BingoPresenterUpdated`).
+- **Protecciones:** mínimo entre bolas (`bingo.host_min_gap_seconds`); la pausa descarta la bola pendiente. Por defecto la sala **espera indefinidamente** al presentador (`bingo.host_idle_auto_seconds = 0`): que el sistema sortee solo contradiría lo que se ve en cámara. Con un valor > 0 el servidor retoma el sorteo automático tras ese tiempo sin respuesta.
+- **Fuera de alcance:** emisión de audio/video (se acompaña con un stream externo), deshacer una bola, plantillas de salas automáticas con modo En Vivo.

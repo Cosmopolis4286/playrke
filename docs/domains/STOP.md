@@ -1,0 +1,106 @@
+# Stop (Basta / Tutti Frutti) — diseño
+
+> Estado: **propuesta de diseño**, aún sin implementar. El código versionado prevalece sobre este documento.
+
+Juego de habilidad en tiempo real: sale una letra, todos escriben una palabra por categoría y se puntúa por palabras válidas, únicas y rapidez. No hay azar en el resultado, solo en la letra inicial, que es igual para todos.
+
+## 1. Mecánica de una ronda
+
+1. El servidor elige una **letra** y entre 5 y 8 **categorías**.
+2. Cuenta regresiva de 3 s y arranca el reloj de ronda (60–90 s).
+3. Cada jugador escribe una palabra por categoría. Las respuestas se guardan en servidor mientras se escriben, para sobrevivir a desconexiones.
+4. La ronda termina cuando:
+   - un jugador pulsa **¡STOP!** (solo con todas las categorías llenas), o
+   - se agota el reloj.
+   Tras STOP, los demás tienen 5 s de gracia.
+5. **Validación** de cada respuesta (sección 3).
+6. **Puntuación** y ranking de la ronda; después, la siguiente. Una partida tiene entre 5 y 10 rondas.
+
+### Puntuación por categoría
+
+| Caso | Puntos |
+|---|---|
+| Palabra válida y única | 100 |
+| Palabra válida repetida con otro jugador | 50 |
+| Palabra válida y nadie más respondió esa categoría | 150 |
+| Vacía o inválida | 0 |
+| Bonus al primero en pulsar STOP con todo válido | +25 |
+| Penalización por STOP con respuestas inválidas | −25 |
+
+Los valores son configurables por sala.
+
+## 2. Modos de juego
+
+| Modo | Funcionamiento | Objetivo |
+|---|---|---|
+| Clásico | 5–10 rondas, gana el mayor puntaje total | Modo base |
+| Duelo 1v1 | Emparejado por nivel (ELO), 3 rondas | Retención diaria y ranking |
+| Torneo por eliminación | 16–64 jugadores; el último de cada mesa sale | Premios y eventos |
+| Equipos / Clanes | Los puntos de cada miembro suman al equipo (p. ej. agencia vs agencia) | Viralidad y red comercial |
+| Relámpago | 30 s por ronda, pocas categorías | Móvil, partidas rápidas |
+| Difícil | Letras raras (K, Ñ, X, W) y categorías complejas | Jugadores avanzados |
+| Temático | Categorías de fútbol, música, país o marca | Patrocinadores |
+| Diario | Misma letra y categorías para todos; ranking del día | Hábito y retorno |
+| Anfitrión en vivo | Un presentador elige categorías y comenta en directo | Streaming y regalos |
+| Sala privada | Acceso por código | Crecimiento orgánico |
+
+## 3. Validación de respuestas
+
+Es la parte crítica del diseño. Se aplica en capas:
+
+1. **Normalización:** minúsculas, sin tildes, sin espacios dobles.
+2. **Regla de letra:** la palabra debe empezar por la letra de la ronda.
+3. **Diccionario por categoría:** si está, es válida de inmediato.
+4. **Votación de jugadores:** si no está, los demás la votan durante 5 s; mayoría simple la valida.
+5. **Aprendizaje:** una palabra aprobada varias veces entra al diccionario; una rechazada varias veces se veta.
+6. **Moderación:** los casos disputados recurrentes pasan a una cola de revisión del administrador.
+7. **Antifraude:** respuestas copiadas, bots, tiempos imposibles y colusión entre cuentas.
+
+La votación excluye a quien escribió la palabra y se descarta si participan menos de N jugadores (configurable).
+
+## 4. Arquitectura propuesta
+
+Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRIVIA_ARCHITECTURE.md](TRIVIA_ARCHITECTURE.md)).
+
+- **Modelos:** `StopRoom`, `StopGame`, `StopRound`, `StopAnswer`, `StopCategory`, `StopWord` (diccionario), `StopScore`, `StopSkillRating`.
+- **Servicios:** motor de juego, puntuación, validación, ranking, premios y reembolsos.
+- **Eventos (websocket):** `RoundStarted`, `StopPressed`, `RoundValidated`, `ScoreUpdated`, `GameFinished`.
+- **Reutilización:**
+  - `SkillRatingService` para el ELO.
+  - `PrizeDistributionService` para repartir premios.
+  - `TriviaRoomRefundService` como modelo del reembolso.
+  - Salas con equipos, billetera y reacciones de la sala en vivo.
+- **Estado de la ronda** en Redis con temporizadores del lado del servidor; respuestas persistidas en base al validar.
+- **Concurrencia de STOP:** se resuelve en servidor con orden estricto (operación atómica en Redis), para que dos pulsaciones casi simultáneas tengan un único ganador.
+- **Frontend:** página `Games/Stop/Game` con tablero de categorías, cuenta regresiva y vista de revisión con votación.
+
+## 5. Monetización
+
+- Cuota de inscripción en Clásico, Duelo y Torneo, con comisión de la casa; el resto va a premios.
+- Salas patrocinadas en modo Temático.
+- Cosméticos (marcos, avatares) sin ventaja de juego.
+- Pase de temporada con ligas.
+- Power-ups solo en modos casuales, nunca en torneos con premio.
+
+> **Aviso legal:** torneos de habilidad con cuota y premio en efectivo pueden estar regulados como concursos o apuestas según el país. Requiere revisión legal antes de activar premios en dinero. La alternativa segura es empezar con premios fijos o patrocinados.
+
+## 6. Plan por fases
+
+| Fase | Alcance |
+|---|---|
+| 1 (MVP, 3–4 semanas) | Clásico y Sala privada; validación por diccionario y votación; premios en la billetera |
+| 2 | Duelo con ELO, Diario y Relámpago |
+| 3 | Torneos, Equipos y Temático patrocinado |
+| 4 | Anfitrión en vivo y regalos virtuales |
+
+## 7. Riesgos
+
+- **Diccionario en español:** sembrarlo con calidad es la tarea más laboriosa.
+- **Trampas:** bots que consultan diccionarios y colusión; requiere tiempo mínimo por ronda y detección de patrones.
+- **Latencia y justicia del STOP:** ver concurrencia en la sección 4.
+- **Legal:** ver aviso de la sección 5.
+
+## 8. Decisiones abiertas
+
+1. ¿Se arranca con el MVP de la Fase 1 (Clásico con premios en la billetera)?
+2. ¿Los primeros torneos llevan cuota y premio en dinero, o son gratuitos con premios patrocinados mientras se valida lo legal?

@@ -272,6 +272,9 @@ final class BingoRoomController extends Controller
             // Billetera con la que paga (moneda). Sin ella, la de más saldo
             // entre las monedas que la sala acepta.
             'currency_id' => 'sometimes|nullable|string|max:20',
+            // Precio unitario que el jugador vio al confirmar (opcional). Si cambió,
+            // la compra se rechaza con 409 y el cliente muestra el nuevo precio.
+            'expected_card_price' => 'sometimes|nullable|numeric|min:0',
         ]);
 
         $customNumbers = $request->input('custom_numbers');
@@ -287,6 +290,7 @@ final class BingoRoomController extends Controller
                 $cardCount,
                 $customNumbers,
                 $request->input('currency_id'),
+                $request->filled('expected_card_price') ? (float) $request->input('expected_card_price') : null,
             ),
         );
     }

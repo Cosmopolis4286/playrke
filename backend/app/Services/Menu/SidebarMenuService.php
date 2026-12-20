@@ -81,6 +81,17 @@ class SidebarMenuService
                     'permission' => 'games.bingo.payments.review',
                     'badge_counter' => 'pendingBingoCardPaymentsCount',
                 ],
+                'cash_closings' => [
+                    'title' => 'Cierre de caja',
+                    'route' => 'bingo-cash-closings.index',
+                    'permission' => 'games.bingo.payments.review',
+                ],
+                'agency_remittances' => [
+                    'title' => 'Remesas',
+                    'route' => 'bingo-remittances.index',
+                    // Agencia: declara lo que remite; comercializadora: confirma.
+                    'permission' => 'games.bingo.payments.review',
+                ],
                 'my_games' => [
                     'title' => 'Mis Partidas',
                     'route' => 'bingo.my-games',
@@ -763,7 +774,8 @@ class SidebarMenuService
             return $query->count();
         }
 
-        $network = \App\Models\Roles\Commerce::where('user_id', $user->id)->first()?->networkUserIds();
+        $network = \App\Models\Roles\Commerce::where('user_id', $user->id)->first()?->networkUserIds()
+            ?? \App\Models\Roles\Subsidiary::where('user_id', $user->id)->first()?->networkUserIds();
 
         return $network ? $query->whereIn('seller_user_id', $network)->count() : 0;
     }

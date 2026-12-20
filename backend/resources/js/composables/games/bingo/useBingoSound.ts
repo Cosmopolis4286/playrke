@@ -16,10 +16,10 @@ type SoundKey = 'next' | 'select' | 'winner' | 'tick'
 
 const BASE = '/sounds/bingo/'
 const FILES: Record<SoundKey, string> = {
-  next:   `${BASE}next.mp3`,
+  next: `${BASE}next.mp3`,
   select: `${BASE}select.mp3`,
   winner: `${BASE}winner.mp3`,
-  tick:   `${BASE}select.mp3`,
+  tick: `${BASE}select.mp3`
 }
 
 // Estado compartido entre todas las instancias del composable.
@@ -64,7 +64,7 @@ export function useBingoSound() {
     set: (v) => {
       _muted.value = v
       localStorage.setItem('bingo_sound_muted', v ? '1' : '0')
-    },
+    }
   })
 
   function toggleMute() { muted.value = !muted.value }
@@ -81,10 +81,35 @@ export function useBingoSound() {
   /** Tick corto para los últimos segundos de la cuenta regresiva */
   function playTick() { play('tick', _volume.value * 0.4) }
 
+  /**
+   * Aviso "te falta 1": dos tonos ascendentes sintetizados (sin archivo de audio).
+   * Respeta silencio y volumen; si el navegador aún no permite audio, no hace nada.
+   */
+  function playNear() {
+    if (_muted.value || typeof window === 'undefined') return
+    try {
+      const Ctx = window.AudioContext
+      if (!Ctx) return
+      const ctx = new Ctx()
+      const gain = ctx.createGain()
+      gain.gain.value = Math.max(0, Math.min(1, _volume.value)) * 0.25
+      gain.connect(ctx.destination)
+      ;[660, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator()
+        osc.type = 'sine'
+        osc.frequency.value = freq
+        osc.connect(gain)
+        osc.start(ctx.currentTime + i * 0.14)
+        osc.stop(ctx.currentTime + i * 0.14 + 0.12)
+      })
+      setTimeout(() => { void ctx.close() }, 600)
+    } catch { /* audio no disponible: el aviso visual basta */ }
+  }
+
   /** Precargar todos los sonidos (llamar en onMounted) */
   function preload() {
     for (const k of Object.keys(FILES) as SoundKey[]) _getAudio(k)
   }
 
-  return { muted, toggleMute, playNext, playSelect, playWinner, playTick, preload }
+  return { muted, toggleMute, playNext, playSelect, playWinner, playTick, playNear, preload }
 }
