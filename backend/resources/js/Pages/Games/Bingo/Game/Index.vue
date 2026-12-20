@@ -335,7 +335,7 @@ const _stopTickWatch = watch(drawStartingSecs, (s) => { if (s > 0 && s <= 5) pla
 // Estado de compra/premios del jugador externo, al día sin recargar.
 const externalStatus = useExternalPlayerStatus({
   apiBase,
-  initial: props.externalPlayer?.status ?? null,
+  initial: props.externalPlayer?.status ?? null
 })
 
 const claimVerificationRequired = ref(props.externalPlayer?.claim_verification_required ?? false)
@@ -356,6 +356,11 @@ const { handleBingoDetected, retryClaim, claimingBingo } = useBingoDetection({
   },
   onBingoError: (err: unknown) => {
     const data = (err as { response?: { status?: number, data?: { code?: string } } }).response
+    if (data?.status === 403 && data.data?.code === 'account_required') {
+      // Comprador ya convertido: el reclamo es desde su cuenta.
+      toast.warning('Ya tienes una cuenta: inicia sesión para cantar BINGO.', { timeout: 8000 })
+      return
+    }
     if (data?.status === 403 && data.data?.code === 'claim_verification_required') {
       claimVerificationRequired.value = true
       toast.warning('Confirma los últimos 4 dígitos de tu teléfono para cantar BINGO.', { timeout: 6000 })
