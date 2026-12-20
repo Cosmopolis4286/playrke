@@ -28,6 +28,7 @@
             :key="player.id"
             :player="player"
             :busy="busyId === player.id"
+            :abilities="abilities"
             @toggle-block="handleToggleBlock"
             @regenerate-link="handleRegenerateLink"
             @reactivate="handleReactivate"
@@ -63,6 +64,8 @@ defineProps<{
   loading: boolean
   games: GameOption[]
   hierarchy: HierarchyOptions
+  /** Acciones permitidas al usuario; ausente = todas (compatibilidad). */
+  abilities?: { manage: boolean, block: boolean, regenerate_link: boolean }
 }>()
 
 const emit = defineEmits<{

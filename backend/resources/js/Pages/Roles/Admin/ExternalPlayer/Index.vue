@@ -20,6 +20,7 @@
               :loading="loading"
               :games="props.games"
               :hierarchy="props.hierarchy"
+              :abilities="props.abilities"
               @search="handleSearch"
               @search-debounced="handleSearchDebounced"
               @page-change="goToPage"
@@ -61,6 +62,7 @@ const props = defineProps<{
   games: GameOption[]
   hierarchy: HierarchyOptions
   canDelegateLinkRenewal?: boolean
+  abilities?: { manage: boolean, block: boolean, regenerate_link: boolean }
 }>()
 
 const breadcrumbItems = [

@@ -64,7 +64,7 @@
         <i class="fas fa-user-check mr-1"></i>Convertido
       </span>
       <button
-        v-if="player.status === 'INACTIVE'"
+        v-if="can.manage && player.status === 'INACTIVE'"
         v-tooltip="'Reactivar jugador expirado y renovar su link'"
         class="btn btn-sm btn-outline-primary"
         :disabled="busy"
@@ -73,7 +73,7 @@
         <i class="fas fa-rotate-right"></i> Reactivar
       </button>
       <button
-        v-if="!player.converted_user"
+        v-if="can.manage && !player.converted_user"
         v-tooltip="'Crea una cuenta registrada (rol Jugador) para este comprador'"
         class="btn btn-sm btn-outline-info"
         :disabled="busy"
@@ -82,7 +82,7 @@
         <i class="fas fa-user-plus"></i> Convertir a usuario
       </button>
       <button
-        v-if="player.status !== 'BLOCKED'"
+        v-if="can.regenerateLink && player.status !== 'BLOCKED'"
         v-tooltip="'Invalida el link actual y genera uno nuevo, sin bloquear al jugador'"
         class="btn btn-sm btn-outline-secondary"
         :disabled="busy"
@@ -91,6 +91,7 @@
         <i class="fas fa-rotate"></i> Regenerar link
       </button>
       <button
+        v-if="can.block"
         class="btn btn-sm"
         :class="player.status === 'BLOCKED' ? 'btn-outline-success' : 'btn-outline-danger'"
         :disabled="busy"
@@ -114,7 +115,15 @@ const toast = useToast()
 const props = defineProps<{
   player: ExternalPlayer
   busy: boolean
+  abilities?: { manage: boolean, block: boolean, regenerate_link: boolean }
 }>()
+
+// Sin la prop se muestran todas las acciones (el servidor sigue autorizando).
+const can = computed(() => ({
+  manage: props.abilities?.manage ?? true,
+  block: props.abilities?.block ?? true,
+  regenerateLink: props.abilities?.regenerate_link ?? true,
+}))
 
 defineEmits<{
   (e: 'toggle-block', player: ExternalPlayer): void
