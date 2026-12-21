@@ -7,6 +7,7 @@ use App\Http\Controllers\Games\Bingo\Game\BingoGameController;
 use App\Http\Controllers\Games\Bingo\Game\BingoPresenterController;
 use App\Http\Controllers\Games\Bingo\History\PlayerGameHistoryController;
 use App\Http\Controllers\Games\Bingo\Pattern\BingoPatternController;
+use App\Http\Controllers\Games\Bingo\Report\BingoPlayerMetricsController;
 use App\Http\Controllers\Games\Bingo\Report\BingoReportController;
 use App\Http\Controllers\Games\Bingo\Room\BingoRoomAutomaticController;
 use App\Http\Controllers\Games\Bingo\Room\BingoRoomController;
@@ -87,6 +88,22 @@ Route::get('bingo-rooms/{room}/stats', BingoRoomStatsController::class)
 Route::get('bingo-rooms/{room}/cards/custom-stats', BingoRoomCustomCardStatsController::class)
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.cards.custom-stats');
+
+// LTV de los jugadores y compras rechazadas de la sala (métricas de venta).
+Route::get('bingo-rooms/{room}/players/metrics', [BingoPlayerMetricsController::class, 'roomPlayers'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.players.metrics');
+Route::get('bingo-rooms/{room}/purchase-attempts', [BingoPlayerMetricsController::class, 'roomAttempts'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.purchase-attempts');
+
+// Reporte global (solo administración): LTV de jugadores y ventas perdidas.
+Route::get('bingo/player-metrics', [BingoPlayerMetricsController::class, 'page'])
+    ->middleware(['auth', 'multiPermission:games.manage'])
+    ->name('bingo.player-metrics');
+Route::get('bingo/player-metrics-data', [BingoPlayerMetricsController::class, 'globalData'])
+    ->middleware(['auth', 'multiPermission:games.manage'])
+    ->name('bingo.player-metrics-data');
 
 /*
  * ====================================

@@ -1,0 +1,219 @@
+<script setup lang="ts">
+/**
+ * Pestaña «Métricas» de la sala: cartones personalizados/dorados y recargos,
+ * LTV de los jugadores y compras rechazadas (venta perdida).
+ */
+import { watchEffect } from 'vue'
+import { useBingoRoomMetrics } from '@js/composables/games/bingo/room/useBingoRoomMetrics'
+import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
+import { purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+
+const props = defineProps<{ roomKey: string | number; active: boolean }>()
+
+const { loading, error, cards, players, attempts, load } = useBingoRoomMetrics(() => props.roomKey)
+
+watchEffect(() => {
+  if (props.active) load()
+})
+
+function day(value: string | null): string {
+  return value ? value.slice(0, 10) : '—'
+}
+</script>
+
+<template>
+  <div class="room-metrics">
+    <div v-if="loading" class="text-muted small py-3">
+      Cargando métricas…
+    </div>
+    <div v-else-if="error" class="alert alert-warning py-2 small d-flex justify-content-between">
+      <span>{{ error }}</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" @click="load(true)">
+        Reintentar
+      </button>
+    </div>
+
+    <template v-else>
+      <!-- Cartones y recargos -->
+      <div v-if="cards" class="details-section">
+        <h6 class="section-title">
+          Cartones y recargos
+        </h6>
+        <p class="section-hint">
+          Recargos de lotes vigentes, en USD con la tasa de cada venta.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Cartones</span>
+            <span class="detail-value">{{ cards.total }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Personalizados</span>
+            <span class="detail-value">{{ cards.custom }} ({{ cards.custom_pct }}%)</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Movieron la libre</span>
+            <span class="detail-value">{{ cards.moved_free_space }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Dorados</span>
+            <span class="detail-value">{{ cards.special }} ({{ cards.special_pct }}%)</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Premios con personalizados</span>
+            <span class="detail-value">{{ cards.custom_winners }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Recargo personalizar</span>
+            <span class="detail-value">{{ fmt.currency(cards.custom_surcharge_usd) }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Recargo dorados</span>
+            <span class="detail-value">{{ fmt.currency(cards.special_surcharge_usd) }}</span>
+          </div>
+          <div class="detail-item highlight">
+            <span class="detail-label">Recargos totales</span>
+            <span class="detail-value font-weight-bold text-success">{{ fmt.currency(cards.surcharge_total_usd) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Jugadores (LTV) -->
+      <div v-if="players" class="details-section">
+        <h6 class="section-title">
+          Jugadores
+        </h6>
+        <p class="section-hint">
+          Gasto con billetera menos premios generados. Montos en USD.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Jugadores que compraron</span>
+            <span class="detail-value">{{ players.summary.players }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Nuevos / recurrentes</span>
+            <span class="detail-value">{{ players.summary.new_players }} / {{ players.summary.returning_players }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Gasto total</span>
+            <span class="detail-value">{{ fmt.currency(players.summary.spent_usd) }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Gasto promedio</span>
+            <span class="detail-value">{{ fmt.currency(players.summary.avg_spent_usd) }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Premios generados</span>
+            <span class="detail-value">{{ fmt.currency(players.summary.prize_usd) }}</span>
+          </div>
+          <div class="detail-item highlight">
+            <span class="detail-label">Neto (gasto − premios)</span>
+            <span class="detail-value font-weight-bold" :class="players.summary.net_usd >= 0 ? 'text-success' : 'text-danger'">
+              {{ fmt.currency(players.summary.net_usd) }}
+            </span>
+          </div>
+        </div>
+
+        <div v-if="players.top_players.length" class="table-responsive mt-2">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Jugador</th><th class="text-right">
+                  Cartones
+                </th><th class="text-right">
+                  Gasto
+                </th>
+                <th class="text-right">
+                  Premios
+                </th><th class="text-right">
+                  Neto
+                </th><th>Primera</th><th>Última</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in players.top_players" :key="p.user_id">
+                <td>{{ p.username }}</td>
+                <td class="text-right">
+                  {{ p.cards }}
+                </td>
+                <td class="text-right">
+                  {{ fmt.currency(p.spent_usd) }}
+                </td>
+                <td class="text-right">
+                  {{ fmt.currency(p.prize_usd) }}
+                </td>
+                <td class="text-right" :class="p.net_usd >= 0 ? 'text-success' : 'text-danger'">
+                  {{ fmt.currency(p.net_usd) }}
+                </td>
+                <td>{{ day(p.first_purchase_at) }}</td>
+                <td>{{ day(p.last_purchase_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="text-muted small mb-0 mt-2">
+          Aún no hay compras con billetera en esta sala.
+        </p>
+      </div>
+
+      <!-- Compras rechazadas -->
+      <div v-if="attempts" class="details-section">
+        <h6 class="section-title">
+          Compras rechazadas
+        </h6>
+        <p class="section-hint">
+          Intentos que no se concretaron, por motivo. «Recuperados» son jugadores que luego sí compraron.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Intentos</span>
+            <span class="detail-value">{{ attempts.total }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Jugadores afectados</span>
+            <span class="detail-value">{{ attempts.users }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Recuperados</span>
+            <span class="detail-value">{{ attempts.recovered_users }}</span>
+          </div>
+        </div>
+
+        <div v-if="attempts.by_code.length" class="table-responsive mt-2">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Motivo</th><th class="text-right">
+                  Intentos
+                </th><th class="text-right">
+                  Jugadores
+                </th><th class="text-right">
+                  %
+                </th><th>Último</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in attempts.by_code" :key="r.error_code">
+                <td>{{ purchaseAttemptLabel(r.error_code) }}</td>
+                <td class="text-right">
+                  {{ r.attempts }}
+                </td>
+                <td class="text-right">
+                  {{ r.users }}
+                </td>
+                <td class="text-right">
+                  {{ r.pct }}%
+                </td>
+                <td>{{ day(r.last_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="text-muted small mb-0 mt-2">
+          Sin compras rechazadas en esta sala.
+        </p>
+      </div>
+    </template>
+  </div>
+</template>

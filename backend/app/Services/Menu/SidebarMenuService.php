@@ -121,6 +121,11 @@ class SidebarMenuService
                     'route' => 'bingo.sales-report',
                     'permission' => 'games.bingo.sales_report',
                 ],
+                'bingo_player_metrics' => [
+                    'title' => 'Jugadores y ventas perdidas',
+                    'route' => 'bingo.player-metrics',
+                    'permission' => 'games.manage',
+                ],
             ],
         ],
         'games_trivia' => [

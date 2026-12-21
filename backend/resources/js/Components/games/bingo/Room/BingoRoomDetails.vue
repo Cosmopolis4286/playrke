@@ -16,6 +16,7 @@ import RoomWinnersList          from './Details/RoomWinnersList.vue'
 import WinnerCardViewerModal    from './Details/WinnerCardViewerModal.vue'
 import RoomVoidDrawPanel        from './Details/RoomVoidDrawPanel.vue'
 import RoomInvitePanel         from './Details/RoomInvitePanel.vue'
+import RoomMetricsPanel        from './Details/RoomMetricsPanel.vue'
 
 interface Props {
   room: BingoRoom
@@ -46,11 +47,12 @@ const {
 } = useWinnerCardViewer(room)
 
 /** Pestañas: el modal mostraba todo en una sola columna con scroll largo. */
-type Tab = 'summary' | 'finance' | 'prizes' | 'history'
+type Tab = 'summary' | 'finance' | 'metrics' | 'prizes' | 'history'
 const tab = ref<Tab>('summary')
 const tabs = computed(() => [
   { key: 'summary' as Tab, label: 'Resumen', icon: 'fa-gauge', count: null },
   { key: 'finance' as Tab, label: 'Finanzas', icon: 'fa-coins', count: null },
+  { key: 'metrics' as Tab, label: 'Métricas', icon: 'fa-chart-line', count: null },
   { key: 'prizes' as Tab, label: 'Premios', icon: 'fa-trophy', count: room.value.winners?.length || null },
   { key: 'history' as Tab, label: 'Historial', icon: 'fa-clock-rotate-left', count: room.value.timeline?.length || null }
 ])
@@ -102,6 +104,8 @@ const tabs = computed(() => [
         />
         <RoomPercentagesSection :room="room" :total-pct="totalPct" :jackpot-type-options="jackpotTypeOptions ?? []" />
       </template>
+
+      <RoomMetricsPanel v-else-if="tab === 'metrics'" :room-key="room.id" :active="tab === 'metrics'" />
 
       <template v-else-if="tab === 'prizes'">
         <RoomRoundsSection

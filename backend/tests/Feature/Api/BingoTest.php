@@ -539,6 +539,91 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function room_players_metrics_report_ltv_and_new_vs_returning()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $res = $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/players/metrics")
+            ->assertOk()
+            ->assertJsonPath('summary.players', 1)
+            ->assertJsonPath('summary.new_players', 1)
+            ->assertJsonPath('summary.returning_players', 0)
+            ->assertJsonPath('summary.spent_usd', 20)
+            ->assertJsonPath('summary.net_usd', 20)
+            ->assertJsonPath('top_players.0.cards', 2)
+            ->assertJsonPath('top_players.0.username', $player->username);
+
+        // Nunca se expone contacto del jugador.
+        $this->assertArrayNotHasKey('email', $res->json('top_players.0'));
+        $this->assertArrayNotHasKey('phone_number', $res->json('top_players.0'));
+    }
+
+    /** @test */
+    public function room_purchase_attempts_group_by_reason_and_count_recovered_players()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 5);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertStatus(422);
+
+        // Recarga y compra: queda como jugador recuperado.
+        $wallet->update(['balance' => 100]);
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/purchase-attempts")
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('users', 1)
+            ->assertJsonPath('recovered_users', 1)
+            ->assertJsonPath('by_code.0.error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE')
+            ->assertJsonPath('by_code.0.pct', 100);
+    }
+
+    /** @test */
+    public function global_player_metrics_are_admin_only_and_aggregate_across_rooms()
+    {
+        $player = $this->makePlayer();
+        $roomA = $this->makeRoom();
+        $roomB = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        foreach ([$roomA, $roomB] as $r) {
+            $this->actingAs($player)
+                ->postJson("/bingo/game-rooms/{$r->hashed_id}/player-buy", ['card_count' => 1])
+                ->assertOk();
+        }
+
+        // Un jugador no ve el reporte global.
+        $this->actingAs($player)->getJson('/bingo/player-metrics-data')->assertForbidden();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('summary.players', 1)
+            ->assertJsonPath('summary.spent_usd', 20)
+            ->assertJsonPath('top_players.0.rooms', 2)
+            ->assertJsonPath('attempts.total', 0);
+
+        // Rango inválido.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data?from=2026-12-10&to=2026-12-01')
+            ->assertStatus(422);
+    }
+
+    /** @test */
     public function player_special_cards_respect_room_rules()
     {
         $player = $this->makePlayer();
