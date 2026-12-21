@@ -93,6 +93,8 @@ final class BingoPlayerMetricsController extends Controller
             'rooms' => $this->roomsSummary($from, $to),
             'near_wins' => $this->nearWinsSummary(null, $from, $to),
             'payouts' => $this->payoutsSummary(null, $from, $to),
+            'config_changes' => $this->configChangesSummary(null, $from, $to),
+            'responsible_gaming' => $this->responsibleGamingSummary($from, $to),
             'channels' => $this->channelsSummary(null, $from, $to, true),
             'attempts_by_room' => DB::table('bingo_purchase_attempts as a')
                 ->join('bingo_rooms as r', 'r.id', '=', 'a.room_id')
@@ -139,6 +141,14 @@ final class BingoPlayerMetricsController extends Controller
         $this->authorize('view', $room);
 
         return response()->json($this->payoutsSummary((string) $room->id));
+    }
+
+    /** GET /bingo-rooms/{room}/config-changes — bitácora de cambios de configuración (antes/después). */
+    public function roomConfigChanges(BingoRoom $room) : JsonResponse
+    {
+        $this->authorize('view', $room);
+
+        return response()->json($this->configChangesSummary((string) $room->id));
     }
 
     /** GET /bingo-rooms/{room}/players/metrics — LTV de los jugadores de la sala. */
@@ -247,6 +257,86 @@ final class BingoPlayerMetricsController extends Controller
                 'cards' => (int) $r->cards,
                 'last_at' => $r->last_at,
             ])->all(),
+        ];
+    }
+
+    /**
+     * Juego responsable: jugadores con límite/autoexclusión vigentes y cuántas compras
+     * se frenaron por esos límites en el rango (también salen en «Compras rechazadas»).
+     */
+    private function responsibleGamingSummary(Carbon $from, Carbon $to) : array
+    {
+        $limits = DB::table('player_gaming_limits')->first([
+            DB::raw('COUNT(*) as players'),
+            DB::raw('COALESCE(SUM(daily_limit_usd IS NOT NULL), 0) as daily'),
+            DB::raw('COALESCE(SUM(weekly_limit_usd IS NOT NULL), 0) as weekly'),
+            DB::raw('COALESCE(SUM(monthly_limit_usd IS NOT NULL), 0) as monthly'),
+            DB::raw('COALESCE(SUM(self_excluded_until > NOW()), 0) as excluded_now'),
+            DB::raw('COALESCE(SUM(self_excluded_at BETWEEN ' . DB::getPdo()->quote($from->toDateTimeString()) . ' AND ' . DB::getPdo()->quote($to->toDateTimeString()) . '), 0) as excluded_in_range'),
+        ]);
+
+        $blocked = DB::table('bingo_purchase_attempts')
+            ->whereIn('error_code', ['BINGO_SPENDING_LIMIT_EXCEEDED', 'BINGO_SELF_EXCLUDED'])
+            ->whereBetween('created_at', [$from, $to])
+            ->groupBy('error_code')
+            ->pluck(DB::raw('COUNT(*)'), 'error_code');
+
+        return [
+            'players_with_limits' => (int) ($limits->players ?? 0),
+            'with_daily' => (int) ($limits->daily ?? 0),
+            'with_weekly' => (int) ($limits->weekly ?? 0),
+            'with_monthly' => (int) ($limits->monthly ?? 0),
+            'self_excluded_now' => (int) ($limits->excluded_now ?? 0),
+            'self_excluded_in_range' => (int) ($limits->excluded_in_range ?? 0),
+            'blocked_by_limit' => (int) ($blocked['BINGO_SPENDING_LIMIT_EXCEEDED'] ?? 0),
+            'blocked_by_exclusion' => (int) ($blocked['BINGO_SELF_EXCLUDED'] ?? 0),
+        ];
+    }
+
+    /**
+     * Cambios de configuración de la sala (auditoría `config_changed`): quién, cuándo y
+     * los valores antes/después. «Tras ventas» = se editó con cartones ya vendidos.
+     */
+    private function configChangesSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null) : array
+    {
+        $base = fn () => DB::table('bingo_room_audits as a')
+            ->where('a.event', 'config_changed')
+            ->when($roomId, fn ($q) => $q->where('a.room_id', $roomId))
+            ->when($from && $to, fn ($q) => $q->whereBetween('a.created_at', [$from, $to]));
+
+        $rows = $base()
+            ->leftJoin('users as u', 'u.id', '=', 'a.user_id')
+            ->orderByDesc('a.created_at')
+            ->limit($roomId ? 50 : 20)
+            ->get(['a.id', 'a.room_id', 'a.actor_role', 'a.metadata', 'a.created_at', 'u.username']);
+
+        $afterSales = 0;
+        $items = $rows->map(function ($r) use (&$afterSales) {
+            $meta = is_string($r->metadata) ? (json_decode($r->metadata, true) ?: []) : [];
+            $hadSales = (bool) ($meta['had_sales'] ?? false);
+            $afterSales += $hadSales ? 1 : 0;
+
+            return [
+                'id' => (string) $r->id,
+                'room_id' => (string) $r->room_id,
+                'username' => $r->username,
+                'actor_role' => $r->actor_role,
+                'had_sales' => $hadSales,
+                'created_at' => $r->created_at,
+                'changes' => collect($meta['changes'] ?? [])
+                    ->map(fn ($c, $field) => ['field' => $field, 'from' => $c['from'] ?? null, 'to' => $c['to'] ?? null])
+                    ->values()
+                    ->all(),
+            ];
+        })->all();
+
+        $total = $base()->count();
+
+        return [
+            'total' => $total,
+            'rooms' => (int) $base()->distinct()->count('a.room_id'),
+            'after_sales' => $roomId ? $afterSales : (int) $base()->where('a.metadata', 'like', '%"had_sales":true%')->count(),
+            'items' => $items,
         ];
     }
 

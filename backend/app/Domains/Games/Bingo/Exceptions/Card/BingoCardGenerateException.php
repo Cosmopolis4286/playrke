@@ -154,6 +154,22 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_HIERARCHY_NOT_ACTIVE', 409);
     }
 
+    /** El jugador está autoexcluido hasta `$until` (Y-m-d). 403. */
+    public static function selfExcluded(string $until) : self
+    {
+        return new self('BINGO_SELF_EXCLUDED', 403, replacements: ['until' => $until]);
+    }
+
+    /** La compra superaría el límite de gasto que el propio jugador se puso. 422. */
+    public static function spendingLimitExceeded(string $period, float $limit, float $spent) : self
+    {
+        return new self('BINGO_SPENDING_LIMIT_EXCEEDED', 422, replacements: [
+            'period' => $period,
+            'limit' => number_format($limit, 2, '.', ''),
+            'spent' => number_format($spent, 2, '.', ''),
+        ]);
+    }
+
     public static function insufficientBalance(float $currentBalance, float $requiredAmount) : self
     {
         return new self('BINGO_CARD_INSUFFICIENT_BALANCE', 422, replacements: [

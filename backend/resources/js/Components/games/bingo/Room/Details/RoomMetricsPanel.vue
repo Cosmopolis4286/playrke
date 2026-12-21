@@ -10,11 +10,17 @@ import { channelLabel, formatDuration, funnelSourceLabel, PRIZE_STATUS_LABELS, p
 
 const props = defineProps<{ roomKey: string | number; active: boolean }>()
 
-const { loading, error, cards, players, attempts, funnel, stats, nearWins, payouts, load } = useBingoRoomMetrics(() => props.roomKey)
+const { loading, error, cards, players, attempts, funnel, stats, nearWins, payouts, configChanges, load } = useBingoRoomMetrics(() => props.roomKey)
 
 watchEffect(() => {
   if (props.active) load()
 })
+
+function show(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
 
 function day(value: string | null): string {
   return value ? value.slice(0, 10) : '—'
@@ -263,6 +269,41 @@ function day(value: string | null): string {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Cambios de configuración -->
+      <div v-if="configChanges" class="details-section">
+        <h6 class="section-title">
+          Cambios de configuración
+        </h6>
+        <p class="section-hint">
+          Quién cambió qué y cuándo, con el valor anterior y el nuevo. «Con ventas» = se editó con cartones ya vendidos.
+        </p>
+        <p v-if="!configChanges.total" class="text-muted small mb-0">
+          Sin cambios registrados desde la creación.
+        </p>
+        <template v-else>
+          <p class="small mb-2">
+            {{ configChanges.total }} cambio(s), {{ configChanges.after_sales }} con ventas.
+          </p>
+          <div v-for="c in configChanges.items" :key="c.id" class="mb-2">
+            <div class="small fw-semibold">
+              {{ day(c.created_at) }} · {{ c.username ?? 'sistema' }}
+              <span v-if="c.had_sales" class="badge bg-warning text-dark ms-1">Con ventas</span>
+            </div>
+            <table class="table table-sm mb-0">
+              <tbody>
+                <tr v-for="ch in c.changes" :key="ch.field">
+                  <td>{{ ch.field }}</td>
+                  <td class="text-muted">
+                    {{ show(ch.from) }}
+                  </td>
+                  <td>→ {{ show(ch.to) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
       </div>
 
       <!-- Embudo: visita → compra -->

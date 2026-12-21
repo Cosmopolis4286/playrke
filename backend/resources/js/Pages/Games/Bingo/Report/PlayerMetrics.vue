@@ -245,6 +245,50 @@ onMounted(load)
       <div class="card mb-3">
         <div class="card-header">
           <h5 class="card-title mb-0">
+            Juego responsable y cambios de configuración
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="row text-center">
+            <div class="col-6 col-md-3">
+              <h4 class="text-primary">
+                {{ data.responsible_gaming.players_with_limits }}
+              </h4><p class="mb-0">
+                Jugadores con límites o pausa
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-info">
+                {{ data.responsible_gaming.self_excluded_now }}
+              </h4><p class="mb-0">
+                Autoexcluidos ahora
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-warning">
+                {{ data.responsible_gaming.blocked_by_limit + data.responsible_gaming.blocked_by_exclusion }}
+              </h4><p class="mb-0">
+                Compras frenadas por límites
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 :class="data.config_changes.after_sales ? 'text-danger' : 'text-muted'">
+                {{ data.config_changes.after_sales }} / {{ data.config_changes.total }}
+              </h4><p class="mb-0">
+                Cambios de sala con ventas / total
+              </p>
+            </div>
+          </div>
+          <p class="text-muted small mt-2 mb-0">
+            Límites: {{ data.responsible_gaming.with_daily }} diario · {{ data.responsible_gaming.with_weekly }} semanal · {{ data.responsible_gaming.with_monthly }} mensual.
+            Autoexclusiones en el rango: {{ data.responsible_gaming.self_excluded_in_range }}.
+          </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
             Salas cerradas en el rango
           </h5>
         </div>

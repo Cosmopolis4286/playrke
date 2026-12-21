@@ -25,6 +25,7 @@ class BingoRoomResource extends JsonResource
         BingoRoomAuditLogger::EVENT_CREATED_UNSCHEDULED => 'Creada sin horario',
         BingoRoomAuditLogger::EVENT_MANUALLY_ACTIVATED => 'Iniciada manualmente',
         BingoRoomAuditLogger::EVENT_START_MODE_CHANGED => 'Cambio de modo de inicio',
+        BingoRoomAuditLogger::EVENT_CONFIG_CHANGED => 'Configuración modificada',
         BingoRoomAuditLogger::EVENT_PRIZE_CREATED => 'Premio registrado',
         BingoRoomAuditLogger::EVENT_PRIZE_PAYMENT_COMPLETED => 'Premio pagado',
         BingoRoomAuditLogger::EVENT_PRIZE_PAYMENT_FAILED => 'Pago de premio fallido',

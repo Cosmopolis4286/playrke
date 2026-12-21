@@ -845,6 +845,12 @@ final class BingoCardGenerateService
             throw BingoCardGenerateException::insufficientBalance($currentBalance, $totalAmount);
         }
 
+        // Juego responsable: límites de gasto y autoexclusión del propio jugador.
+        if (! $isDemo) {
+            app(\App\Services\Games\ResponsibleGamingService::class)
+                ->assertCanSpend((string) $userId, round($totalAmount / max($priceInfo['exchange_rate'], 0.0001), 3));
+        }
+
         // Preparar array para cartonStore. El descuento de billetera no ocurre en
         // generateCards() — lo hace recordCardPurchase() abajo, con lock sobre la wallet.
         $cardOrder = [

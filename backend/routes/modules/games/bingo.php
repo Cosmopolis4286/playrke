@@ -7,6 +7,7 @@ use App\Http\Controllers\Games\Bingo\Game\BingoGameController;
 use App\Http\Controllers\Games\Bingo\Game\BingoPresenterController;
 use App\Http\Controllers\Games\Bingo\History\PlayerGameHistoryController;
 use App\Http\Controllers\Games\Bingo\Pattern\BingoPatternController;
+use App\Http\Controllers\Games\Bingo\Player\ResponsibleGamingController;
 use App\Http\Controllers\Games\Bingo\Report\BingoPlayerMetricsController;
 use App\Http\Controllers\Games\Bingo\Report\BingoReportController;
 use App\Http\Controllers\Games\Bingo\Room\BingoRoomAutomaticController;
@@ -102,6 +103,9 @@ Route::get('bingo-rooms/{room}/near-wins', [BingoPlayerMetricsController::class,
 Route::get('bingo-rooms/{room}/prize-payouts', [BingoPlayerMetricsController::class, 'roomPayouts'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.prize-payouts');
+Route::get('bingo-rooms/{room}/config-changes', [BingoPlayerMetricsController::class, 'roomConfigChanges'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.config-changes');
 Route::get('bingo-rooms/{room}/purchase-attempts', [BingoPlayerMetricsController::class, 'roomAttempts'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.purchase-attempts');
@@ -206,6 +210,20 @@ route_group('bingo-card', 'bingo-card.', ['auth', 'verified', 'multiPermission:g
 Route::get('bingo/my-games', [PlayerGameHistoryController::class, 'index'])
     ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
     ->name('bingo.my-games');
+
+// Juego responsable: límites de gasto propios y autoexclusión del jugador.
+Route::get('bingo/responsible-gaming', [ResponsibleGamingController::class, 'page'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.responsible-gaming');
+Route::get('bingo/responsible-gaming/data', [ResponsibleGamingController::class, 'show'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.responsible-gaming.data');
+Route::put('bingo/responsible-gaming/limits', [ResponsibleGamingController::class, 'update'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.responsible-gaming.limits');
+Route::post('bingo/responsible-gaming/self-exclude', [ResponsibleGamingController::class, 'selfExclude'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.responsible-gaming.self-exclude');
 
 Route::get('bingo/my-games/{roomId}/detail', [PlayerGameHistoryController::class, 'detail'])
     ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Request;
 final class BingoRoomAuditLogger
 {
     public const EVENT_CANCELLED = 'cancelled';
+    public const EVENT_CONFIG_CHANGED = 'config_changed';
     public const EVENT_CREATED_UNSCHEDULED = 'created_unscheduled';
     public const EVENT_DRAW_FINISHED = 'draw_finished';
     public const EVENT_DRAW_STARTED = 'draw_started';

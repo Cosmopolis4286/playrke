@@ -518,6 +518,51 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function player_spending_limits_and_self_exclusion_block_purchases_and_feed_metrics()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 500);
+        $buy = fn (int $n) => $this->actingAs($player)->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => $n]);
+
+        // Primer límite: rige de inmediato.
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 25])
+            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending', null);
+
+        $buy(2)->assertOk();
+        $this->actingAs($player)->getJson('/bingo/responsible-gaming/data')
+            ->assertOk()->assertJsonPath('spent.daily', 20);
+
+        // 20 + 10 supera el límite de 25 → se rechaza y queda como venta perdida.
+        $buy(1)->assertStatus(422)->assertJsonPath('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED');
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED')->count());
+
+        // Subir el límite espera el enfriamiento (sigue bloqueado); bajarlo rige ya.
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 100])
+            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending.daily', 100);
+        $buy(1)->assertStatus(422);
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 15])
+            ->assertOk()->assertJsonPath('limits.daily', 15)->assertJsonPath('pending', null);
+
+        // Autoexclusión: bloquea y no se puede acortar.
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 30])->assertOk();
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 1])->assertOk();
+        $until = \App\Models\PlayerGamingLimit::where('user_id', $player->id)->value('self_excluded_until');
+        $this->assertTrue(\Illuminate\Support\Carbon::parse($until)->greaterThan(now()->addDays(29)));
+        $buy(1)->assertStatus(403)->assertJsonPath('error_code', 'BINGO_SELF_EXCLUDED');
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 5])->assertStatus(422);
+
+        // Métricas globales.
+        $this->actingAs($this->makeAdmin())->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('responsible_gaming.players_with_limits', 1)
+            ->assertJsonPath('responsible_gaming.with_daily', 1)
+            ->assertJsonPath('responsible_gaming.self_excluded_now', 1)
+            ->assertJsonPath('responsible_gaming.blocked_by_limit', 2)
+            ->assertJsonPath('responsible_gaming.blocked_by_exclusion', 1);
+    }
+
+    /** @test */
     public function rejected_purchases_are_recorded_as_attempts_without_changing_the_error()
     {
         $player = $this->makePlayer();
