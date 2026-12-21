@@ -461,6 +461,32 @@ class BingoTest extends TestCase
         // El lote guarda el importe realmente cobrado (base del reembolso).
         $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
         $this->assertEquals(35.0, (float) $lot->sale_amount);
+        // Detalle por lote para métricas.
+        $this->assertSame(2, (int) $lot->special_count);
+        $this->assertEquals(5.0, (float) $lot->special_surcharge_amount);
+        $this->assertSame(0, (int) $lot->custom_count);
+        $this->assertEquals(0.0, (float) $lot->custom_surcharge_amount);
+    }
+
+    /** @test */
+    public function custom_stats_report_special_cards_and_surcharges()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/cards/custom-stats")
+            ->assertOk()
+            ->assertJsonPath('special', 2)
+            ->assertJsonPath('special_pct', 100)
+            ->assertJsonPath('special_surcharge_usd', 5)
+            ->assertJsonPath('surcharge_total_usd', 5);
     }
 
     /** @test */
@@ -576,6 +602,9 @@ class BingoTest extends TestCase
         $charged = round(100 - (float) $wallet->fresh()->balance, 2);
         $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
         $this->assertEquals($charged, (float) $lot->sale_amount);
+        $this->assertSame(1, (int) $lot->custom_count);
+        $this->assertEquals(round($charged - 10, 2), (float) $lot->custom_surcharge_amount);
+        $this->assertEquals(0.0, (float) $lot->special_surcharge_amount);
     }
 
     /** @test */

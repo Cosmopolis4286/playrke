@@ -868,6 +868,12 @@ final class BingoCardGenerateService
             'gameVariant' => $room->config?->game_variant ?? BingoVariant::BINGO_75,
             'customCardNumbers' => $customMatrices,
             'specialCount' => $specialCount,
+            // Detalle para métricas (se guarda en el lote): cantidades y recargos
+            // en la moneda de la compra.
+            'customCount' => $customCount,
+            'movedFreeSpaceCount' => $movedFreeSpaceCount,
+            'customSurchargeAmount' => $customCount > 0 ? round($customTotal - $basePrice * $customCount, 2) : 0.0,
+            'specialSurchargeAmount' => round($specialSurcharge, 2),
             // Importe realmente cobrado: el lote lo guarda como sale_amount para que
             // un reembolso devuelva también recargos (personalizado/especial).
             'totalSaleAmount' => $totalAmount,

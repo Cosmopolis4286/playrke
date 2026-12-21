@@ -78,3 +78,8 @@ Al crear una sala se elige **Sorteo**: *Automático* (el sistema canta una bola 
 - Se actualizan al vender (solo canal `wallet`), al reembolsar un lote (resta el gasto, mínimo 0) y al registrar un premio. Son métricas: si fallan no interrumpen la venta.
 - Backfill: el gasto sale de los lotes ACTIVOS `seller_type = USER` (los anteriores al #156 no incluyen recargos); el premio, de `bingo_card_prizes` no cancelados. `prize_won_usd` es premio *generado*, no necesariamente cobrado, y no se descuenta si el sorteo se anula.
 - `bingo_purchase_attempts`: cada compra rechazada del jugador (`error_code`, cantidades y, si se conocen, importe y saldo). Permite medir venta perdida por saldo insuficiente, precio cambiado, duplicada, sala llena o cerrada.
+### Detalle de recargos por lote (métricas)
+
+`bingo_card_lots` guarda, por venta: `custom_count`, `moved_free_space_count`, `special_count`, `custom_surcharge_amount` (personalizar + mover la libre) y `special_surcharge_amount`, en la moneda del lote. `sale_amount` sigue siendo el total cobrado. Los lotes anteriores solo tienen las cantidades (backfill desde `bingo_cards`); sus recargos quedan en 0 porque no se guardaron.
+
+`GET /bingo-rooms/{room}/cards/custom-stats` ahora devuelve además `special`, `special_pct`, `moved_free_space`, `custom_surcharge_usd`, `special_surcharge_usd` y `surcharge_total_usd` (lotes ACTIVE, convertidos con la tasa de cada lote).
