@@ -51,6 +51,9 @@ class BingoCardManagementService
                 'exchange_rate' => $cartonData['exchangeRate'],
                 'status' => 'ACTIVE',
                 'has_custom_cards' => $isCustom,
+                // Canal (web|mobile|pos) e IP de la compra (métricas / antifraude).
+                'channel' => $cartonData['purchaseChannel'] ?? null,
+                'purchase_ip' => $cartonData['purchaseIp'] ?? null,
                 // Detalle de personalizados/especiales y sus recargos (métricas).
                 'custom_count' => (int) ($cartonData['customCount'] ?? count($cartonData['customCardNumbers'] ?? [])),
                 'moved_free_space_count' => (int) ($cartonData['movedFreeSpaceCount'] ?? 0),

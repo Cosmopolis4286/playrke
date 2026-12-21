@@ -44,7 +44,7 @@ class BingoCardLot extends Model
         'room_id', 'user_id', 'seller_user_id', 'seller_type', 'room_user_id', 'currency_id',
         'card_count', 'card_price', 'exchange_rate', 'sale_amount', 'bonus_amount', 'commission_amount', 'status', 'has_custom_cards',
         'financial_breakdown',
-        'custom_count', 'moved_free_space_count', 'special_count', 'custom_surcharge_amount', 'special_surcharge_amount',
+        'channel', 'purchase_ip', 'custom_count', 'moved_free_space_count', 'special_count', 'custom_surcharge_amount', 'special_surcharge_amount',
         'subsidiary_id', 'commerce_id', 'subsidiary_commission_amount', 'commerce_commission_amount',
     ];
 

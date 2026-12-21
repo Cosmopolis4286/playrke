@@ -221,6 +221,11 @@ final class BingoCardGenerationService
             $cardOrder['networkSubsidiaryId'] = $networkSplit['subsidiary_id'] ?? null;
             $cardOrder['networkCommerceId'] = $networkSplit['commerce_id'] ?? null;
 
+            // Canal e IP de la compra: web/mobile según el navegador del jugador; pos
+            // cuando la venta la registra un vendedor/comercio (fuera del sistema).
+            $cardOrder['purchaseChannel'] = $this->resolvePurchaseChannel($cardOrder);
+            $cardOrder['purchaseIp'] = $this->hasHttpRequest() ? request()->ip() : null;
+
             // Crear lote de cartones
             $lotID = $this->cardManagement->createCardLot($cardOrder, $saleAmount);
 
@@ -424,6 +429,30 @@ final class BingoCardGenerationService
             // (estamos dentro de la transacción de generateCards()).
             throw \App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::paymentRecordFailed();
         }
+    }
+
+    /** Hay request HTTP (no jobs/comandos); en tests de feature siempre. */
+    private function hasHttpRequest() : bool
+    {
+        return ! app()->runningInConsole() || app()->runningUnitTests();
+    }
+
+    /**
+     * Canal de la compra: 'pos' si la registró un vendedor/comercio; si no
+     * ('wallet' o 'demo'), 'mobile' o 'web' según el User-Agent.
+     */
+    private function resolvePurchaseChannel(array $cardOrder) : ?string
+    {
+        // Sin saleChannel (POS) la venta se trata como 'offline', igual que en RoomMetricsService.
+        if (($cardOrder['saleChannel'] ?? 'offline') === 'offline') {
+            return 'pos';
+        }
+
+        if (! $this->hasHttpRequest()) {
+            return null;
+        }
+
+        return preg_match('/Mobi|Android|iPhone|iPad/i', (string) request()->userAgent()) ? 'mobile' : 'web';
     }
 
     /**

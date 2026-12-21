@@ -160,10 +160,10 @@ final class BingoGameController extends Controller
     /**
      * Vista del lobby de bingo (pantalla previa al juego).
      */
-    public function lobby(BingoRoom $room) : Response
+    public function lobby(BingoRoom $room, Request $request) : Response
     {
         return $this->handleServiceInertia(
-            function() use ($room) {
+            function() use ($room, $request) {
                 $room->load(['config.roomType']);
 
                 // VIP sin invitación / DEMO: se responde como si la sala no existiera
@@ -188,6 +188,12 @@ final class BingoGameController extends Controller
                         ],
                         'roomRouteKey' => $room->getRouteKey(),
                     ]);
+                }
+
+                // Embudo: el jugador vio la sala (la conversión se mide contra su compra).
+                if ($this->userContext->userHasRole('player')) {
+                    app(\App\Domains\Games\Bingo\Services\Room\BingoRoomVisitRecorder::class)
+                        ->record((string) $room->id, (string) $this->userContext->resolveUserId(), $request->query('src'));
                 }
 
                 return Inertia::render('Games/Bingo/Lobby/Index', $this->buildLobbyPayload($room));

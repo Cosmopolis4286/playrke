@@ -93,6 +93,8 @@ Regla del proyecto: **todo dato que se guarda para métricas debe tener su endpo
 | Cartones personalizados/dorados y recargos por lote (`bingo_card_lots`, `bingo_cards.is_special`) | `GET /bingo-rooms/{room}/cards/custom-stats` | Sala → pestaña **Métricas** → «Cartones y recargos» |
 | LTV del jugador en la sala (`bingo_room_users.amount_spent_usd`, `prize_won_usd`, fechas) | `GET /bingo-rooms/{room}/players/metrics` | Sala → Métricas → «Jugadores» (resumen, nuevos vs recurrentes, top 20) |
 | Compras rechazadas (`bingo_purchase_attempts`) | `GET /bingo-rooms/{room}/purchase-attempts` | Sala → Métricas → «Compras rechazadas» (por motivo, jugadores y recuperados) |
+| Embudo: visitas al lobby (`bingo_room_visits`) y conversión a compra | `GET /bingo-rooms/{room}/funnel` (`funnel`) | Sala → Métricas → «Embudo de la sala» (por origen, tiempo hasta la 1.ª compra) |
+| Canal (`web`/`mobile`/`pos`) e IP de la compra (`bingo_card_lots.channel`, `purchase_ip`) | `GET /bingo-rooms/{room}/funnel` (`channels`) | Sala → Métricas → «Canal de compra» (+ aviso de IPs compartidas) |
 | LTV global y ventas perdidas | `GET /bingo/player-metrics-data?from=&to=` (solo `games.manage`) | Menú Bingo → **Jugadores y ventas perdidas** (`/bingo/player-metrics`) |
 
 Notas:
@@ -100,3 +102,10 @@ Notas:
 - «Neto» = gasto − premios generados (antes de comisiones). «Recuperados» = jugadores con una compra rechazada que luego compraron en esa sala.
 - Los intentos no guardan la moneda, por eso no se suman importes: se reportan conteos.
 - Código: `BingoPlayerMetricsController`, `RoomMetricsPanel.vue`, `PlayerMetrics.vue`, `useBingoRoomMetrics.ts`.
+
+### Embudo y canal de compra
+
+- Cada jugador que abre el lobby de una sala queda en `bingo_room_visits` (una fila por jugador y sala: primera/última visita, nº de visitas y origen de la **primera** visita). El origen llega en `?src=` (`lobby`, `code`, `invitation`, `notification`); cualquier otro valor cuenta como `direct`. La conversión se mide contra `bingo_room_users` (compró o no), sin duplicar el dato.
+- El lote guarda `channel` (`web`/`mobile` según el navegador, `pos` en ventas de vendedor/comercio) y `purchase_ip`. Los lotes anteriores quedan en `NULL` («sin dato»).
+- Antifraude: se cuentan IPs desde las que compraron 3+ jugadores distintos. Por sala solo se muestra el conteo; el reporte global (solo administración) lista las IPs **enmascaradas** (`a.b.c.x`). Es una señal a revisar, no una prueba de fraude.
+- Las visitas empiezan a registrarse desde este cambio; no hay historial anterior.

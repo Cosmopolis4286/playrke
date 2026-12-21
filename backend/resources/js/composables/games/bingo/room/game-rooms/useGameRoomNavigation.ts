@@ -10,12 +10,13 @@ export function useGameRoomNavigation() {
   function goToLobby(roomId: string): void {
     redirectingToLobby.value = true
     router.visit(`/bingo/${roomId}/lobby`, {
-      onFinish: () => { redirectingToLobby.value = false },
+      data: { src: 'lobby' },
+      onFinish: () => { redirectingToLobby.value = false }
     })
   }
 
   return {
     redirectingToLobby,
-    goToLobby,
+    goToLobby
   }
 }

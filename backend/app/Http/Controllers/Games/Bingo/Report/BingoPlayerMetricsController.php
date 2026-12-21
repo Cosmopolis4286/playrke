@@ -89,6 +89,8 @@ final class BingoPlayerMetricsController extends Controller
                 'last_purchase_at' => $r->last_purchase_at,
             ])->all(),
             'attempts' => $this->attemptsSummary(null, $from, $to),
+            'funnel' => $this->funnelSummary(null, $from, $to),
+            'channels' => $this->channelsSummary(null, $from, $to, true),
             'attempts_by_room' => DB::table('bingo_purchase_attempts as a')
                 ->join('bingo_rooms as r', 'r.id', '=', 'a.room_id')
                 ->whereBetween('a.created_at', [$from, $to])
@@ -107,6 +109,17 @@ final class BingoPlayerMetricsController extends Controller
         $this->authorize('view', $room);
 
         return response()->json($this->attemptsSummary((string) $room->id));
+    }
+
+    /** GET /bingo-rooms/{room}/funnel — embudo (visita → compra) y canal de compra de la sala. */
+    public function roomFunnel(BingoRoom $room) : JsonResponse
+    {
+        $this->authorize('view', $room);
+
+        return response()->json([
+            'funnel' => $this->funnelSummary((string) $room->id),
+            'channels' => $this->channelsSummary((string) $room->id),
+        ]);
     }
 
     /** GET /bingo-rooms/{room}/players/metrics — LTV de los jugadores de la sala. */
@@ -207,6 +220,115 @@ final class BingoPlayerMetricsController extends Controller
                 'last_at' => $r->last_at,
             ])->all(),
         ];
+    }
+
+    /**
+     * Embudo: jugadores que vieron la sala (lobby) y cuántos compraron, por origen
+     * y con el tiempo medio hasta la primera compra. La conversión se mide contra
+     * bingo_room_users; solo cuenta visitas desde que se registran.
+     */
+    private function funnelSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null) : array
+    {
+        $base = DB::table('bingo_room_visits as v')
+            ->leftJoin('bingo_room_users as ru', function ($j) {
+                $j->on('ru.room_id', '=', 'v.room_id')->on('ru.user_id', '=', 'v.user_id')->where('ru.cards_purchased', '>', 0);
+            });
+        if ($roomId !== null) {
+            $base->where('v.room_id', $roomId);
+        }
+        if ($from !== null && $to !== null) {
+            $base->whereBetween('v.first_seen_at', [$from, $to]);
+        }
+
+        $bySource = (clone $base)
+            ->groupBy('v.source')
+            ->orderByDesc(DB::raw('COUNT(*)'))
+            ->get(['v.source', DB::raw('COUNT(*) as visitors'), DB::raw('SUM(CASE WHEN ru.id IS NOT NULL THEN 1 ELSE 0 END) as buyers')]);
+
+        $visitors = (int) $bySource->sum('visitors');
+        $buyers = (int) $bySource->sum('buyers');
+
+        $minutes = (clone $base)
+            ->whereNotNull('ru.first_purchase_at')
+            ->whereColumn('ru.first_purchase_at', '>=', 'v.first_seen_at')
+            ->value(DB::raw('AVG(TIMESTAMPDIFF(MINUTE, v.first_seen_at, ru.first_purchase_at))'));
+
+        return [
+            'visitors' => $visitors,
+            'buyers' => $buyers,
+            'not_bought' => max(0, $visitors - $buyers),
+            'conversion_pct' => $visitors > 0 ? round($buyers / $visitors * 100, 1) : 0.0,
+            'avg_minutes_to_purchase' => $minutes !== null ? round((float) $minutes, 1) : null,
+            'by_source' => $bySource->map(fn ($r) => [
+                'source' => $r->source,
+                'visitors' => (int) $r->visitors,
+                'buyers' => (int) $r->buyers,
+                'conversion_pct' => (int) $r->visitors > 0 ? round((int) $r->buyers / (int) $r->visitors * 100, 1) : 0.0,
+            ])->all(),
+        ];
+    }
+
+    /**
+     * Canal de compra (web, mobile, pos) de los lotes vigentes, en USD, y IPs
+     * compartidas por 3+ jugadores distintos (señal de antifraude). El detalle de
+     * IPs (enmascaradas) solo se entrega al reporte global.
+     */
+    private function channelsSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null, bool $withIps = false) : array
+    {
+        $lots = DB::table('bingo_card_lots as l')->where('l.status', 'ACTIVE')->where('l.exchange_rate', '>', 0);
+        if ($roomId !== null) {
+            $lots->where('l.room_id', $roomId);
+        }
+        if ($from !== null && $to !== null) {
+            $lots->whereBetween('l.created_at', [$from, $to]);
+        }
+
+        $rows = (clone $lots)
+            ->groupBy(DB::raw("COALESCE(l.channel, 'unknown')"))
+            ->orderByDesc(DB::raw('SUM(l.sale_amount / l.exchange_rate)'))
+            ->get([
+                DB::raw("COALESCE(l.channel, 'unknown') as channel"),
+                DB::raw('COUNT(*) as lots'),
+                DB::raw('SUM(l.card_count) as cards'),
+                DB::raw('SUM(l.sale_amount / l.exchange_rate) as amount_usd'),
+            ]);
+
+        $totalUsd = (float) $rows->sum('amount_usd');
+
+        $shared = (clone $lots)
+            ->whereNotNull('l.purchase_ip')
+            ->groupBy('l.purchase_ip')
+            ->havingRaw('COUNT(DISTINCT l.user_id) >= 3')
+            ->orderByDesc(DB::raw('COUNT(DISTINCT l.user_id)'))
+            ->get(['l.purchase_ip', DB::raw('COUNT(DISTINCT l.user_id) as users'), DB::raw('COUNT(*) as lots')]);
+
+        return [
+            'by_channel' => $rows->map(fn ($r) => [
+                'channel' => $r->channel,
+                'lots' => (int) $r->lots,
+                'cards' => (int) $r->cards,
+                'amount_usd' => round((float) $r->amount_usd, 2),
+                'pct' => $totalUsd > 0 ? round((float) $r->amount_usd / $totalUsd * 100, 1) : 0.0,
+            ])->all(),
+            'shared_ips' => $shared->count(),
+            'shared_ip_detail' => $withIps
+                ? $shared->take(10)->map(fn ($r) => ['ip' => $this->maskIp((string) $r->purchase_ip), 'users' => (int) $r->users, 'lots' => (int) $r->lots])->values()->all()
+                : [],
+        ];
+    }
+
+    /** Oculta el último tramo de la IP (a.b.c.x / grupos IPv6 finales). */
+    private function maskIp(string $ip) : string
+    {
+        if (str_contains($ip, ':')) {
+            $parts = explode(':', $ip);
+
+            return implode(':', array_slice($parts, 0, 3)) . ':…';
+        }
+
+        $parts = explode('.', $ip);
+
+        return count($parts) === 4 ? "{$parts[0]}.{$parts[1]}.{$parts[2]}.x" : $ip;
     }
 
     /** @return array{0: Carbon, 1: Carbon} */

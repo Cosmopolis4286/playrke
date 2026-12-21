@@ -57,7 +57,47 @@ export interface RoomCardsMetrics {
   surcharge_total_usd: number
 }
 
+export interface FunnelSource {
+  source: string
+  visitors: number
+  buyers: number
+  conversion_pct: number
+}
+
+export interface FunnelSummary {
+  visitors: number
+  buyers: number
+  not_bought: number
+  conversion_pct: number
+  /** Minutos medios entre la primera visita y la primera compra (null si no hay datos). */
+  avg_minutes_to_purchase: number | null
+  by_source: FunnelSource[]
+}
+
+export interface ChannelRow {
+  channel: string
+  lots: number
+  cards: number
+  amount_usd: number
+  pct: number
+}
+
+export interface ChannelsSummary {
+  by_channel: ChannelRow[]
+  /** IPs desde las que compraron 3 o más jugadores distintos (antifraude). */
+  shared_ips: number
+  /** Solo en el reporte global; la IP va enmascarada. */
+  shared_ip_detail: { ip: string; users: number; lots: number }[]
+}
+
+export interface RoomFunnelMetrics {
+  funnel: FunnelSummary
+  channels: ChannelsSummary
+}
+
 export interface GlobalPlayerMetrics {
+  funnel: FunnelSummary
+  channels: ChannelsSummary
   range: { from: string; to: string }
   summary: PlayerMetricsSummary
   top_players: PlayerMetricsRow[]
@@ -77,6 +117,24 @@ export const PURCHASE_ATTEMPT_LABELS: Record<string, string> = {
   BINGO_CARD_CUSTOM_NOT_ALLOWED: 'Personalizado no permitido',
   BINGO_CARD_CUSTOM_EXCEED_EVERY_X_LIMIT: 'Tope de personalizados'
 }
+
+export const FUNNEL_SOURCE_LABELS: Record<string, string> = {
+  lobby: 'Listado de salas',
+  code: 'Código de sala',
+  invitation: 'Invitación',
+  notification: 'Notificación',
+  direct: 'Directo / enlace'
+}
+
+export const CHANNEL_LABELS: Record<string, string> = {
+  web: 'Web (escritorio)',
+  mobile: 'Móvil',
+  pos: 'Punto de venta',
+  unknown: 'Sin dato (ventas anteriores)'
+}
+
+export const funnelSourceLabel = (s: string): string => FUNNEL_SOURCE_LABELS[s] ?? s
+export const channelLabel = (c: string): string => CHANNEL_LABELS[c] ?? c
 
 export function purchaseAttemptLabel(code: string): string {
   return PURCHASE_ATTEMPT_LABELS[code] ?? code

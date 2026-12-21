@@ -6,7 +6,7 @@
 import { computed, onMounted, ref } from 'vue'
 import backendClient from '@js/plugins/axios'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, funnelSourceLabel, purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
 
 defineProps<{ title?: string }>()
 
@@ -172,6 +172,150 @@ onMounted(load)
           <p v-else class="text-muted mt-3 mb-0">
             Sin compras con billetera en el rango.
           </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
+            Embudo (visita → compra)
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="row text-center">
+            <div class="col-6 col-md-3">
+              <h4 class="text-primary">
+                {{ data.funnel.visitors }}
+              </h4><p class="mb-0">
+                Visitaron una sala
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-success">
+                {{ data.funnel.buyers }}
+              </h4><p class="mb-0">
+                Compraron
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-info">
+                {{ data.funnel.conversion_pct }}%
+              </h4><p class="mb-0">
+                Conversión
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4>{{ data.funnel.avg_minutes_to_purchase != null ? data.funnel.avg_minutes_to_purchase + ' min' : '—' }}</h4>
+              <p class="mb-0">
+                Hasta la 1.ª compra
+              </p>
+            </div>
+          </div>
+          <table v-if="data.funnel.by_source.length" class="table table-sm mt-3">
+            <thead>
+              <tr>
+                <th>Origen</th><th class="text-right">
+                  Visitaron
+                </th><th class="text-right">
+                  Compraron
+                </th><th class="text-right">
+                  Conversión
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in data.funnel.by_source" :key="s.source">
+                <td>{{ funnelSourceLabel(s.source) }}</td>
+                <td class="text-right">
+                  {{ s.visitors }}
+                </td>
+                <td class="text-right">
+                  {{ s.buyers }}
+                </td>
+                <td class="text-right">
+                  {{ s.conversion_pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="text-muted mt-3 mb-0">
+            Sin visitas registradas en el rango.
+          </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
+            Canal de compra y señales de fraude
+          </h5>
+        </div>
+        <div class="card-body">
+          <table v-if="data.channels.by_channel.length" class="table table-sm">
+            <thead>
+              <tr>
+                <th>Canal</th><th class="text-right">
+                  Compras
+                </th><th class="text-right">
+                  Cartones
+                </th><th class="text-right">
+                  Monto
+                </th><th class="text-right">
+                  %
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in data.channels.by_channel" :key="c.channel">
+                <td>{{ channelLabel(c.channel) }}</td>
+                <td class="text-right">
+                  {{ c.lots }}
+                </td>
+                <td class="text-right">
+                  {{ c.cards }}
+                </td>
+                <td class="text-right">
+                  {{ fmt.currency(c.amount_usd) }}
+                </td>
+                <td class="text-right">
+                  {{ c.pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="text-muted mb-0">
+            Sin ventas en el rango.
+          </p>
+
+          <h6 class="mt-3">
+            IPs compartidas (3+ jugadores)
+          </h6>
+          <table v-if="data.channels.shared_ip_detail.length" class="table table-sm">
+            <thead>
+              <tr>
+                <th>IP</th><th class="text-right">
+                  Jugadores
+                </th><th class="text-right">
+                  Compras
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in data.channels.shared_ip_detail" :key="r.ip">
+                <td>{{ r.ip }}</td>
+                <td class="text-right">
+                  {{ r.users }}
+                </td>
+                <td class="text-right">
+                  {{ r.lots }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-else class="text-muted mb-0">
+            Ninguna IP compartida en el rango.
+          </p>
+          <small class="text-muted">Una IP compartida no implica fraude (oficinas, redes móviles); es solo una señal a revisar. Las IPs se muestran enmascaradas.</small>
         </div>
       </div>
 
