@@ -96,6 +96,9 @@ Regla del proyecto: **todo dato que se guarda para métricas debe tener su endpo
 | Embudo: visitas al lobby (`bingo_room_visits`) y conversión a compra | `GET /bingo-rooms/{room}/funnel` (`funnel`) | Sala → Métricas → «Embudo de la sala» (por origen, tiempo hasta la 1.ª compra) |
 | Canal (`web`/`mobile`/`pos`) e IP de la compra (`bingo_card_lots.channel`, `purchase_ip`) | `GET /bingo-rooms/{room}/funnel` (`channels`) | Sala → Métricas → «Canal de compra» (+ aviso de IPs compartidas) |
 | LTV global y ventas perdidas | `GET /bingo/player-metrics-data?from=&to=` (solo `games.manage`) | Menú Bingo → **Jugadores y ventas perdidas** (`/bingo/player-metrics`) |
+| Resumen final de la sala (ocupación, ticket medio, bono, reembolsos, recargos, nuevos vs recurrentes) en `bingo_room_stats` | `GET /bingo-rooms/{room}/stats` (404 hasta que la sala cierra) | Sala → Métricas → «Resumen final de la sala» |
+| Métricas En Vivo (bolas manuales, pausas, tiempo en pausa, avisos) en `bingo_room_stats` | `GET /bingo-rooms/{room}/stats` | Sala → Métricas → «Sorteo En Vivo» |
+| Agregado de salas cerradas en un rango (`rooms`) | `GET /bingo/player-metrics-data?from=&to=` | Jugadores y ventas perdidas → «Salas cerradas en el rango» |
 
 Notas:
 - Las salas validan la policy `view`; el reporte global es solo administración. Solo se expone el `username` del jugador, nunca teléfono ni email.
@@ -109,3 +112,10 @@ Notas:
 - El lote guarda `channel` (`web`/`mobile` según el navegador, `pos` en ventas de vendedor/comercio) y `purchase_ip`. Los lotes anteriores quedan en `NULL` («sin dato»).
 - Antifraude: se cuentan IPs desde las que compraron 3+ jugadores distintos. Por sala solo se muestra el conteo; el reporte global (solo administración) lista las IPs **enmascaradas** (`a.b.c.x`). Es una señal a revisar, no una prueba de fraude.
 - Las visitas empiezan a registrarse desde este cambio; no hay historial anterior.
+
+### Estadísticas ampliadas por sala y métricas En Vivo
+
+- `BingoRoomStatsAggregator` calcula la foto **al cerrar la sala** (`bingo_room_stats`): capacidad (`max_cards_to_start`), ocupación %, compradores, nuevos/recurrentes (compara `users.first_purchase_at` con `bingo_room_users.first_purchase_at`), ticket medio (por lote ACTIVE), bono usado, reembolsado (lotes REFUNDED) y recargos.
+- En Vivo se deriva de `bingo_room_audits`: eventos `presenter_paused`, `presenter_resumed` y `presenter_announce` (solo se auditan transiciones reales). `paused_seconds` empareja cada pausa con su reanudación; una pausa abierta se cierra en la hora del último sorteo. `host_balls` = bolas cantadas manualmente por el presentador.
+- Las salas cerradas antes de este cambio quedan con estas columnas en `NULL`.
+- No disponible: espectadores del stream (el embed es externo) ni pico de jugadores simultáneos (no se guarda el dato).

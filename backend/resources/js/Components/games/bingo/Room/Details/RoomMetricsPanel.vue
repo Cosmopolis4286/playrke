@@ -6,11 +6,11 @@
 import { watchEffect } from 'vue'
 import { useBingoRoomMetrics } from '@js/composables/games/bingo/room/useBingoRoomMetrics'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { channelLabel, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, formatDuration, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
 
 const props = defineProps<{ roomKey: string | number; active: boolean }>()
 
-const { loading, error, cards, players, attempts, funnel, load } = useBingoRoomMetrics(() => props.roomKey)
+const { loading, error, cards, players, attempts, funnel, stats, load } = useBingoRoomMetrics(() => props.roomKey)
 
 watchEffect(() => {
   if (props.active) load()
@@ -76,6 +76,89 @@ function day(value: string | null): string {
             <span class="detail-value font-weight-bold text-success">{{ fmt.currency(cards.surcharge_total_usd) }}</span>
           </div>
         </div>
+      </div>
+
+      <!-- Resumen final de la sala (snapshot al cerrarla) -->
+      <div class="details-section">
+        <h6 class="section-title">
+          Resumen final de la sala
+        </h6>
+        <p v-if="!stats || stats.occupancy_pct === null && stats.buyers === null" class="text-muted small mb-0">
+          Disponible cuando la sala se cierra (o se recalcula, en salas cerradas antes de esta métrica).
+        </p>
+        <template v-else>
+          <p class="section-hint">
+            Calculado al cerrar la sala. Montos en USD con la tasa de cada venta.
+          </p>
+          <div class="details-grid">
+            <div class="detail-item">
+              <span class="detail-label">Ocupación</span>
+              <span class="detail-value">
+                {{ stats.occupancy_pct !== null ? stats.occupancy_pct + '%' : 'Sin tope' }}
+                <span v-if="stats.capacity_cards" class="text-muted small">({{ stats.total_cards }}/{{ stats.capacity_cards }})</span>
+              </span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Compradores</span>
+              <span class="detail-value">{{ stats.buyers }} ({{ stats.new_players }} nuevos / {{ stats.returning_players }} recurrentes)</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Ticket promedio por compra</span>
+              <span class="detail-value">{{ fmt.currency(stats.avg_ticket_usd) }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Pagado con bono</span>
+              <span class="detail-value">{{ fmt.currency(stats.bonus_used_usd) }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Reembolsado</span>
+              <span class="detail-value">{{ fmt.currency(stats.refunded_usd) }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Recargos (personalizar + dorados)</span>
+              <span class="detail-value">{{ fmt.currency(stats.surcharge_usd) }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Bolas cantadas</span>
+              <span class="detail-value">{{ stats.total_chips_drawn }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Duración del sorteo</span>
+              <span class="detail-value">{{ formatDuration(stats.draw_duration_seconds) }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Sorteo En Vivo (solo salas con presentador) -->
+      <div v-if="stats && (stats.host_balls ?? 0) > 0" class="details-section">
+        <h6 class="section-title">
+          Sorteo En Vivo
+        </h6>
+        <p class="section-hint">
+          Bolas dadas a mano por el presentador frente a las que eligió el sistema, pausas y avisos.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Bolas del presentador</span>
+            <span class="detail-value">{{ stats.host_balls }} de {{ stats.total_chips_drawn }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Bolas del sistema</span>
+            <span class="detail-value">{{ Math.max(0, stats.total_chips_drawn - (stats.host_balls ?? 0)) }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Pausas</span>
+            <span class="detail-value">{{ stats.pauses_count }} ({{ formatDuration(stats.paused_seconds) }})</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Avisos a los jugadores</span>
+            <span class="detail-value">{{ stats.announcements_count }}</span>
+          </div>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+          El número de espectadores del stream no está disponible: el video se incrusta desde YouTube, Twitch o Vimeo.
+        </p>
       </div>
 
       <!-- Embudo: visita → compra -->

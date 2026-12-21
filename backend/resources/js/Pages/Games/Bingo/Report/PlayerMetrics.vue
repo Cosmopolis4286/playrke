@@ -6,7 +6,7 @@
 import { computed, onMounted, ref } from 'vue'
 import backendClient from '@js/plugins/axios'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { channelLabel, funnelSourceLabel, purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, formatDuration, funnelSourceLabel, purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
 
 defineProps<{ title?: string }>()
 
@@ -172,6 +172,74 @@ onMounted(load)
           <p v-else class="text-muted mt-3 mb-0">
             Sin compras con billetera en el rango.
           </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
+            Salas cerradas en el rango
+          </h5>
+        </div>
+        <div class="card-body">
+          <p v-if="!data.rooms.rooms" class="text-muted mb-0">
+            Ninguna sala cerró en el rango.
+          </p>
+          <template v-else>
+            <div class="row text-center">
+              <div class="col-6 col-md-3">
+                <h4 class="text-primary">
+                  {{ data.rooms.rooms }}
+                </h4><p class="mb-0">
+                  Salas
+                </p>
+              </div>
+              <div class="col-6 col-md-3">
+                <h4 class="text-info">
+                  {{ data.rooms.avg_occupancy_pct !== null ? data.rooms.avg_occupancy_pct + '%' : '—' }}
+                </h4>
+                <p class="mb-0">
+                  Ocupación media
+                </p>
+              </div>
+              <div class="col-6 col-md-3">
+                <h4 class="text-success">
+                  {{ fmt.currency(data.rooms.avg_ticket_usd) }}
+                </h4><p class="mb-0">
+                  Ticket promedio
+                </p>
+              </div>
+              <div class="col-6 col-md-3">
+                <h4>{{ data.rooms.new_players }} / {{ data.rooms.returning_players }}</h4><p class="mb-0">
+                  Nuevos / recurrentes
+                </p>
+              </div>
+            </div>
+            <div class="row text-center mt-3">
+              <div class="col-6 col-md-3">
+                <h5>{{ fmt.currency(data.rooms.bonus_used_usd) }}</h5><p class="mb-0">
+                  Pagado con bono
+                </p>
+              </div>
+              <div class="col-6 col-md-3">
+                <h5>{{ fmt.currency(data.rooms.refunded_usd) }}</h5><p class="mb-0">
+                  Reembolsado
+                </p>
+              </div>
+              <div class="col-6 col-md-3">
+                <h5>{{ fmt.currency(data.rooms.surcharge_usd) }}</h5><p class="mb-0">
+                  Recargos
+                </p>
+              </div>
+            </div>
+            <div v-if="data.rooms.live_rooms > 0" class="mt-3">
+              <h6>Sorteo En Vivo</h6>
+              <p class="mb-0">
+                {{ data.rooms.live_rooms }} sala(s) con presentador · {{ data.rooms.host_balls }} de {{ data.rooms.total_chips }} bolas dadas a mano ·
+                {{ data.rooms.pauses_count }} pausa(s) ({{ formatDuration(data.rooms.paused_seconds) }}) · {{ data.rooms.announcements_count }} aviso(s)
+              </p>
+            </div>
+          </template>
         </div>
       </div>
 

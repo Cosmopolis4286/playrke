@@ -4,7 +4,8 @@ import type {
   PurchaseAttemptsSummary,
   RoomCardsMetrics,
   RoomFunnelMetrics,
-  RoomPlayersMetrics
+  RoomPlayersMetrics,
+  RoomStatsSnapshot
 } from '@js/types/games/bingo/report/player-metrics'
 
 /**
@@ -19,6 +20,8 @@ export function useBingoRoomMetrics(roomKey: () => string | number) {
   const players = ref<RoomPlayersMetrics | null>(null)
   const attempts = ref<PurchaseAttemptsSummary | null>(null)
   const funnel = ref<RoomFunnelMetrics | null>(null)
+  /** Snapshot final: null mientras la sala no se cierra (el endpoint responde 404). */
+  const stats = ref<RoomStatsSnapshot | null>(null)
 
   async function load(force = false): Promise<void> {
     if (loading.value || (loaded.value && !force)) return
@@ -27,16 +30,18 @@ export function useBingoRoomMetrics(roomKey: () => string | number) {
     error.value = null
     try {
       const key = roomKey()
-      const [c, p, a, f] = await Promise.all([
+      const [c, p, a, f, st] = await Promise.all([
         backendClient.get<RoomCardsMetrics>(`/bingo-rooms/${key}/cards/custom-stats`),
         backendClient.get<RoomPlayersMetrics>(`/bingo-rooms/${key}/players/metrics`),
         backendClient.get<PurchaseAttemptsSummary>(`/bingo-rooms/${key}/purchase-attempts`),
-        backendClient.get<RoomFunnelMetrics>(`/bingo-rooms/${key}/funnel`)
+        backendClient.get<RoomFunnelMetrics>(`/bingo-rooms/${key}/funnel`),
+        backendClient.get<RoomStatsSnapshot>(`/bingo-rooms/${key}/stats`).catch(() => null)
       ])
       cards.value = c.data
       players.value = p.data
       attempts.value = a.data
       funnel.value = f.data
+      stats.value = st?.data ?? null
       loaded.value = true
     } catch {
       error.value = 'No se pudieron cargar las métricas de la sala.'
@@ -45,5 +50,5 @@ export function useBingoRoomMetrics(roomKey: () => string | number) {
     }
   }
 
-  return { loading, error, loaded, cards, players, attempts, funnel, load }
+  return { loading, error, loaded, cards, players, attempts, funnel, stats, load }
 }

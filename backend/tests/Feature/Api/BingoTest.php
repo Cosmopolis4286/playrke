@@ -691,6 +691,46 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function room_stats_snapshot_includes_sales_metrics()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2, 'max_cards_to_start' => 10]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
+            ->assertOk();
+
+        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
+
+        $this->assertSame(10, (int) $stat->capacity_cards);
+        $this->assertEquals(20.0, (float) $stat->occupancy_pct);
+        $this->assertSame(1, (int) $stat->buyers);
+        $this->assertSame(1, (int) $stat->new_players);
+        $this->assertSame(0, (int) $stat->returning_players);
+        $this->assertEquals(22.5, (float) $stat->avg_ticket_usd);
+        $this->assertEquals(2.5, (float) $stat->surcharge_usd);
+        $this->assertEquals(0.0, (float) $stat->refunded_usd);
+
+        // El endpoint existente /stats lo entrega.
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/stats")
+            ->assertOk()
+            ->assertJsonPath('buyers', 1)
+            ->assertJsonPath('capacity_cards', 10);
+
+        // Y el reporte global agrega las salas cerradas del rango.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('rooms.rooms', 1)
+            ->assertJsonPath('rooms.avg_occupancy_pct', 20)
+            ->assertJsonPath('rooms.new_players', 1)
+            ->assertJsonPath('rooms.surcharge_usd', 2.5);
+    }
+
+    /** @test */
     public function player_special_cards_respect_room_rules()
     {
         $player = $this->makePlayer();
