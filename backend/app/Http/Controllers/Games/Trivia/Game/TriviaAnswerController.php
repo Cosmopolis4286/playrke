@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Games\Trivia\Game;
 
 use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
+use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
@@ -34,9 +35,6 @@ use Throwable;
  */
 final class TriviaAnswerController extends Controller
 {
-    private const POINTS_BASE = 1000;
-    private const POINTS_SPEED_BONUS = 500;
-
     public function __construct(
         private readonly GameStateRepositoryInterface $stateRepository,
         private readonly GameEngineInterface $gameEngine,
@@ -194,15 +192,12 @@ final class TriviaAnswerController extends Controller
         // Se limpia después de confirmar la transacción, incluso si respondió mal.
         $doublePointsActive = $this->powerUps->hasDoublePointsFlag($gameId, $userId, $questionId);
 
-        $points = 0;
-        if ($isCorrect) {
-            $speedFactor = max(0.0, 1.0 - ($responseTimeMs / max(1, $effectiveTimeLimitMs)));
-            $points = (int) round(self::POINTS_BASE + self::POINTS_SPEED_BONUS * $speedFactor);
-
-            if ($doublePointsActive) {
-                $points *= 2;
-            }
-        }
+        $points = TriviaAnswerScorer::score(
+            isCorrect: $isCorrect,
+            responseTimeMs: $responseTimeMs,
+            effectiveTimeLimitMs: $effectiveTimeLimitMs,
+            doublePoints: $doublePointsActive,
+        )['points'];
 
         // ── 6. Persistir respuesta ────────────────────────────────────────────
         // Respuesta y score deben confirmarse juntos. La restricción única de
