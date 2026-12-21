@@ -335,7 +335,7 @@ final class BingoPlayerMetricsController extends Controller
         return [
             'total' => $total,
             'rooms' => (int) $base()->distinct()->count('a.room_id'),
-            'after_sales' => $roomId ? $afterSales : (int) $base()->where('a.metadata', 'like', '%"had_sales":true%')->count(),
+            'after_sales' => $roomId ? $afterSales : (int) $base()->whereRaw("JSON_UNQUOTE(JSON_EXTRACT(a.metadata, '$.had_sales')) = 'true'")->count(),
             'items' => $items,
         ];
     }
