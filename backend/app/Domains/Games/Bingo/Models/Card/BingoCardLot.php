@@ -30,6 +30,11 @@ class BingoCardLot extends Model
         'financial_breakdown' => 'array',
         'status' => 'string',
         'has_custom_cards' => 'boolean',
+        'custom_count' => 'integer',
+        'moved_free_space_count' => 'integer',
+        'special_count' => 'integer',
+        'custom_surcharge_amount' => 'decimal:2',
+        'special_surcharge_amount' => 'decimal:2',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
@@ -39,6 +44,7 @@ class BingoCardLot extends Model
         'room_id', 'user_id', 'seller_user_id', 'seller_type', 'room_user_id', 'currency_id',
         'card_count', 'card_price', 'exchange_rate', 'sale_amount', 'bonus_amount', 'commission_amount', 'status', 'has_custom_cards',
         'financial_breakdown',
+        'custom_count', 'moved_free_space_count', 'special_count', 'custom_surcharge_amount', 'special_surcharge_amount',
         'subsidiary_id', 'commerce_id', 'subsidiary_commission_amount', 'commerce_commission_amount',
     ];
 
