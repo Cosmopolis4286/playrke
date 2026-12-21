@@ -11,8 +11,6 @@ namespace App\Domains\Games\Trivia\Enums;
  */
 enum TriviaBattleAbility : string
 {
-    /** Porcentaje que Apuesta descuenta si la respuesta falla. */
-    public const BET_FAIL_PENALTY_PERCENT = 10;
     /** Plazo mínimo (ms) que deja Reloj, por debajo del cual no se recorta. */
     public const MIN_TIME_LIMIT_MS = 6000;
     /** Porcentaje que Sabotaje descuenta de la respuesta correcta. */

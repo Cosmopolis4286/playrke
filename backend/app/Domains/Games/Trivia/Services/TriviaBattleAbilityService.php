@@ -78,6 +78,10 @@ final class TriviaBattleAbilityService
         }
 
         $this->resources->ensurePlayer($gameId, $userId);
+        if ($targetId !== null) {
+            // El resolutor solo conoce a los jugadores con estado de batalla.
+            $this->resources->ensurePlayer($gameId, $targetId);
+        }
         $currentIndex = $state->currentQuestionIndex;
         $pgsql = DB::connection('pgsql_trivia');
 

@@ -22,6 +22,9 @@ final class TriviaAnswerScorer
     public const POINTS_SPEED_BONUS = 500;
 
     /**
+     * `$penaltyPercent` (0-100) descuenta ese porcentaje del total ya
+     * multiplicado; Classic siempre usa 0, así que su resultado no cambia.
+     *
      * @return array{points: int, base: int, speed_bonus: int, multiplier: int}
      */
     public static function score(
@@ -29,6 +32,7 @@ final class TriviaAnswerScorer
         int $responseTimeMs,
         int $effectiveTimeLimitMs,
         bool $doublePoints = false,
+        int $penaltyPercent = 0,
     ) : array {
         if (! $isCorrect) {
             return ['points' => 0, 'base' => 0, 'speed_bonus' => 0, 'multiplier' => 1];
@@ -37,9 +41,10 @@ final class TriviaAnswerScorer
         $speedFactor = max(0.0, 1.0 - ($responseTimeMs / max(1, $effectiveTimeLimitMs)));
         $total = (int) round(self::POINTS_BASE + self::POINTS_SPEED_BONUS * $speedFactor);
         $multiplier = $doublePoints ? 2 : 1;
+        $penalty = max(0, min(100, $penaltyPercent));
 
         return [
-            'points' => $total * $multiplier,
+            'points' => (int) round($total * $multiplier * (100 - $penalty) / 100),
             'base' => self::POINTS_BASE,
             'speed_bonus' => $total - self::POINTS_BASE,
             'multiplier' => $multiplier,

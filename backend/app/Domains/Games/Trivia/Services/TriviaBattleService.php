@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Trivia\Services;
+
+use App\Domains\Games\Trivia\Enums\TriviaBattleAbility;
+use App\Domains\Games\Trivia\Enums\TriviaBattleEffectType;
+use App\Events\Games\Trivia\TriviaBattleStateUpdated;
+use App\Models\BaseModel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Ciclo de una partida Trivia Battle: resuelve las habilidades de cada ronda,
+ * entrega la energía por responder y expone los efectos vigentes a quien
+ * calcula tiempo y puntos.
+ *
+ * Todo está protegido por TRIVIA_BATTLE_ENABLED y por el ruleset de la sala:
+ * en una sala clásica o con la función apagada ninguno de estos métodos hace
+ * nada, así que Classic no paga costo ni cambia de comportamiento.
+ */
+final class TriviaBattleService
+{
+    public const ENERGY_CORRECT = 10;
+    public const ENERGY_WRONG = 4;
+    public const EVENT_RESOLUTION = 'battle_resolution';
+
+    public function __construct(
+        private readonly TriviaBattleResourceService $resources,
+    ) {
+    }
+
+    /**
+     * Efectos del jugador que rigen en la pregunta `$questionIndex`.
+     *
+     * @return list<array{type: string, from: int, until: int, source: string, value: int}>
+     */
+    public function activeEffects(string $gameId, string $playerId, int $questionIndex) : array
+    {
+        $raw = DB::connection('pgsql_trivia')->table('trivia_battle_players')
+            ->where('game_id', $gameId)
+            ->where('player_id', $playerId)
+            ->value('effects');
+
+        return array_values(array_filter(
+            json_decode((string) $raw, true) ?: [],
+            fn (array $e) => $e['from'] <= $questionIndex && $questionIndex <= $e['until'],
+        ));
+    }
+
+    /**
+     * Plazo efectivo de respuesta: Reloj lo recorta, pero nunca por debajo de
+     * MIN_TIME_LIMIT_MS ni por encima del plazo base.
+     */
+    public function effectiveTimeLimitMs(int $baseMs, array $effects) : int
+    {
+        foreach ($effects as $effect) {
+            if ($effect['type'] === TriviaBattleEffectType::TIME_DRAIN->value) {
+                return min($baseMs, max(TriviaBattleAbility::MIN_TIME_LIMIT_MS, $baseMs - (int) $effect['value']));
+            }
+        }
+
+        return $baseMs;
+    }
+
+    /** ¿La partida de esta sala se juega con reglas Battle? */
+    public function isBattleRoom(string $roomId) : bool
+    {
+        if (! config('trivia.battle.enabled')) {
+            return false;
+        }
+
+        return DB::connection('pgsql_trivia')->table('trivia_rooms')
+            ->where('id', $roomId)
+            ->value('ruleset') === 'battle';
+    }
+
+    /**
+     * Resuelve las habilidades lanzadas en la pregunta que acaba de terminar y
+     * deja a cada jugador con los efectos de la siguiente. Idempotente: una
+     * segunda llamada para la misma pregunta no hace nada. Se invoca justo
+     * antes de abrir la pregunta siguiente.
+     */
+    public function resolveRound(string $gameId, string $questionId, int $questionIndex, int $baseTimeLimitMs) : void
+    {
+        $pgsql = DB::connection('pgsql_trivia');
+
+        $states = $pgsql->transaction(function() use ($pgsql, $gameId, $questionId, $questionIndex) : ?array {
+            // Mismo orden de bloqueo que el resto: partida y luego jugadores.
+            $pgsql->table('trivia_games')->where('id', $gameId)->lockForUpdate()->first(['id']);
+
+            $already = $pgsql->table('trivia_game_events')
+                ->where('game_id', $gameId)
+                ->where('type', self::EVENT_RESOLUTION)
+                ->where('idempotency_key', 'resolve:' . $questionId)
+                ->exists();
+            if ($already) {
+                return null;
+            }
+
+            $players = $pgsql->table('trivia_battle_players')->where('game_id', $gameId)->lockForUpdate()->get();
+            $playerEffects = [];
+            foreach ($players as $player) {
+                $playerEffects[(string) $player->player_id] = json_decode((string) $player->effects, true) ?: [];
+            }
+
+            $actions = $pgsql->table('trivia_game_events')
+                ->where('game_id', $gameId)
+                ->where('type', TriviaBattleAbilityService::EVENT_ABILITY)
+                ->whereRaw("payload->>'question_id' = ?", [$questionId])
+                ->orderBy('sequence')
+                ->get(['sequence', 'player_id', 'payload'])
+                ->map(function($event) {
+                    $payload = json_decode((string) $event->payload, true) ?: [];
+
+                    return [
+                        'sequence' => (int) $event->sequence,
+                        'actor' => (string) $event->player_id,
+                        'ability' => TriviaBattleAbility::from($payload['ability']),
+                        'target' => $payload['target'] ?? null,
+                    ];
+                })
+                ->all();
+
+            $result = TriviaBattleEffectResolver::resolve($questionIndex, $playerEffects, $actions);
+
+            foreach ($players as $player) {
+                $pgsql->table('trivia_battle_players')
+                    ->where('id', $player->id)
+                    ->update([
+                        'effects' => json_encode($result['effects'][(string) $player->player_id] ?? []),
+                        'version' => $player->version + 1,
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            $pgsql->table('trivia_game_events')->insert([
+                'id' => BaseModel::generateSnowflakeId(),
+                'game_id' => $gameId,
+                'type' => self::EVENT_RESOLUTION,
+                'player_id' => null,
+                'source' => 'server',
+                'idempotency_key' => 'resolve:' . $questionId,
+                'payload' => json_encode(['question_id' => $questionId, 'question_index' => $questionIndex, 'outcomes' => $result['outcomes']]),
+                'sequence' => (int) $pgsql->table('trivia_game_events')->where('game_id', $gameId)->max('sequence') + 1,
+                'occurred_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            // El índice único parcial no cubre filas sin player_id: la
+            // idempotencia de la resolución la garantiza el bloqueo de la
+            // partida más la comprobación `$already` de arriba.
+            return $result['effects'];
+        });
+
+        if ($states === null) {
+            return;
+        }
+
+        $this->broadcastState($gameId, $questionIndex + 1, $baseTimeLimitMs);
+    }
+
+    /**
+     * Energía por responder, una sola vez por pregunta (idempotente). Un fallo
+     * aquí nunca debe afectar a la respuesta ya guardada.
+     */
+    public function rewardAnswer(string $gameId, string $playerId, string $questionId, bool $isCorrect) : void
+    {
+        try {
+            $this->resources->ensurePlayer($gameId, $playerId);
+            $this->resources->grantEnergy(
+                $gameId,
+                $playerId,
+                $isCorrect ? self::ENERGY_CORRECT : self::ENERGY_WRONG,
+                $isCorrect ? 'correct_answer' : 'wrong_answer',
+                'answer:' . $questionId,
+            );
+        } catch (Throwable $e) {
+            Log::warning('[TriviaBattle] No se pudo acreditar energía por responder', [
+                'game_id' => $gameId,
+                'player_id' => $playerId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Modificadores de puntos de los efectos vigentes.
+     *
+     * @return array{double_points: bool, penalty_percent: int}
+     */
+    public function scoreModifiers(array $effects) : array
+    {
+        $double = false;
+        $penalty = 0;
+        foreach ($effects as $effect) {
+            if ($effect['type'] === TriviaBattleEffectType::DOUBLE_POINTS->value) {
+                $double = true;
+            } elseif ($effect['type'] === TriviaBattleEffectType::SABOTAGE->value) {
+                $penalty = max($penalty, (int) $effect['value']);
+            }
+        }
+
+        return ['double_points' => $double, 'penalty_percent' => $penalty];
+    }
+
+    /** Envía a cada jugador, por su canal privado, su energía y sus efectos. */
+    private function broadcastState(string $gameId, int $questionIndex, int $baseTimeLimitMs) : void
+    {
+        $players = DB::connection('pgsql_trivia')->table('trivia_battle_players')->where('game_id', $gameId)->get();
+
+        foreach ($players as $player) {
+            $effects = array_values(array_filter(
+                json_decode((string) $player->effects, true) ?: [],
+                fn (array $e) => $e['from'] <= $questionIndex && $questionIndex <= $e['until'],
+            ));
+
+            try {
+                broadcast(new TriviaBattleStateUpdated(
+                    playerId: (string) $player->player_id,
+                    gameId: $gameId,
+                    energy: (int) $player->energy,
+                    effects: array_map(fn (array $e) => [
+                        'type' => $e['type'], 'from' => $e['from'], 'until' => $e['until'], 'value' => $e['value'],
+                    ], $effects),
+                    questionIndex: $questionIndex,
+                    timeLimitMs: $this->effectiveTimeLimitMs($baseTimeLimitMs, $effects),
+                ));
+            } catch (Throwable $e) {
+                Log::warning('[TriviaBattle] broadcast TriviaBattleStateUpdated falló: ' . $e->getMessage());
+            }
+        }
+    }
+}

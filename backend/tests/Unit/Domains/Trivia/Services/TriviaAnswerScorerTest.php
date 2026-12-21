@@ -26,6 +26,18 @@ class TriviaAnswerScorerTest extends TestCase
         return $out;
     }
 
+    public function test_a_penalty_discounts_a_percentage_of_the_final_points() : void
+    {
+        $full = TriviaAnswerScorer::score(true, 0, 20000)['points'];
+
+        $this->assertSame(1500, $full);
+        $this->assertSame(1050, TriviaAnswerScorer::score(true, 0, 20000, false, 30)['points']);
+        $this->assertSame(2100, TriviaAnswerScorer::score(true, 0, 20000, true, 30)['points']);
+        $this->assertSame(0, TriviaAnswerScorer::score(false, 0, 20000, false, 30)['points']);
+        $this->assertSame(0, TriviaAnswerScorer::score(true, 0, 20000, false, 100)['points']);
+        $this->assertSame($full, TriviaAnswerScorer::score(true, 0, 20000, false, -5)['points']);
+    }
+
     public function test_breakdown_adds_up_to_the_points() : void
     {
         $r = TriviaAnswerScorer::score(true, 5000, 20000, true);

@@ -1,0 +1,213 @@
+<?php
+
+namespace Tests\Feature\Games\Trivia;
+
+use App\Domains\Games\Trivia\Actions\JoinRoomAction;
+use App\Domains\Games\Trivia\Actions\StartGameAction;
+use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
+use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
+use App\Domains\Games\Trivia\Models\TriviaQuestion;
+use App\Domains\Games\Trivia\Models\TriviaRoom;
+use App\Domains\Games\Trivia\Services\TriviaBattleResourceService;
+use App\Events\Games\Trivia\TriviaBattleStateUpdated;
+use App\Http\Middleware\RoleMiddleware;
+use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * Ronda completa de Trivia Battle con el motor real: habilidad en la pregunta
+ * N → resolución al abrir la N+1 → efecto sobre tiempo y puntos → energía.
+ */
+class TriviaBattleRoundTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected $connectionsToTransact = ['mysql', 'pgsql_trivia'];
+
+    private string $gameId;
+    private int $key = 0;
+    /** @var array<int, User> */
+    private array $players;
+    private TriviaRoom $room;
+
+    protected function setUp() : void
+    {
+        parent::setUp();
+        Redis::flushall();
+        Queue::fake();
+        $this->withoutMiddleware(RoleMiddleware::class);
+        config(['trivia.battle.enabled' => true]);
+    }
+
+    #[Test]
+    public function classic_rooms_get_no_battle_state_energy_or_modifiers() : void
+    {
+        $this->startGame('classic');
+        [$a] = $this->players;
+        $q1 = (string) $this->currentQuestion()['question_id'];
+
+        usleep(350_000);
+        $this->answer($a, $q1, 2)->assertOk();
+        $this->advance($q1);
+
+        $this->assertSame(0, DB::connection('pgsql_trivia')->table('trivia_battle_players')->where('game_id', $this->gameId)->count());
+        $this->assertSame(0, DB::connection('pgsql_trivia')->table('trivia_game_events')->where('game_id', $this->gameId)->count());
+        $points = (int) DB::connection('pgsql_trivia')->table('trivia_answers')->where('game_id', $this->gameId)->value('points_earned');
+        $this->assertGreaterThan(1450, $points);
+    }
+
+    #[Test]
+    public function sabotage_cuts_the_victims_points_on_the_next_question_and_answers_feed_energy() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'sabotage', (string) $victim->id, $q1)->assertOk();
+        $this->advance($q1);
+
+        $q2 = (string) $this->currentQuestion()['question_id'];
+        $this->assertNotSame($q1, $q2);
+        usleep(350_000);
+        $this->answer($victim, $q2, 2)->assertOk();
+
+        $points = (int) DB::connection('pgsql_trivia')->table('trivia_answers')
+            ->where('game_id', $this->gameId)->where('player_id', (string) $victim->id)->value('points_earned');
+        $this->assertGreaterThan(1000, $points);
+        $this->assertLessThanOrEqual(1050, $points); // 1500 * 70 %
+
+        // Una respuesta correcta da energía, una sola vez por pregunta.
+        $this->assertSame(10, $this->energy()->energyOf($this->gameId, (string) $victim->id));
+    }
+
+    #[Test]
+    public function the_resolution_is_idempotent_and_each_player_gets_a_private_state_event() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'time_drain', (string) $victim->id, $q1)->assertOk();
+
+        Event::fake([TriviaBattleStateUpdated::class]);
+        $service = app(\App\Domains\Games\Trivia\Services\TriviaBattleService::class);
+        $service->resolveRound($this->gameId, $q1, 1, 30_000);
+        $service->resolveRound($this->gameId, $q1, 1, 30_000);
+
+        $this->assertSame(1, DB::connection('pgsql_trivia')->table('trivia_game_events')->where('game_id', $this->gameId)->where('type', 'battle_resolution')->count());
+        Event::assertDispatchedTimes(TriviaBattleStateUpdated::class, 2);
+        Event::assertDispatched(TriviaBattleStateUpdated::class, fn ($e) => $e->playerId === (string) $victim->id
+            && $e->timeLimitMs === 26_000
+            && $e->questionIndex === 2);
+        // La energía del atacante no se filtra al rival: va solo por su canal.
+        Event::assertDispatched(TriviaBattleStateUpdated::class, fn ($e) => $e->playerId === (string) $attacker->id && $e->energy === 20);
+    }
+
+    #[Test]
+    public function time_drain_shortens_the_victims_deadline() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'time_drain', (string) $victim->id, $q1)->assertOk();
+        $this->advance($q1);
+
+        // Plazo base 30 s; con Reloj queda en 26 s. A los 28 s el rival aún
+        // llegaría a tiempo, la víctima ya no.
+        $q2 = $this->currentQuestion();
+        $q2['server_timestamp_ms'] = microtime(true) * 1000 - 28_000;
+        app(GameStateRepositoryInterface::class)->saveCurrentQuestion($this->gameId, $q2);
+
+        $this->answer($victim, (string) $q2['question_id'], 2)->assertOk()->assertJson(['is_late' => true]);
+        $this->answer($attacker, (string) $q2['question_id'], 2)->assertOk()->assertJson(['is_late' => false]);
+    }
+
+    private function activate(User $user, string $ability, ?string $target, string $questionId)
+    {
+        return $this->actingAs($user)->postJson("/trivia-game/game/{$this->gameId}/battle/ability", array_filter([
+            'ability' => $ability,
+            'target_player_id' => $target,
+            'question_id' => $questionId,
+            'idempotency_key' => 'round-key-' . str_pad((string) ++$this->key, 6, '0', STR_PAD_LEFT),
+        ], fn ($v) => $v !== null));
+    }
+
+    private function advance(string $questionId) : void
+    {
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+        app()->call([new AdvanceTriviaQuestion($this->gameId, $questionId, AdvanceTriviaQuestion::PHASE_ADVANCE), 'handle']);
+    }
+
+    private function answer(User $player, string $questionId, int $option)
+    {
+        return $this->actingAs($player)->postJson(route('trivia-games.game.answer', $this->gameId), [
+            'question_id' => $questionId,
+            'selected_option_index' => $option,
+            'response_time_ms' => 400,
+        ]);
+    }
+
+    private function currentQuestion() : array
+    {
+        $current = app(GameStateRepositoryInterface::class)->getCurrentQuestion($this->gameId);
+        $this->assertNotNull($current);
+
+        return $current;
+    }
+
+    private function energy() : TriviaBattleResourceService
+    {
+        return app(TriviaBattleResourceService::class);
+    }
+
+    private function fund(User $player, int $amount) : void
+    {
+        $this->energy()->ensurePlayer($this->gameId, (string) $player->id);
+        $this->energy()->grantEnergy($this->gameId, (string) $player->id, $amount, 'test');
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    private function startGame(string $ruleset) : void
+    {
+        $this->room = TriviaRoom::create([
+            'code' => 'BR' . strtoupper(Str::random(4)),
+            'title' => 'Ronda Battle',
+            'host_id' => '1',
+            'status' => 'waiting',
+            'ruleset' => $ruleset,
+            'max_players' => 10,
+            'question_count' => 3,
+            'time_per_question' => 30,
+        ]);
+
+        foreach ([1, 2, 3] as $n) {
+            TriviaQuestion::create([
+                'question_text' => "Pregunta {$n}",
+                'options' => ['A', 'B', 'C', 'D'],
+                'correct_option_index' => 2,
+                'time_limit_seconds' => 15,
+                'is_active' => true,
+            ]);
+        }
+
+        $this->players = [User::factory()->create(), User::factory()->create()];
+        $join = app(JoinRoomAction::class);
+        foreach ($this->players as $i => $player) {
+            $join->execute((string) $this->room->id, (string) $player->id, "Jugador {$i}");
+        }
+
+        $this->gameId = app(StartGameAction::class)->execute((string) $this->room->id, null, [])->gameId;
+    }
+}
