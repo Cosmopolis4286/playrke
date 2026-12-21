@@ -24,6 +24,10 @@ export interface TriviaPlayHooks {
   onCountdownSecond?: (secondsLeft: number) => void
   /** Al revelarse la respuesta de una pregunta. */
   onReveal?: (outcome: TriviaOutcome) => void
+  /** Al abrirse una pregunta (Battle reinicia su estado por pregunta). */
+  onQuestionLoaded?: (index: number) => void
+  /** Plazo personal en ms (Battle: el Reloj lo recorta); null = el de la sala. */
+  personalTimeLimitMs?: (index: number) => number | null
 }
 
 /** Margen tras el momento esperado antes de recargar el estado desde el servidor. */
@@ -128,6 +132,15 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     totalTime.value          = q.timeLimit
     // Sin vencimiento del servidor (payload antiguo): contar desde ahora.
     deadlineMs.value         = q.deadlineMs ?? clock.serverNow() + q.timeLimit * 1000
+    const personalLimit      = hooks.personalTimeLimitMs?.(index) ?? null
+    if (personalLimit !== null && q.startedAtMs) {
+      const personalDeadline = q.startedAtMs + personalLimit
+      if (personalDeadline < deadlineMs.value) {
+        deadlineMs.value = personalDeadline
+        totalTime.value  = personalLimit / 1000
+      }
+    }
+    hooks.onQuestionLoaded?.(index)
     lastCountdownSecond      = null
     markProgress()
 

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { useTriviaPlay } from '@js/composables/games/trivia/play/useTriviaPlay'
+import { useTriviaBattle } from '@js/composables/games/trivia/play/useTriviaBattle'
 import { useTriviaSounds } from '@js/composables/games/trivia/play/useTriviaSounds'
 import TriviaArcadePage from '@js/Components/games/Trivia/Arcade/TriviaArcadePage.vue'
 import TriviaStatsPanel, { type TriviaStat } from '@js/Components/games/Trivia/Play/TriviaStatsPanel.vue'
@@ -12,6 +13,7 @@ import TriviaQuestionBanner from '@js/Components/games/Trivia/Play/TriviaQuestio
 import TriviaAnswerOption from '@js/Components/games/Trivia/Play/TriviaAnswerOption.vue'
 import TriviaRoundFeedback from '@js/Components/games/Trivia/Play/TriviaRoundFeedback.vue'
 import TriviaRoundCounter from '@js/Components/games/Trivia/Play/TriviaRoundCounter.vue'
+import TriviaBattleTray from '@js/Components/games/Trivia/Play/TriviaBattleTray.vue'
 import TriviaStateCard from '@js/Components/games/Trivia/Play/TriviaStateCard.vue'
 import { ANSWER_OPTIONS, type AnswerOptionState } from '@js/Components/games/Trivia/Play/answerPalette'
 import type { TriviaPlayProps, PowerUpType } from '@js/types/trivia'
@@ -22,8 +24,18 @@ const sounds = useTriviaSounds()
 
 const game = useTriviaPlay(props, {
   onCountdownSecond: () => sounds.play('tick'),
-  onReveal: (outcome) => sounds.play(outcome === 'correct' ? 'correct' : 'wrong')
+  onReveal: (outcome) => sounds.play(outcome === 'correct' ? 'correct' : 'wrong'),
+  onQuestionLoaded: () => battle.onNewQuestion(),
+  personalTimeLimitMs: (index) => battle.timeLimitFor(index)
 })
+
+// Trivia Battle (inactivo en salas clásicas: props.battle es null).
+const battle = useTriviaBattle(
+  props.battle,
+  props.game.id,
+  props.player.id,
+  () => (game.question.value ? { id: game.question.value.id, index: game.questionIndex.value } : null)
+)
 
 const {
   status, question, questionIndex, totalQuestions, selectedAnswer, result, reveal, score,
@@ -179,6 +191,20 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
       <TriviaQuestionBanner
         :text="question.text"
         :time-left="status === 'reveal' ? null : timeLeft"
+      />
+
+      <TriviaBattleTray
+        v-if="battle.enabled.value"
+        :energy="battle.energy.value"
+        :max-energy="battle.maxEnergy"
+        :abilities="battle.abilities"
+        :opponents="battle.opponents"
+        :effect-labels="battle.effectLabels.value"
+        :message="battle.message.value"
+        :pending="battle.pending.value"
+        :can-use="(a) => battle.canUse(a, ['playing', 'answered'].includes(status) && !isLastQuestion)"
+        :cooldown-left="battle.cooldownLeft"
+        @activate="(a, t) => battle.activate(a, t)"
       />
 
       <div v-if="extraPowerUps.length" class="flex justify-center gap-3">

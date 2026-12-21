@@ -8,6 +8,7 @@ use App\Domains\Games\Trivia\Enums\TriviaBattleAbility;
 use App\Domains\Games\Trivia\Enums\TriviaBattleEffectType;
 use App\Events\Games\Trivia\TriviaBattleStateUpdated;
 use App\Models\BaseModel;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -205,6 +206,54 @@ final class TriviaBattleService
         }
 
         return ['double_points' => $double, 'penalty_percent' => $penalty];
+    }
+
+    /**
+     * Estado de batalla del jugador para hidratar la interfaz al cargar o
+     * reconectar: energía, enfriamientos, efectos vigentes, catálogo y rivales.
+     * Solo contiene datos propios del jugador (nunca la energía de los demás).
+     *
+     * @return array<string, mixed>
+     */
+    public function snapshotFor(string $gameId, string $roomId, string $playerId, int $questionIndex) : array
+    {
+        $pgsql = DB::connection('pgsql_trivia');
+        $row = $pgsql->table('trivia_battle_players')->where('game_id', $gameId)->where('player_id', $playerId)->first();
+
+        $cooldowns = $row ? (json_decode((string) $row->cooldowns, true) ?: []) : [];
+        $effects = $this->activeEffects($gameId, $playerId, $questionIndex);
+
+        $opponentIds = $pgsql->table('trivia_participants')
+            ->where('room_id', $roomId)
+            ->where('user_id', '!=', $playerId)
+            ->whereNull('deleted_at')
+            ->whereNotIn('status', ['eliminated', 'abandoned'])
+            ->pluck('user_id')
+            ->map(fn ($id) => (string) $id)
+            ->all();
+
+        $opponents = User::query()->whereIn('id', $opponentIds)->get()->map(fn (User $u) => [
+            'id' => (string) $u->id,
+            'name' => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
+        ])->values()->all();
+
+        return [
+            'energy' => $row ? (int) $row->energy : 0,
+            'max_energy' => TriviaBattleResourceService::MAX_ENERGY,
+            'cooldowns' => (object) $cooldowns,
+            'effects' => array_map(fn (array $e) => [
+                'type' => $e['type'], 'from' => $e['from'], 'until' => $e['until'], 'value' => $e['value'],
+            ], $effects),
+            'abilities' => array_map(fn (TriviaBattleAbility $a) => [
+                'key' => $a->value,
+                'label' => $a->label(),
+                'cost' => $a->cost(),
+                'cooldown' => $a->cooldownQuestions(),
+                'requires_target' => $a->requiresTarget(),
+                'is_attack' => $a->isAttack(),
+            ], TriviaBattleAbility::cases()),
+            'opponents' => $opponents,
+        ];
     }
 
     /** Envía a cada jugador, por su canal privado, su energía y sus efectos. */

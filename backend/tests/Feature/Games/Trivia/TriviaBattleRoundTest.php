@@ -90,6 +90,34 @@ class TriviaBattleRoundTest extends TestCase
     }
 
     #[Test]
+    public function the_play_page_has_no_battle_state_in_classic_rooms() : void
+    {
+        $this->startGame('classic');
+
+        $this->actingAs($this->players[0])->get(route('trivia.play', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('battle', null));
+    }
+
+    #[Test]
+    public function the_play_page_hydrates_only_the_players_own_battle_state() : void
+    {
+        $this->startGame('battle');
+        [$me, $rival] = $this->players;
+        $this->fund($me, 40);
+        $this->fund($rival, 90);
+
+        $this->actingAs($me)->get(route('trivia.play', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('battle.energy', 40)
+                ->where('battle.max_energy', 100)
+                ->has('battle.abilities', 6)
+                ->has('battle.opponents', 1)
+                ->where('battle.opponents.0.id', (string) $rival->id));
+    }
+
+    #[Test]
     public function the_resolution_is_idempotent_and_each_player_gets_a_private_state_event() : void
     {
         $this->startGame('battle');
