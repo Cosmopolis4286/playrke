@@ -135,8 +135,47 @@ export interface RoomFunnelMetrics {
   channels: ChannelsSummary
 }
 
+export interface NearWinsSummary {
+  rounds: number
+  players: number
+  events: number
+  cards: number
+  avg_balls_drawn: number
+  bought_again: number
+  bought_again_pct: number
+  top_players: { username: string; rounds: number; cards: number; last_at: string | null }[]
+}
+
+export interface PayoutsSummary {
+  by_status: Record<'waiting' | 'processing' | 'claimed' | 'suspended' | 'disputed' | 'cancelled', number>
+  paid_prizes: number
+  paid_usd: number
+  avg_seconds_to_pay: number
+  max_seconds_to_pay: number
+  unpaid_oldest: {
+    prize_id: string
+    username: string | null
+    status: string
+    usd_amount: number
+    created_at: string | null
+    age_seconds: number
+  }[]
+}
+
+/** Texto legible del estado de un premio. */
+export const PRIZE_STATUS_LABELS: Record<string, string> = {
+  waiting: 'Esperando',
+  processing: 'Procesando',
+  claimed: 'Pagado',
+  suspended: 'Suspendido',
+  disputed: 'En disputa',
+  cancelled: 'Cancelado'
+}
+
 export interface GlobalPlayerMetrics {
   rooms: RoomsSummary
+  near_wins: NearWinsSummary
+  payouts: PayoutsSummary
   funnel: FunnelSummary
   channels: ChannelsSummary
   range: { from: string; to: string }

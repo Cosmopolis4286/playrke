@@ -91,6 +91,8 @@ final class BingoPlayerMetricsController extends Controller
             'attempts' => $this->attemptsSummary(null, $from, $to),
             'funnel' => $this->funnelSummary(null, $from, $to),
             'rooms' => $this->roomsSummary($from, $to),
+            'near_wins' => $this->nearWinsSummary(null, $from, $to),
+            'payouts' => $this->payoutsSummary(null, $from, $to),
             'channels' => $this->channelsSummary(null, $from, $to, true),
             'attempts_by_room' => DB::table('bingo_purchase_attempts as a')
                 ->join('bingo_rooms as r', 'r.id', '=', 'a.room_id')
@@ -121,6 +123,22 @@ final class BingoPlayerMetricsController extends Controller
             'funnel' => $this->funnelSummary((string) $room->id),
             'channels' => $this->channelsSummary((string) $room->id),
         ]);
+    }
+
+    /** GET /bingo-rooms/{room}/near-wins — cuasi-ganadores (a 1 ficha de ganar) de la sala. */
+    public function roomNearWins(BingoRoom $room) : JsonResponse
+    {
+        $this->authorize('view', $room);
+
+        return response()->json($this->nearWinsSummary((string) $room->id));
+    }
+
+    /** GET /bingo-rooms/{room}/prize-payouts — tiempo hasta el pago de premios y premios pendientes. */
+    public function roomPayouts(BingoRoom $room) : JsonResponse
+    {
+        $this->authorize('view', $room);
+
+        return response()->json($this->payoutsSummary((string) $room->id));
     }
 
     /** GET /bingo-rooms/{room}/players/metrics — LTV de los jugadores de la sala. */
@@ -180,6 +198,106 @@ final class BingoPlayerMetricsController extends Controller
      * y cuántos terminaron comprando después (recuperados). Sin importes: el
      * intento no guarda la moneda, así que sumarlos mezclaría monedas.
      */
+    /**
+     * Cuasi-ganadores: jugadores a 1 ficha de ganar cuando se declaró el ganador.
+     * «Volvieron a comprar» = compraron en otra sala (o la misma) después de quedar cerca.
+     */
+    private function nearWinsSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null) : array
+    {
+        $base = fn () => DB::table('bingo_round_near_winners as nw')
+            ->when($roomId, fn ($q) => $q->where('nw.room_id', $roomId))
+            ->when($from && $to, fn ($q) => $q->whereBetween('nw.created_at', [$from, $to]));
+
+        $totals = $base()->first([
+            DB::raw('COUNT(DISTINCT nw.round_id) as rounds'),
+            DB::raw('COUNT(DISTINCT nw.user_id) as players'),
+            DB::raw('COUNT(*) as events'),
+            DB::raw('COALESCE(SUM(nw.cards_count), 0) as cards'),
+            DB::raw('COALESCE(AVG(nw.balls_drawn), 0) as avg_balls'),
+        ]);
+
+        $boughtAgain = (int) $base()
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))
+                ->from('bingo_room_users as ru')
+                ->whereColumn('ru.user_id', 'nw.user_id')
+                ->whereColumn('ru.last_purchase_at', '>', 'nw.created_at'))
+            ->distinct()
+            ->count('nw.user_id');
+
+        $players = (int) ($totals->players ?? 0);
+
+        $top = $base()
+            ->join('users as u', 'u.id', '=', 'nw.user_id')
+            ->groupBy('nw.user_id', 'u.username')
+            ->orderByDesc(DB::raw('COUNT(*)'))
+            ->limit($roomId ? self::TOP_ROOM : self::TOP_GLOBAL)
+            ->get(['u.username', DB::raw('COUNT(*) as rounds'), DB::raw('SUM(nw.cards_count) as cards'), DB::raw('MAX(nw.created_at) as last_at')]);
+
+        return [
+            'rounds' => (int) ($totals->rounds ?? 0),
+            'players' => $players,
+            'events' => (int) ($totals->events ?? 0),
+            'cards' => (int) ($totals->cards ?? 0),
+            'avg_balls_drawn' => round((float) ($totals->avg_balls ?? 0), 1),
+            'bought_again' => $boughtAgain,
+            'bought_again_pct' => $players > 0 ? round($boughtAgain / $players * 100, 1) : 0.0,
+            'top_players' => $top->map(fn ($r) => [
+                'username' => $r->username,
+                'rounds' => (int) $r->rounds,
+                'cards' => (int) $r->cards,
+                'last_at' => $r->last_at,
+            ])->all(),
+        ];
+    }
+
+    /**
+     * Pago de premios: segundos desde que se declara el premio hasta que se acredita
+     * (claimed_at − created_at), estados y los premios sin pagar más antiguos.
+     */
+    private function payoutsSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null) : array
+    {
+        $base = fn () => DB::table('bingo_card_prizes as p')
+            ->whereNull('p.deleted_at')
+            ->when($roomId, fn ($q) => $q->where('p.room_id', $roomId))
+            ->when($from && $to, fn ($q) => $q->whereBetween('p.created_at', [$from, $to]));
+
+        $byStatus = $base()->groupBy('p.prize_status')->pluck(DB::raw('COUNT(*)'), 'p.prize_status')->all();
+
+        $paid = $base()->where('p.prize_status', 'claimed')->whereNotNull('p.claimed_at')->first([
+            DB::raw('COUNT(*) as prizes'),
+            DB::raw('COALESCE(AVG(TIMESTAMPDIFF(SECOND, p.created_at, p.claimed_at)), 0) as avg_s'),
+            DB::raw('COALESCE(MAX(TIMESTAMPDIFF(SECOND, p.created_at, p.claimed_at)), 0) as max_s'),
+            DB::raw('COALESCE(SUM(p.usd_amount), 0) as usd'),
+        ]);
+
+        $unpaid = $base()
+            ->leftJoin('bingo_room_users as ru', 'ru.id', '=', 'p.room_user_id')
+            ->leftJoin('users as u', 'u.id', '=', 'ru.user_id')
+            ->whereIn('p.prize_status', ['waiting', 'processing', 'suspended', 'disputed'])
+            ->orderBy('p.created_at')
+            ->limit(10)
+            ->get(['p.id', 'p.prize_status', 'p.usd_amount', 'p.created_at', 'u.username',
+                DB::raw('TIMESTAMPDIFF(SECOND, p.created_at, NOW()) as age_s')]);
+
+        $statuses = ['waiting', 'processing', 'claimed', 'suspended', 'disputed', 'cancelled'];
+
+        return [
+            'by_status' => collect($statuses)->mapWithKeys(fn ($s) => [$s => (int) ($byStatus[$s] ?? 0)])->all(),
+            'paid_prizes' => (int) ($paid->prizes ?? 0),
+            'paid_usd' => round((float) ($paid->usd ?? 0), 2),
+            'avg_seconds_to_pay' => (int) round((float) ($paid->avg_s ?? 0)),
+            'max_seconds_to_pay' => (int) ($paid->max_s ?? 0),
+            'unpaid_oldest' => $unpaid->map(fn ($r) => [
+                'prize_id' => (string) $r->id,
+                'username' => $r->username,
+                'status' => $r->prize_status,
+                'usd_amount' => round((float) $r->usd_amount, 2),
+                'created_at' => $r->created_at,
+                'age_seconds' => (int) $r->age_s,
+            ])->all(),
+        ];
+    }
+
     private function attemptsSummary(?string $roomId, ?Carbon $from = null, ?Carbon $to = null) : array
     {
         $query = DB::table('bingo_purchase_attempts as a');
