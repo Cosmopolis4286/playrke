@@ -95,6 +95,8 @@ class BingoCardManagementService
             // el resto (si el array es más corto que cardCount) se genera al azar.
             $customMatrices = $cartonData['customCardNumbers'] ?? null;
 
+            $specialCount = (int) ($cartonData['specialCount'] ?? 0);
+
             $cardIds = [];
             for ($i = 0; $i < $cardCount; $i++) {
                 $cardIds[] = BingoCard::generateSnowflakeId();
@@ -120,6 +122,7 @@ class BingoCardManagementService
                     'status' => 1,
                     'is_validated' => 0,
                     'is_custom_card' => $hasCustomMatrix ? 1 : 0,
+                    'is_special' => $i < $specialCount ? 1 : 0,
                     'validated_at' => null,
                     'created_at' => now(),
                     'updated_at' => now(),

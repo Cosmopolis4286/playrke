@@ -3,7 +3,7 @@ import type { BingoVariantDef } from '@/js/modules/games/bingo/utils/bingoVarian
 import type { BingoCard } from '@/js/types/games/bingo/card/in-game/bingo-card'
 import { shortSerial } from '@js/utils/bingoUtils'
 
-const props = defineProps<{
+defineProps<{
   card: BingoCard
   idx: number
   variantDef: BingoVariantDef
@@ -31,10 +31,11 @@ defineEmits<{
     :data-card-id="card.id"
     class="ctn-card"
     :class="{
-      'ctn-card--sm':        cardSize === 'sm',
-      'ctn-card--winner':    isWinner,
-      'ctn-card--hot':       isHot && !isWinner,
-      'ctn-card--active':    isActive,
+      'ctn-card--sm': cardSize === 'sm',
+      'ctn-card--special': card.isSpecial && !isWinner,
+      'ctn-card--winner': isWinner,
+      'ctn-card--hot': isHot && !isWinner,
+      'ctn-card--active': isActive,
       'ctn-card--hit-flash': isHit && !isWinner,
       'ctn-card--fresh-hot': isFreshHot,
       'ctn-card--focus-pulse': isFocusPulse,
@@ -43,16 +44,28 @@ defineEmits<{
     translate="no"
     @click="$emit('click')"
   >
+    <!-- Cartón dorado: insignia + radar de fichas que faltan -->
+    <div v-if="card.isSpecial" class="ctn-special-badge">
+      <i class="fas fa-star" /> Dorado
+      <span class="ctn-special-badge__left">faltan {{ Math.max(0, variantDef.totalCells - hits) }}</span>
+    </div>
+
     <!-- Header -->
     <div class="ctn-head" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
-      <span v-for="col in variantDef.columns" :key="col.label" class="ctn-head__l" :class="`ctn-head__l--col${col.colorIdx}`">{{ col.label }}</span>
+      <span
+        v-for="col in variantDef.columns"
+        :key="col.label"
+        class="ctn-head__l"
+        :class="`ctn-head__l--col${col.colorIdx}`"
+      >{{ col.label }}</span>
     </div>
 
     <!-- Body -->
     <div class="ctn-body" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
       <template v-for="r in variantDef.numRows" :key="r">
         <div
-          v-for="col in variantDef.columns" :key="`${col.label}${r}`"
+          v-for="col in variantDef.columns"
+          :key="`${col.label}${r}`"
           class="ctn-cell"
           :class="[`ctn-cell--col${col.colorIdx}`, cellCls(card, col.label, r)]"
         >
@@ -75,7 +88,8 @@ defineEmits<{
 
     <!-- Progress strip -->
     <div class="ctn-prog">
-      <div class="ctn-prog__fill"
+      <div
+        class="ctn-prog__fill"
         :class="{ 'ctn-prog__fill--hot': isHot, 'ctn-prog__fill--win': isWinner }"
         :style="{ width: `${(hits/variantDef.totalCells)*100}%` }"
       />
@@ -101,6 +115,16 @@ defineEmits<{
 </template>
 
 <style scoped>
+.ctn-card--special {
+  border-color: #e0b43a;
+  box-shadow: 0 4px 20px rgba(224,180,58,0.35), 0 0 0 1px rgba(224,180,58,0.6) inset;
+}
+.ctn-special-badge {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 3px 8px; font-size: 10px; font-weight: 700; letter-spacing: .5px;
+  background: linear-gradient(135deg, #f6d365, #e0b43a); color: #4a3500;
+}
+.ctn-special-badge__left { font-weight: 600; opacity: .85; }
 /* ═══════════════════════════════════════════
    CARD
 ═══════════════════════════════════════════ */

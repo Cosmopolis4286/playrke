@@ -7,6 +7,7 @@ use App\Domains\Games\Bingo\DTOs\Card\Generate\BingoCardGenerateContexDTO;
 use App\Domains\Games\Bingo\DTOs\Card\Generate\BingoCardGenerateDTO;
 use App\Domains\Games\Bingo\Events\BingoCardSold;
 use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
+use App\Domains\Games\Bingo\Models\Card\BingoCard;
 use App\Domains\Games\Bingo\Models\Card\CardPayment\BingoCardPayment;
 use App\Domains\Games\Bingo\Models\Card\CardPrice\BingoCardPrice;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
@@ -439,7 +440,7 @@ final class BingoCardGenerateService
     {
         // Eager-load config en la misma query — evita la segunda query lazy al acceder a card_price_usd.
         // room_type_id es necesario para el chequeo de acceso por tipo de sala.
-        $room = BingoRoom::with('config:id,room_id,room_type_id,card_price_usd,game_variant,allowed_currencies,allow_custom_card,custom_card_price_pct,custom_card_mode,custom_card_every_x,move_free_space_mode,move_free_space_price_pct')
+        $room = BingoRoom::with('config:id,room_id,room_type_id,card_price_usd,game_variant,allowed_currencies,allow_custom_card,custom_card_price_pct,custom_card_mode,custom_card_every_x,move_free_space_mode,move_free_space_price_pct,allow_special_card,max_special_cards')
             ->find($roomId);
 
         if (! $room) {
@@ -515,6 +516,10 @@ final class BingoCardGenerateService
             'custom_card_every_x' => $room->config?->custom_card_every_x,
             'move_free_space_mode' => $moveFreeSpaceMode,
             'move_free_space_price_pct' => $moveFreeSpacePricePct,
+            // Cartón especial (dorado): precio unitario = base + recargo de plataforma.
+            'allow_special_card' => (bool) $room->config?->allow_special_card,
+            'max_special_cards' => $room->config?->max_special_cards !== null ? (int) $room->config->max_special_cards : null,
+            'special_card_price' => $this->specialCardUnitPrice((float) $cardPrice),
         ];
     }
 
@@ -675,7 +680,7 @@ final class BingoCardGenerateService
      *                                   count($customMatrices) debe ser === $cardCount. Cada elemento es el mismo shape
      *                                   que BingoVariant::generateCardMatrix. Se valida cada matriz individualmente.
      */
-    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null) : array
+    public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null, int $specialCount = 0) : array
     {
         $userId = $this->userContext->resolveUserId();
 
@@ -738,6 +743,27 @@ final class BingoCardGenerateService
             }
         }
 
+        if ($specialCount > 0) {
+            if (! $room->config?->allow_special_card) {
+                throw BingoCardGenerateException::specialCardsNotAllowed();
+            }
+
+            if ($specialCount > $cardCount) {
+                throw BingoCardGenerateException::specialCardsExceedCount();
+            }
+
+            // Máximo por jugador en la sala (suma lo que ya compró).
+            $maxSpecial = (int) ($room->config->max_special_cards ?? 0);
+            $alreadySpecial = BingoCard::query()
+                ->where('room_id', $roomId)
+                ->where('creator_user_id', $userId)
+                ->where('is_special', true)
+                ->count();
+            if ($maxSpecial > 0 && $alreadySpecial + $specialCount > $maxSpecial) {
+                throw BingoCardGenerateException::specialCardsExceedLimit($maxSpecial);
+            }
+        }
+
         // Obtener precio para jugador, en la moneda con la que va a pagar
         $priceInfo = $this->getPlayerCardPrice($roomId, $userId, $currencyId);
         $basePrice = $priceInfo['card_price'];
@@ -758,7 +784,13 @@ final class BingoCardGenerateService
             ? $this->resolveCustomCardsTotal($room, $basePrice, $customCount, $movedFreeSpaceCount, $priceInfo['card_price_usd'])
             : 0.0;
 
-        $totalAmount = round($basePrice * $regularCount + $customTotal, 4);
+        // Recargo del cartón especial: sobre el precio base de cada uno. Entra a
+        // la venta (y por tanto a comisiones y pozo) como el resto del importe.
+        $specialSurcharge = $specialCount > 0 && ! $room->isDemo()
+            ? round(($this->specialCardUnitPrice((float) $basePrice) - $basePrice) * $specialCount, 4)
+            : 0.0;
+
+        $totalAmount = round($basePrice * $regularCount + $customTotal + $specialSurcharge, 4);
 
         // La misma billetera con la que se calculó el precio: antes se tomaba
         // la de mayor saldo nominal sin mirar la moneda, ni si la sala la
@@ -801,6 +833,10 @@ final class BingoCardGenerateService
             'playerLink' => true,
             'gameVariant' => $room->config?->game_variant ?? BingoVariant::BINGO_75,
             'customCardNumbers' => $customMatrices,
+            'specialCount' => $specialCount,
+            // Importe realmente cobrado: el lote lo guarda como sale_amount para que
+            // un reembolso devuelva también recargos (personalizado/especial).
+            'totalSaleAmount' => $totalAmount,
             // Pagado con la billetera del jugador (recordCardPurchase abajo): el
             // dinero está en el sistema, así que el RKE se acredita al vender y
             // la comisión del creador se le paga al cerrar la sala.
@@ -813,7 +849,7 @@ final class BingoCardGenerateService
         $dedupeKey = null;
         if (! $isDemo) {
             $dedupeKey = 'bingo:player-dedupe:' . sha1(implode('|', [
-                $userId, $roomId, $cardCount, $currencyId, json_encode($customMatrices),
+                $userId, $roomId, $cardCount, $currencyId, json_encode($customMatrices), $specialCount,
             ]));
 
             if (! Cache::add($dedupeKey, 1, 5)) {
@@ -1432,6 +1468,13 @@ final class BingoCardGenerateService
      *
      * @return array{card_price: float, is_custom_price: bool}
      */
+    private function specialCardUnitPrice(float $basePrice) : float
+    {
+        $pct = max(0.0, (float) config('bingo.special_card_surcharge_pct', 25));
+
+        return round($basePrice * (1 + $pct / 100), 4);
+    }
+
     private function resolveUnitCardPrice(string $roomId, int|string $currencyId, int|string $creatorUserId, float $exchangeRate) : array
     {
         $customPrice = BingoCardPrice::byRoom($roomId)

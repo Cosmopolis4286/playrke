@@ -132,7 +132,11 @@ final class BingoCardGenerationService
             $cardCount = $cardOrder['cardCount'];
 
             // Formatear Monto de Venta
-            $saleAmount = round($cardCount * $cardOrder['cardPrice'], 2);
+            // Importe total cobrado cuando el caller lo calcula (compra del jugador con
+            // recargos); si no, cantidad × precio unitario (POS).
+            $saleAmount = isset($cardOrder['totalSaleAmount'])
+                ? round((float) $cardOrder['totalSaleAmount'], 2)
+                : round($cardCount * $cardOrder['cardPrice'], 2);
             // Sin tasa no se puede convertir a USD: asumir 1 registraría moneda local
             // como dólares. Ambos callers (billetera del jugador y POS) la envían.
             if (empty($cardOrder['exchangeRate']) || (float) $cardOrder['exchangeRate'] <= 0) {

@@ -42,6 +42,10 @@ const props = defineProps<{
   selectedCurrencyId?: string | null
   cardCount: number
   totalAmount: number
+  allowSpecial?: boolean
+  maxSpecialAllowed?: number
+  specialUnitPrice?: number
+  specialCount?: number
   canAdvance: boolean
   purchasing: boolean
   exchangeRate: number
@@ -91,6 +95,7 @@ const emit = defineEmits<{
   (e: 'decrement'): void
   (e: 'set-card-count', value: number): void
   (e: 'toggle-customize'): void
+  (e: 'set-special-count', value: number): void
   (e: 'update:custom-card-numbers', value: Record<string, (number | null)[]>[]): void
   (e: 'update:manual-edits', value: boolean[]): void
   (e: 'set-active-card-index', index: number): void
@@ -213,11 +218,16 @@ const currentCardCount = computed(() => {
                   :move-free-space-price-pct="moveFreeSpacePricePct"
                   :exceeds-custom-card-limit="exceedsCustomCardLimit"
                   :manual-card-count="manualCardCount"
+                  :allow-special="allowSpecial"
+                  :max-special-allowed="maxSpecialAllowed"
+                  :special-unit-price="specialUnitPrice"
+                  :special-count="specialCount"
                   :confirm-incomplete-custom-card="confirmIncompleteCustomCard"
                   @increment="emit('increment')"
                   @decrement="emit('decrement')"
                   @set-card-count="emit('set-card-count', $event)"
                   @toggle-customize="emit('toggle-customize')"
+                  @set-special-count="emit('set-special-count', $event)"
                   @update:custom-card-numbers="emit('update:custom-card-numbers', $event)"
                   @update:manual-edits="emit('update:manual-edits', $event)"
                   @set-active-card-index="emit('set-active-card-index', $event)"

@@ -58,3 +58,16 @@ Al crear una sala se elige **Sorteo**: *Automático* (el sistema canta una bola 
 - **Transmisión (audio/video):** el presentador emite en YouTube, Twitch o Vimeo y pega el enlace en el formulario de la sala o, en vivo, en su consola (`live_stream_url`). Solo se aceptan enlaces reconocibles de esas plataformas (`BingoLiveStream`): se guardan en forma canónica y se incrustan con un host fijo, y la CSP limita `frame-src` a `youtube-nocookie.com`, `player.twitch.tv` y `player.vimeo.com`. Los jugadores ven el reproductor en la pantalla de juego y se actualiza al instante si el presentador lo cambia o lo quita. No se admiten URLs arbitrarias ni canales `@usuario/live` de YouTube (hay que pegar el enlace del directo).
 - **Salas automáticas:** la plantilla automática tiene el mismo selector *Sorteo* y el enlace de transmisión; las salas que genera heredan `draw_pacing` y `live_stream_url`. El presentador es el anfitrión de la plantilla o, si no hay, el creador.
 - **Fuera de alcance:** transmisión de audio/video propia dentro de la plataforma (WebRTC con un proveedor tipo LiveKit; requiere elegir proveedor y costo de infraestructura) y deshacer una bola.
+
+## Cartones especiales (dorados)
+
+- La sala los habilita con `allow_special_card` y fija el tope **por jugador y sala** en `max_special_cards` (1–5).
+- El jugador elige en la compra cuántos de sus cartones son dorados (`special_count` en `player-buy`). Validaciones: la sala los permite, `special_count <= card_count` y no supera el tope (suma lo ya comprado). Códigos: `BINGO_CARD_SPECIAL_NOT_ALLOWED`, `BINGO_CARD_SPECIAL_EXCEED_COUNT`, `BINGO_CARD_SPECIAL_EXCEED_LIMIT`.
+- Precio: base + recargo de plataforma `bingo.special_card_surcharge_pct` (env `BINGO_SPECIAL_CARD_SURCHARGE_PCT`, 25 % por defecto). `/player-card-price` expone `allow_special_card`, `max_special_cards` y `special_card_price`.
+- El recargo entra como parte de la venta: se reparte con el mismo desglose (RKE, comisiones, pozo) y se conserva en `bingo_card_lots.sale_amount`.
+- **No cambia las probabilidades ni los premios.** Es presentación y utilidad: borde dorado, insignia y radar "faltan N" en la pantalla de juego y en "Mis cartones". Se guarda en `bingo_cards.is_special`.
+- Fuera de alcance: la venta POS (vendedor) no ofrece cartones especiales.
+
+### Corrección asociada: importe del lote
+
+`sale_amount` del lote ahora guarda el importe realmente cobrado (`totalSaleAmount`), incluidos los recargos de cartón personalizado y especial. Antes guardaba `cantidad × precio base`, así que un reembolso por sala cancelada devolvía de menos.

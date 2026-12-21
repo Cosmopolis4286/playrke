@@ -8,6 +8,7 @@ export interface LobbyCard {
   cardMatrix: Record<string, number[]>
   isActive: boolean
   isCustomCard: boolean
+  isSpecial?: boolean
   purchaseDate: string | null
 }
 
