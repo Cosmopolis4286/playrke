@@ -71,3 +71,9 @@ Al crear una sala se elige **Sorteo**: *Automático* (el sistema canta una bola 
 ### Corrección asociada: importe del lote
 
 `sale_amount` del lote ahora guarda el importe realmente cobrado (`totalSaleAmount`), incluidos los recargos de cartón personalizado y especial. Antes guardaba `cantidad × precio base`, así que un reembolso por sala cancelada devolvía de menos.
+
+### Detalle de recargos por lote (métricas)
+
+`bingo_card_lots` guarda, por venta: `custom_count`, `moved_free_space_count`, `special_count`, `custom_surcharge_amount` (personalizar + mover la libre) y `special_surcharge_amount`, en la moneda del lote. `sale_amount` sigue siendo el total cobrado. Los lotes anteriores solo tienen las cantidades (backfill desde `bingo_cards`); sus recargos quedan en 0 porque no se guardaron.
+
+`GET /bingo-rooms/{room}/cards/custom-stats` ahora devuelve además `special`, `special_pct`, `moved_free_space`, `custom_surcharge_usd`, `special_surcharge_usd` y `surcharge_total_usd` (lotes ACTIVE, convertidos con la tasa de cada lote).

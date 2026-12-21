@@ -51,6 +51,12 @@ class BingoCardManagementService
                 'exchange_rate' => $cartonData['exchangeRate'],
                 'status' => 'ACTIVE',
                 'has_custom_cards' => $isCustom,
+                // Detalle de personalizados/especiales y sus recargos (métricas).
+                'custom_count' => (int) ($cartonData['customCount'] ?? count($cartonData['customCardNumbers'] ?? [])),
+                'moved_free_space_count' => (int) ($cartonData['movedFreeSpaceCount'] ?? 0),
+                'special_count' => (int) ($cartonData['specialCount'] ?? 0),
+                'custom_surcharge_amount' => round((float) ($cartonData['customSurchargeAmount'] ?? 0), 2),
+                'special_surcharge_amount' => round((float) ($cartonData['specialSurchargeAmount'] ?? 0), 2),
                 // Desglose de la venta (RoomMetricsService) — para revertirla si se reembolsa.
                 'financial_breakdown' => $cartonData['financialBreakdown'] ?? null,
             ];
