@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Games\Trivia\Models;
 
+use App\Domains\Games\Trivia\Enums\TriviaRuleset;
 use App\Models\BaseModel;
 use App\Models\Games\Common\GameMode\GameMode;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -54,6 +55,7 @@ class TriviaRoom extends BaseModel
         'host_id',
         'status', // 'waiting', 'playing', 'closed', 'cancelled'
         'visibility', // 'public' (listada en el lobby) | 'private' (solo con código)
+        'ruleset', // 'classic' | 'battle' — ver TriviaRuleset
         'game_mode_id', // referencia blanda a game_modes.id (MySQL) — sin FK física, cross-database
         'teams_config',       // jsonb
         'max_players',
@@ -167,6 +169,14 @@ class TriviaRoom extends BaseModel
     public function isActive() : bool
     {
         return $this->status === 'playing';
+    }
+
+    /**
+     * Sala con reglas Trivia Battle (habilidades entre jugadores).
+     */
+    public function isBattle() : bool
+    {
+        return $this->ruleset === TriviaRuleset::BATTLE->value;
     }
 
     /**

@@ -289,6 +289,7 @@ final class TriviaRoomAdminController extends Controller
             'description' => 'nullable|string|max:1000',
             'category' => 'nullable|string|max:50',
             'visibility' => 'nullable|in:public,private',
+            'ruleset' => 'nullable|in:classic,battle',
             'game_mode' => ['required', \Illuminate\Validation\Rule::exists('mysql.game_modes', 'id')],
             'teams_config' => 'nullable|array',
             'teams_config.team_count' => 'nullable|integer|min:2|max:10',
@@ -348,6 +349,7 @@ final class TriviaRoomAdminController extends Controller
             $roomDto = $this->roomService->createRoom([
                 'host_id' => (string) auth()->id(),
                 'visibility' => $validated['visibility'] ?? 'public',
+                'ruleset' => $validated['ruleset'] ?? 'classic',
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
                 'category' => $validated['category'] ?? null,
@@ -421,6 +423,7 @@ final class TriviaRoomAdminController extends Controller
         try {
             $this->roomService->updateRoomConfig($id, [
                 'visibility' => $validated['visibility'] ?? null,
+                'ruleset' => $validated['ruleset'] ?? null,
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
                 'category' => $validated['category'] ?? null,

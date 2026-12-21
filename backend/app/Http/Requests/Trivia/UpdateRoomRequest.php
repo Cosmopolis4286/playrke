@@ -49,6 +49,7 @@ class UpdateRoomRequest extends FormRequest
     {
         return [
             'visibility' => ['nullable', 'in:public,private'],
+            'ruleset' => ['nullable', 'in:classic,battle'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'category' => ['nullable', 'string', 'max:50'],

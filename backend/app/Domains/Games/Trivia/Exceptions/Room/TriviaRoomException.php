@@ -20,9 +20,25 @@ use App\Exceptions\Domain\DomainException;
 final class TriviaRoomException extends DomainException
 {
     /**
+     * Trivia Battle está desactivado en este entorno.
+     */
+    public static function battleDisabled() : self
+    {
+        return new self('Trivia Battle no está disponible todavía.', 422);
+    }
+
+    /**
      * Saldo insuficiente en la wallet elegida para cubrir la tarifa de
      * entrada de la sala.
      */
+    /**
+     * Trivia Battle aún no admite cuota de entrada ni premios en dinero.
+     */
+    public static function battleMustBeFree() : self
+    {
+        return new self('Las salas Battle son gratuitas: no pueden tener cuota de entrada, premio ni aporte de sponsor.', 422);
+    }
+
     public static function insufficientBalance(string $symbol, float $chargeAmount) : self
     {
         return new self("Saldo insuficiente. Se requieren {$symbol} {$chargeAmount}.", 422);
