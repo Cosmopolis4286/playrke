@@ -6,11 +6,11 @@
 import { watchEffect } from 'vue'
 import { useBingoRoomMetrics } from '@js/composables/games/bingo/room/useBingoRoomMetrics'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
 
 const props = defineProps<{ roomKey: string | number; active: boolean }>()
 
-const { loading, error, cards, players, attempts, load } = useBingoRoomMetrics(() => props.roomKey)
+const { loading, error, cards, players, attempts, funnel, load } = useBingoRoomMetrics(() => props.roomKey)
 
 watchEffect(() => {
   if (props.active) load()
@@ -76,6 +76,118 @@ function day(value: string | null): string {
             <span class="detail-value font-weight-bold text-success">{{ fmt.currency(cards.surcharge_total_usd) }}</span>
           </div>
         </div>
+      </div>
+
+      <!-- Embudo: visita → compra -->
+      <div v-if="funnel" class="details-section">
+        <h6 class="section-title">
+          Embudo de la sala
+        </h6>
+        <p class="section-hint">
+          Jugadores que vieron la sala y cuántos compraron. Cuenta visitas desde que se registran.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Visitaron</span>
+            <span class="detail-value">{{ funnel.funnel.visitors }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Compraron</span>
+            <span class="detail-value">{{ funnel.funnel.buyers }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">No compraron</span>
+            <span class="detail-value">{{ funnel.funnel.not_bought }}</span>
+          </div>
+          <div class="detail-item highlight">
+            <span class="detail-label">Conversión</span>
+            <span class="detail-value font-weight-bold">{{ funnel.funnel.conversion_pct }}%</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Hasta la 1.ª compra</span>
+            <span class="detail-value">{{ funnel.funnel.avg_minutes_to_purchase != null ? funnel.funnel.avg_minutes_to_purchase + ' min' : '—' }}</span>
+          </div>
+        </div>
+
+        <div v-if="funnel.funnel.by_source.length" class="table-responsive mt-2">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Origen</th><th class="text-right">
+                  Visitaron
+                </th><th class="text-right">
+                  Compraron
+                </th><th class="text-right">
+                  Conversión
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in funnel.funnel.by_source" :key="s.source">
+                <td>{{ funnelSourceLabel(s.source) }}</td>
+                <td class="text-right">
+                  {{ s.visitors }}
+                </td>
+                <td class="text-right">
+                  {{ s.buyers }}
+                </td>
+                <td class="text-right">
+                  {{ s.conversion_pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Canal de compra -->
+      <div v-if="funnel" class="details-section">
+        <h6 class="section-title">
+          Canal de compra
+        </h6>
+        <p class="section-hint">
+          Ventas vigentes por canal, en USD.
+        </p>
+        <div v-if="funnel.channels.by_channel.length" class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr>
+                <th>Canal</th><th class="text-right">
+                  Compras
+                </th><th class="text-right">
+                  Cartones
+                </th><th class="text-right">
+                  Monto
+                </th><th class="text-right">
+                  %
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in funnel.channels.by_channel" :key="c.channel">
+                <td>{{ channelLabel(c.channel) }}</td>
+                <td class="text-right">
+                  {{ c.lots }}
+                </td>
+                <td class="text-right">
+                  {{ c.cards }}
+                </td>
+                <td class="text-right">
+                  {{ fmt.currency(c.amount_usd) }}
+                </td>
+                <td class="text-right">
+                  {{ c.pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="text-muted small mb-0">
+          Sin ventas en esta sala.
+        </p>
+        <p v-if="funnel.channels.shared_ips > 0" class="small text-warning mt-2 mb-0">
+          <i class="fas fa-triangle-exclamation" /> {{ funnel.channels.shared_ips }} IP(s) con compras de 3 o más jugadores distintos.
+        </p>
       </div>
 
       <!-- Jugadores (LTV) -->

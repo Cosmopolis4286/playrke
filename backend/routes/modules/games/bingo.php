@@ -93,6 +93,9 @@ Route::get('bingo-rooms/{room}/cards/custom-stats', BingoRoomCustomCardStatsCont
 Route::get('bingo-rooms/{room}/players/metrics', [BingoPlayerMetricsController::class, 'roomPlayers'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.players.metrics');
+Route::get('bingo-rooms/{room}/funnel', [BingoPlayerMetricsController::class, 'roomFunnel'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.funnel');
 Route::get('bingo-rooms/{room}/purchase-attempts', [BingoPlayerMetricsController::class, 'roomAttempts'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.purchase-attempts');

@@ -624,6 +624,73 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function lobby_visits_feed_the_funnel_and_conversion_is_measured_against_purchases()
+    {
+        $buyer = $this->makePlayer();
+        $browser = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($buyer, 100);
+
+        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=code");
+        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=lobby");
+        $this->actingAs($browser)->get("/bingo/{$room->hashed_id}/lobby?src=cualquiera");
+
+        $visit = \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('room_id', $room->id)->where('user_id', $buyer->id)->first();
+        $this->assertSame('code', $visit->source, 'el origen es el de la primera visita');
+        $this->assertSame(2, (int) $visit->visits_count);
+        $this->assertSame('direct', \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('user_id', $browser->id)->value('source'));
+
+        $this->actingAs($buyer)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
+            ->assertOk()
+            ->assertJsonPath('funnel.visitors', 2)
+            ->assertJsonPath('funnel.buyers', 1)
+            ->assertJsonPath('funnel.not_bought', 1)
+            ->assertJsonPath('funnel.conversion_pct', 50)
+            ->assertJsonPath('funnel.by_source.0.visitors', 1);
+    }
+
+    /** @test */
+    public function purchases_store_channel_and_ip_and_flag_shared_ips()
+    {
+        $room = $this->makeRoom();
+        $players = [$this->makePlayer(), $this->makePlayer(), $this->makePlayer()];
+
+        foreach ($players as $i => $p) {
+            $this->makeWallet($p, 100);
+            $headers = $i === 0 ? ['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile'] : ['User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64)'];
+            $this->actingAs($p)
+                ->withHeaders($headers)
+                ->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+                ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+                ->assertOk();
+        }
+
+        $lots = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->get();
+        $this->assertEqualsCanonicalizing(['mobile', 'web', 'web'], $lots->pluck('channel')->all());
+        $this->assertSame('203.0.113.7', $lots->first()->purchase_ip);
+
+        $res = $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
+            ->assertOk()
+            ->assertJsonPath('channels.shared_ips', 1);
+        $this->assertSame(['mobile', 'web'], collect($res->json('channels.by_channel'))->pluck('channel')->sort()->values()->all());
+        // Por sala no se entrega el detalle de IPs.
+        $this->assertSame([], $res->json('channels.shared_ip_detail'));
+
+        // El reporte global sí lo muestra, enmascarado.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('channels.shared_ip_detail.0.ip', '203.0.113.x')
+            ->assertJsonPath('channels.shared_ip_detail.0.users', 3);
+    }
+
+    /** @test */
     public function player_special_cards_respect_room_rules()
     {
         $player = $this->makePlayer();

@@ -4,7 +4,7 @@ const get = vi.fn()
 vi.mock('@/js/plugins/axios', () => ({ default: { get: (...a: unknown[]) => get(...a) } }))
 
 import { useBingoRoomMetrics } from './useBingoRoomMetrics'
-import { purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
 
 describe('useBingoRoomMetrics', () => {
   beforeEach(() => get.mockReset())
@@ -16,10 +16,11 @@ describe('useBingoRoomMetrics', () => {
     await m.load()
     await m.load()
 
-    expect(get).toHaveBeenCalledTimes(3)
+    expect(get).toHaveBeenCalledTimes(4)
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/cards/custom-stats')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/players/metrics')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/purchase-attempts')
+    expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/funnel')
     expect(m.loaded.value).toBe(true)
   })
 
@@ -40,5 +41,8 @@ describe('useBingoRoomMetrics', () => {
   it('traduce los motivos conocidos y deja el código de los desconocidos', () => {
     expect(purchaseAttemptLabel('BINGO_CARD_INSUFFICIENT_BALANCE')).toBe('Saldo insuficiente')
     expect(purchaseAttemptLabel('OTRO_CODIGO')).toBe('OTRO_CODIGO')
+    expect(funnelSourceLabel('code')).toBe('Código de sala')
+    expect(channelLabel('mobile')).toBe('Móvil')
+    expect(channelLabel('xyz')).toBe('xyz')
   })
 })

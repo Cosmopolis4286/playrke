@@ -37,6 +37,7 @@ export function useGameRoomJoinByCode() {
       if (data.verified && data.room_route_key) {
         redirecting.value = true
         router.visit(`/bingo/${data.room_route_key}/lobby`, {
+          data: { src: 'code' },
           onFinish: () => { redirecting.value = false }
         })
       } else {
