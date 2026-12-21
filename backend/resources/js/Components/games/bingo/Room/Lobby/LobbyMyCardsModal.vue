@@ -21,7 +21,7 @@ function formatDate(raw: string | null): string {
   const d = new Date(raw)
   return d.toLocaleString('es-VE', {
     day: '2-digit', month: '2-digit', year: '2-digit',
-    hour: '2-digit', minute: '2-digit',
+    hour: '2-digit', minute: '2-digit'
   })
 }
 
@@ -32,106 +32,118 @@ function colNumbers(card: LobbyCard, col: string): number[] {
 
 <template>
   <Teleport to="body">
-  <Transition name="mc-fade">
-    <div v-if="show" class="mc-overlay" @click.self="emit('close')">
-      <div class="mc-modal" role="dialog" aria-modal="true" aria-label="Mis Cartones">
-
-        <!-- ── Header ── -->
-        <div class="mc-header">
-          <span class="mc-header__icon"><i class="fas fa-ticket-alt" /></span>
-          <h3 class="mc-header__title">Mis Cartones</h3>
-          <template v-if="!loading && !fetchError && cards.length > 0">
-            <span class="mc-header__sep">·</span>
-            <span class="mc-stat mc-stat--total">{{ cards.length }} total</span>
-            <span v-if="customCount > 0" class="mc-stat mc-stat--custom">
-              <i class="fas fa-pen" />{{ customCount }} personalizado{{ customCount !== 1 ? 's' : '' }}
+    <Transition name="mc-fade">
+      <div v-if="show" class="mc-overlay" @click.self="emit('close')">
+        <div
+          class="mc-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mis Cartones"
+        >
+          <!-- ── Header ── -->
+          <div class="mc-header">
+            <span class="mc-header__icon"><i class="fas fa-ticket-alt" /></span>
+            <h3 class="mc-header__title">
+              Mis Cartones
+            </h3>
+            <template v-if="!loading && !fetchError && cards.length > 0">
+              <span class="mc-header__sep">·</span>
+              <span class="mc-stat mc-stat--total">{{ cards.length }} total</span>
+              <span v-if="customCount > 0" class="mc-stat mc-stat--custom">
+                <i class="fas fa-pen" />{{ customCount }} personalizado{{ customCount !== 1 ? 's' : '' }}
+              </span>
+              <span v-if="randomCount > 0" class="mc-stat mc-stat--random">
+                <i class="fas fa-random" />{{ randomCount }} al azar
+              </span>
+            </template>
+            <span v-else class="mc-header__status">
+              {{ loading ? 'Cargando…' : fetchError ? 'Error al cargar' : '' }}
             </span>
-            <span v-if="randomCount > 0" class="mc-stat mc-stat--random">
-              <i class="fas fa-random" />{{ randomCount }} al azar
-            </span>
-          </template>
-          <span v-else class="mc-header__status">
-            {{ loading ? 'Cargando…' : fetchError ? 'Error al cargar' : '' }}
-          </span>
-          <button class="mc-close" aria-label="Cerrar" @click="emit('close')">
-            <i class="fas fa-times" />
-          </button>
-        </div>
+            <button class="mc-close" aria-label="Cerrar" @click="emit('close')">
+              <i class="fas fa-times" />
+            </button>
+          </div>
 
-        <!-- ── Loading ── -->
-        <div v-if="loading" class="mc-state">
-          <div class="mc-spinner" />
-          <span>Cargando tus cartones…</span>
-        </div>
+          <!-- ── Loading ── -->
+          <div v-if="loading" class="mc-state">
+            <div class="mc-spinner" />
+            <span>Cargando tus cartones…</span>
+          </div>
 
-        <!-- ── Error ── -->
-        <div v-else-if="fetchError" class="mc-state mc-state--error">
-          <i class="fas fa-exclamation-circle mc-state__icon" />
-          <span>No se pudieron cargar los cartones</span>
-          <button class="mc-retry" @click="emit('retry')">
-            <i class="fas fa-redo" /> Reintentar
-          </button>
-        </div>
+          <!-- ── Error ── -->
+          <div v-else-if="fetchError" class="mc-state mc-state--error">
+            <i class="fas fa-exclamation-circle mc-state__icon" />
+            <span>No se pudieron cargar los cartones</span>
+            <button class="mc-retry" @click="emit('retry')">
+              <i class="fas fa-redo" /> Reintentar
+            </button>
+          </div>
 
-        <!-- ── Vacío ── -->
-        <div v-else-if="cards.length === 0" class="mc-state">
-          <i class="fas fa-ticket-alt mc-state__icon" />
-          <span>Aún no tienes cartones en esta sala</span>
-        </div>
+          <!-- ── Vacío ── -->
+          <div v-else-if="cards.length === 0" class="mc-state">
+            <i class="fas fa-ticket-alt mc-state__icon" />
+            <span>Aún no tienes cartones en esta sala</span>
+          </div>
 
-        <!-- ── Rejilla de cartones ── -->
-        <div v-else class="mc-scroll">
-          <div class="mc-grid-layout">
-            <div
-              v-for="(card, idx) in cards"
-              :key="card.id"
-              class="mc-card"
-              :class="card.isCustomCard ? 'mc-card--custom' : 'mc-card--random'"
-            >
-              <!-- Cabecera del cartón -->
-              <div class="mc-card__head">
-                <span class="mc-card__num">#{{ idx + 1 }}</span>
-                <span class="mc-card__type-badge" :class="card.isCustomCard ? 'mc-card__type-badge--custom' : 'mc-card__type-badge--random'">
-                  <i :class="card.isCustomCard ? 'fas fa-pen' : 'fas fa-random'" />
-                  {{ card.isCustomCard ? 'Personalizado' : 'Al azar' }}
-                </span>
-              </div>
+          <!-- ── Rejilla de cartones ── -->
+          <div v-else class="mc-scroll">
+            <div class="mc-grid-layout">
+              <div
+                v-for="(card, idx) in cards"
+                :key="card.id"
+                class="mc-card"
+                :class="card.isCustomCard ? 'mc-card--custom' : 'mc-card--random'"
+              >
+                <!-- Cabecera del cartón -->
+                <div class="mc-card__head">
+                  <span class="mc-card__num">#{{ idx + 1 }}</span>
+                  <span class="mc-card__type-badge" :class="card.isCustomCard ? 'mc-card__type-badge--custom' : 'mc-card__type-badge--random'">
+                    <i :class="card.isCustomCard ? 'fas fa-pen' : 'fas fa-random'" />
+                    {{ card.isCustomCard ? 'Personalizado' : 'Al azar' }}
+                  </span>
+                  <span v-if="card.isSpecial" class="mc-card__type-badge" style="background:#f6d365;color:#4a3500">
+                    <i class="fas fa-star" /> Dorado
+                  </span>
+                </div>
 
-              <!-- Info: serial + fecha -->
-              <div class="mc-card__meta">
-                <span class="mc-card__serial"><i class="fas fa-hashtag" />{{ card.serialNumber }}</span>
-                <span class="mc-card__date"><i class="fas fa-clock" />{{ formatDate(card.purchaseDate) }}</span>
-              </div>
+                <!-- Info: serial + fecha -->
+                <div class="mc-card__meta">
+                  <span class="mc-card__serial"><i class="fas fa-hashtag" />{{ card.serialNumber }}</span>
+                  <span class="mc-card__date"><i class="fas fa-clock" />{{ formatDate(card.purchaseDate) }}</span>
+                </div>
 
-              <!-- Grid BINGO compacto -->
-              <div class="mc-bingo">
-                <!-- Letras cabecera -->
-                <div v-for="col in BINGO_COLS" :key="`h-${col}`" class="mc-bingo__letter">{{ col }}</div>
-
-                <!-- Números: iterar por fila (0..4) × columna para que el CSS grid los coloque bien -->
-                <template v-for="row in 5" :key="`r${row}`">
-                  <div
-                    v-for="col in BINGO_COLS"
-                    :key="`${col}-${row}`"
-                    class="mc-bingo__cell"
-                    :class="{
-                      'mc-bingo__cell--free': colNumbers(card, col)[row - 1] === 0,
-                    }"
-                  >
-                    <template v-if="colNumbers(card, col)[row - 1] === 0">
-                      <i class="fas fa-star" />
-                    </template>
-                    <template v-else>{{ colNumbers(card, col)[row - 1] }}</template>
+                <!-- Grid BINGO compacto -->
+                <div class="mc-bingo">
+                  <!-- Letras cabecera -->
+                  <div v-for="col in BINGO_COLS" :key="`h-${col}`" class="mc-bingo__letter">
+                    {{ col }}
                   </div>
-                </template>
+
+                  <!-- Números: iterar por fila (0..4) × columna para que el CSS grid los coloque bien -->
+                  <template v-for="row in 5" :key="`r${row}`">
+                    <div
+                      v-for="col in BINGO_COLS"
+                      :key="`${col}-${row}`"
+                      class="mc-bingo__cell"
+                      :class="{
+                        'mc-bingo__cell--free': colNumbers(card, col)[row - 1] === 0,
+                      }"
+                    >
+                      <template v-if="colNumbers(card, col)[row - 1] === 0">
+                        <i class="fas fa-star" />
+                      </template>
+                      <template v-else>
+                        {{ colNumbers(card, col)[row - 1] }}
+                      </template>
+                    </div>
+                  </template>
+                </div>
               </div>
             </div>
           </div>
         </div>
-
       </div>
-    </div>
-  </Transition>
+    </Transition>
   </Teleport>
 </template>
 

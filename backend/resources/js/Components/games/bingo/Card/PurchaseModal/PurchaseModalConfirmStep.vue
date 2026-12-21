@@ -21,6 +21,11 @@ const props = defineProps<{
   /** Recargo % adicional por mover la libre (0 = sin recargo; se suma a customPricePct) */
   moveFreeSpacePricePct?: number | null
   manualCardCount: number
+  /** Cartón especial (dorado): la sala lo vende, cuántos se pueden y a qué precio unitario. */
+  allowSpecial?: boolean
+  maxSpecialAllowed?: number
+  specialUnitPrice?: number
+  specialCount?: number
   /** True si el jugador personalizó más cartones de los permitidos por el modo 'every_x'. */
   exceedsCustomCardLimit?: boolean
   /** Pregunta al usuario si autocompletar o seguir editando; resuelve true si puede continuar la compra. */
@@ -32,6 +37,7 @@ const emit = defineEmits<{
   decrement: []
   'set-card-count': [value: number]
   'toggle-customize': []
+  'set-special-count': [value: number]
   'update:custom-card-numbers': [value: Record<string, (number | null)[]>[]]
   'update:manual-edits': [value: boolean[]]
   'set-active-card-index': [index: number]
@@ -53,7 +59,7 @@ async function handlePurchaseClick(): Promise<void> {
   if (props.customizeCard && cardSection.value && props.manualCardCount > 0) {
     const canContinue = await props.confirmIncompleteCustomCard(
       cardSection.value.missingCount,
-      cardSection.value.autoFillRemaining,
+      cardSection.value.autoFillRemaining
     )
     if (!canContinue) return
   }
@@ -66,7 +72,6 @@ defineExpose({ handlePurchaseClick, onCardCountInput })
 <template>
   <Transition name="step-slide" mode="out-in">
     <div v-if="step === 'confirm'" key="confirm" class="pm-step">
-
       <!-- Badge cartones actuales -->
       <div v-if="currentCardCount > 0" class="pm-card-count-badge">
         <i class="fas fa-ticket-alt" />
@@ -86,10 +91,30 @@ defineExpose({ handlePurchaseClick, onCardCountInput })
           max="40"
           step="1"
           @input="onCardCountInput"
-        />
+        >
         <button class="pm-qty-btn" :disabled="cardCount >= 40" @click="emit('increment')">
           <i class="fas fa-plus" />
         </button>
+      </div>
+
+      <!-- Cartones especiales (dorados) -->
+      <div v-if="allowSpecial && (maxSpecialAllowed ?? 0) > 0" class="pm-special">
+        <div class="pm-special__head">
+          <span class="pm-special__title"><i class="fas fa-star" /> Cartón dorado</span>
+          <span class="pm-special__price">{{ (specialUnitPrice ?? 0).toFixed(2) }} c/u</span>
+        </div>
+        <p class="pm-special__hint">
+          Resalta tus cartones y marca cuántas fichas te faltan. No cambia tus probabilidades.
+        </p>
+        <div class="pm-special__stepper">
+          <button class="pm-qty-btn" :disabled="(specialCount ?? 0) <= 0" @click="emit('set-special-count', (specialCount ?? 0) - 1)">
+            <i class="fas fa-minus" />
+          </button>
+          <span class="pm-special__count">{{ specialCount ?? 0 }} / {{ maxSpecialAllowed }}</span>
+          <button class="pm-qty-btn" :disabled="(specialCount ?? 0) >= (maxSpecialAllowed ?? 0)" @click="emit('set-special-count', (specialCount ?? 0) + 1)">
+            <i class="fas fa-plus" />
+          </button>
+        </div>
       </div>
 
       <!-- Toggle personalizar cartones -->
@@ -128,7 +153,6 @@ defineExpose({ handlePurchaseClick, onCardCountInput })
           />
         </div>
       </Transition>
-
     </div>
   </Transition>
 </template>
@@ -194,6 +218,21 @@ defineExpose({ handlePurchaseClick, onCardCountInput })
 .pm-qty-input:focus {
   border-color: rgba(100, 140, 255, 0.55);
 }
+
+/* ── Cartón especial (dorado) ── */
+.pm-special {
+  border: 1px solid #e0b43a;
+  background: linear-gradient(135deg, rgba(224, 180, 58, 0.14), rgba(224, 180, 58, 0.04));
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.pm-special__head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.pm-special__title i { color: #e0b43a; margin-right: 4px; }
+.pm-special__price { font-size: 0.85rem; opacity: 0.85; }
+.pm-special__hint { font-size: 0.78rem; opacity: 0.75; margin: 4px 0 8px; }
+.pm-special__stepper { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.pm-special__count { min-width: 56px; text-align: center; font-weight: 600; }
 
 /* ── Toggle personalizar cartón ── */
 .pm-customize-toggle {

@@ -275,6 +275,8 @@ final class BingoRoomController extends Controller
             // Precio unitario que el jugador vio al confirmar (opcional). Si cambió,
             // la compra se rechaza con 409 y el cliente muestra el nuevo precio.
             'expected_card_price' => 'sometimes|nullable|numeric|min:0',
+            // Cuántos de los cartones son especiales (dorados, con recargo).
+            'special_count' => 'sometimes|nullable|integer|min:0|max:40',
         ]);
 
         $customNumbers = $request->input('custom_numbers');
@@ -291,6 +293,7 @@ final class BingoRoomController extends Controller
                 $customNumbers,
                 $request->input('currency_id'),
                 $request->filled('expected_card_price') ? (float) $request->input('expected_card_price') : null,
+                (int) $request->input('special_count', 0),
             ),
         );
     }

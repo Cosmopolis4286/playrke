@@ -34,10 +34,15 @@ interface CustomCardState {
     /** Modalidad de "mover casilla libre" (recargo independiente, sumado a pricePct). */
     moveFreeSpaceMode: 'paid' | 'by_range' | 'free' | null
     moveFreeSpacePricePct: number
+    /** Cartón especial (dorado): si la sala lo vende, tope por jugador y precio unitario. */
+    allowSpecial: boolean
+    maxSpecial: number
+    specialPrice: number
 }
 
 const EMPTY_CUSTOM_CARD_STATE: CustomCardState = {
-  mode: null, pricePct: 0, everyX: null, moveFreeSpaceMode: null, moveFreeSpacePricePct: 0
+  mode: null, pricePct: 0, everyX: null, moveFreeSpaceMode: null, moveFreeSpacePricePct: 0,
+  allowSpecial: false, maxSpecial: 0, specialPrice: 0
 }
 
 // Caché en módulo: sobrevive navegación dentro de la SPA pero se limpia al recargar
@@ -58,7 +63,10 @@ function _extractCustomCardState(data: BingoCardPriceResponse): CustomCardState 
     pricePct: Number(data.custom_card_price_pct ?? 0),
     everyX: data.custom_card_every_x ?? null,
     moveFreeSpaceMode: data.move_free_space_mode ?? null,
-    moveFreeSpacePricePct: Number(data.move_free_space_price_pct ?? 0)
+    moveFreeSpacePricePct: Number(data.move_free_space_price_pct ?? 0),
+    allowSpecial: Boolean(data.allow_special_card),
+    maxSpecial: Number(data.max_special_cards ?? 0),
+    specialPrice: Number(data.special_card_price ?? 0)
   }
 }
 
@@ -238,8 +246,26 @@ export function useGameRoomPurchaseModal() {
 
   // ── Computed ─────────────────────────────────────────────────────────────
 
-  // totalAmount delega al cálculo con recargo cuando hay cartones personalizados.
-  const totalAmount = totalAmountWithCustom
+  // Cartones especiales (dorados): cuántos, acotado por la compra y el tope de la sala.
+  const specialCount = ref(0)
+  const allowSpecial = computed(() => customCardState.value.allowSpecial && customCardState.value.specialPrice > 0)
+  const maxSpecialAllowed = computed(() => {
+    if (!allowSpecial.value) return 0
+    const cap = customCardState.value.maxSpecial > 0 ? customCardState.value.maxSpecial : cardCount.value
+    return Math.min(cap, cardCount.value)
+  })
+  const specialUnitPrice = computed(() => customCardState.value.specialPrice)
+  const effectiveSpecialCount = computed(() => Math.min(specialCount.value, maxSpecialAllowed.value))
+
+  function setSpecialCount(value: number): void {
+    specialCount.value = Math.max(0, Math.min(maxSpecialAllowed.value, Math.floor(value) || 0))
+  }
+
+  // totalAmount: cálculo con personalizados + recargo de los especiales.
+  const totalAmount = computed(() => {
+    const surcharge = effectiveSpecialCount.value * Math.max(0, specialUnitPrice.value - cardPrice.value)
+    return parseFloat((totalAmountWithCustom.value + surcharge).toFixed(2))
+  })
 
   const canAdvance = computed(() => {
     if (isPlayer.value) return true
@@ -365,6 +391,7 @@ export function useGameRoomPurchaseModal() {
     selectedRoom.value = room
     selectedCountry.value = null
     cardCount.value = 1
+    specialCount.value = 0
     customizeCard.value = false
     activeCardIndex.value = 0
     customCardNumbers.value = _buildEmptyMatrices(1, room.config?.game_variant)
@@ -529,6 +556,7 @@ export function useGameRoomPurchaseModal() {
           card_count: cardCount.value,
           // Precio unitario que el jugador está viendo: si cambió, el servidor responde 409
           expected_card_price: cardPrice.value,
+          ...(effectiveSpecialCount.value > 0 ? { special_count: effectiveSpecialCount.value } : {}),
           ...(selectedCurrencyId.value ? { currency_id: selectedCurrencyId.value } : {}),
           ...(canCustomize.value && customizeCard.value && matricesToSend.length > 0
             ? { custom_numbers: matricesToSend }
@@ -574,6 +602,11 @@ export function useGameRoomPurchaseModal() {
     cardCount,
     purchasing,
     totalAmount,
+    allowSpecial,
+    maxSpecialAllowed,
+    specialUnitPrice,
+    effectiveSpecialCount,
+    setSpecialCount,
     canAdvance,
     isPlayer,
     customizeCard,

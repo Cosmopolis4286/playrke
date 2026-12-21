@@ -98,6 +98,24 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', 409);
     }
 
+    /** La sala no vende cartones especiales. 403. */
+    public static function specialCardsNotAllowed() : self
+    {
+        return new self('BINGO_CARD_SPECIAL_NOT_ALLOWED', 403);
+    }
+
+    /** Pidió más cartones especiales que cartones totales. 422. */
+    public static function specialCardsExceedCount() : self
+    {
+        return new self('BINGO_CARD_SPECIAL_EXCEED_COUNT', 422);
+    }
+
+    /** Superaría el máximo de cartones especiales por jugador en la sala. 422. */
+    public static function specialCardsExceedLimit(int $max) : self
+    {
+        return new self('BINGO_CARD_SPECIAL_EXCEED_LIMIT', 422, replacements: ['max' => $max]);
+    }
+
     /**
      * El jugador envió la misma compra (sala, cantidad, cartones y billetera)
      * hace unos segundos — doble clic o reintento de red. Evita cobrarla dos

@@ -56,6 +56,10 @@ export interface BingoCardPriceResponse {
   readonly move_free_space_mode?: 'paid' | 'by_range' | 'free' | null
   /** % de recargo por mover la libre si move_free_space_mode = 'paid' (manual) o 'by_range' (calculado automáticamente) */
   readonly move_free_space_price_pct?: number | null
+  /** Cartón especial (dorado): la sala lo vende, tope por jugador y precio unitario con recargo. */
+  readonly allow_special_card?: boolean
+  readonly max_special_cards?: number | null
+  readonly special_card_price?: number
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

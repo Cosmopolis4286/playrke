@@ -442,6 +442,94 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function player_special_cards_are_charged_with_surcharge_and_flagged()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $wallet = $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 2])
+            ->assertOk();
+
+        // 1 normal (10) + 2 especiales (12.50 c/u) = 35.
+        $this->assertEquals(65.0, (float) $wallet->fresh()->balance);
+        $this->assertEquals(2, BingoCard::where('room_id', $room->id)->where('is_special', true)->count());
+        $this->assertEquals(3, BingoCard::where('room_id', $room->id)->count());
+
+        // El lote guarda el importe realmente cobrado (base del reembolso).
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
+        $this->assertEquals(35.0, (float) $lot->sale_amount);
+    }
+
+    /** @test */
+    public function player_special_cards_respect_room_rules()
+    {
+        $player = $this->makePlayer();
+        $this->makeWallet($player, 500);
+
+        $closed = $this->makeRoom();
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$closed->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 1])
+            ->assertStatus(403)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_NOT_ALLOWED');
+
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 2])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_COUNT');
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 3])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
+
+        // El tope es por jugador y sala: 2 ya comprados + 1 más no entra.
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
+            ->assertOk();
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
+    }
+
+    /** @test */
+    public function player_price_info_exposes_special_card_price()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 3]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->getJson("/bingo/game-rooms/{$room->hashed_id}/player-card-price")
+            ->assertOk()
+            ->assertJsonPath('allow_special_card', true)
+            ->assertJsonPath('max_special_cards', 3)
+            ->assertJsonPath('special_card_price', 12.5);
+    }
+
+    /** @test */
+    public function custom_card_surcharge_is_kept_in_lot_sale_amount()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_custom_card' => true, 'custom_card_mode' => 'paid', 'custom_card_price_pct' => 50]);
+        $wallet = $this->makeWallet($player, 100);
+        $matrix = \App\Domains\Games\Bingo\ValueObjects\BingoVariant::generateCardMatrix('BINGO_75');
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'custom_numbers' => [$matrix]])
+            ->assertOk();
+
+        $charged = round(100 - (float) $wallet->fresh()->balance, 2);
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
+        $this->assertEquals($charged, (float) $lot->sale_amount);
+    }
+
+    /** @test */
     public function player_purchase_is_rejected_when_expected_price_differs()
     {
         $player = $this->makePlayer();

@@ -37,6 +37,7 @@ class BingoCard extends Model
         'is_validated' => 'boolean',
         'validated_at' => 'datetime',
         'is_custom_card' => 'boolean',
+        'is_special' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
@@ -45,7 +46,7 @@ class BingoCard extends Model
     protected $fillable = [
         'room_id', 'creator_user_id', 'seller_user_id', 'seller_type', 'room_user_id',
         'card_lot_id', 'currency_id', 'serial_number', 'card_numbers',
-        'card_hash', 'status', 'is_validated', 'validated_at', 'is_custom_card',
+        'card_hash', 'status', 'is_validated', 'validated_at', 'is_custom_card', 'is_special',
     ];
 
     protected $table = 'bingo_cards';
@@ -170,6 +171,7 @@ class BingoCard extends Model
             'cardMatrix' => $this->card_numbers ?? [],
             'isActive' => (int) $this->status === self::STATUS_ACTIVE,
             'isCustomCard' => (bool) $this->is_custom_card,
+            'isSpecial' => (bool) $this->is_special,
             'purchaseDate' => $this->created_at,
             'price' => 0,
             'currencyId' => $this->currency_id,

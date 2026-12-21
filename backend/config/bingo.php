@@ -43,5 +43,13 @@ return [
     'host_min_gap_seconds' => (int) env('BINGO_HOST_MIN_GAP_SECONDS', 2),
     'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 0),
 
+    /*
+     * Cartón especial (dorado): recargo sobre el precio base del cartón, en %.
+     * No cambia las probabilidades ni los premios: es un extra de presentación
+     * y utilidades (resaltado, radar de números). El recargo entra a la venta
+     * y se reparte con las mismas comisiones y pozo que el resto de la venta.
+     */
+    'special_card_surcharge_pct' => (float) env('BINGO_SPECIAL_CARD_SURCHARGE_PCT', 25),
+
     'dev_chip_interval_seconds' => (int) env('BINGO_DEV_INTERVAL_SECONDS', 3),
 ];
