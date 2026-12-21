@@ -846,6 +846,38 @@ class GameEngineService implements GameEngineInterface
     }
 
     /**
+     * Resuelve las habilidades de la pregunta que acaba de terminar (solo salas
+     * Battle). Un fallo se registra y nunca detiene la partida.
+     */
+    private function resolveBattleRound(GameStateDTO $state) : void
+    {
+        if (! config('trivia.battle.enabled')) {
+            return;
+        }
+
+        try {
+            $current = $this->stateRepository->getCurrentQuestion($state->gameId);
+            if (! $current) {
+                return;
+            }
+
+            $battle = app(TriviaBattleService::class);
+            if (! $battle->isBattleRoom($state->roomId)) {
+                return;
+            }
+
+            $battle->resolveRound(
+                $state->gameId,
+                (string) ($current['question_id'] ?? $current['id'] ?? ''),
+                $state->currentQuestionIndex,
+                (int) ($current['time_limit_seconds'] ?? 20) * 1000,
+            );
+        } catch (Throwable $e) {
+            Log::error('[GameEngine] Error resolviendo la ronda de Battle: ' . $e->getMessage(), ['game_id' => $state->gameId]);
+        }
+    }
+
+    /**
      * Perform the state mutation while the per-game advance lock is held.
      */
     private function sendNextQuestionLocked(string $gameId) : ?QuestionDTO
@@ -862,6 +894,10 @@ class GameEngineService implements GameEngineInterface
 
             return null;
         }
+
+        // Trivia Battle: antes de abrir la siguiente pregunta se resuelven las
+        // habilidades de la que termina. No hace nada en salas clásicas.
+        $this->resolveBattleRound($state);
 
         // Avanzar índice
         $newState = $state->advanceQuestion();

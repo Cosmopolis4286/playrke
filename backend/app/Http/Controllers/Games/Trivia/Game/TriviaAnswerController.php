@@ -8,6 +8,7 @@ use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
+use App\Domains\Games\Trivia\Services\TriviaBattleService;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
 use App\Enums\Games\Common\GameSlug;
@@ -40,6 +41,7 @@ final class TriviaAnswerController extends Controller
         private readonly GameEngineInterface $gameEngine,
         private readonly AntiCheatService $antiCheat,
         private readonly TriviaPowerUpService $powerUps,
+        private readonly TriviaBattleService $battle,
     ) {
     }
 
@@ -123,6 +125,13 @@ final class TriviaAnswerController extends Controller
         // job de avance automático (ver TriviaPowerUpService::activateExtraTime).
         $effectiveTimeLimitMs = $timeLimitMs + $this->powerUps->extraTimeBonusMs($gameId, $userId, $questionId);
 
+        // Trivia Battle: efectos de habilidades vigentes para ESTE jugador
+        // (Reloj recorta su plazo). En salas clásicas queda vacío.
+        $isBattle = $this->battle->isBattleRoom($gameState->roomId);
+        $battleEffects = $isBattle ? $this->battle->activeEffects($gameId, $userId, $gameState->currentQuestionIndex) : [];
+        $effectiveTimeLimitMs = $this->battle->effectiveTimeLimitMs($effectiveTimeLimitMs, $battleEffects);
+        $battleModifiers = $this->battle->scoreModifiers($battleEffects);
+
         // Tiempo real server-side: ya NO se confía en response_time_ms enviado
         // por el cliente (podía mentir libremente). Fuente de verdad:
         // server_timestamp_ms persistido por GameEngineService::sendNextQuestion.
@@ -196,7 +205,8 @@ final class TriviaAnswerController extends Controller
             isCorrect: $isCorrect,
             responseTimeMs: $responseTimeMs,
             effectiveTimeLimitMs: $effectiveTimeLimitMs,
-            doublePoints: $doublePointsActive,
+            doublePoints: $doublePointsActive || $battleModifiers['double_points'],
+            penaltyPercent: $battleModifiers['penalty_percent'],
         )['points'];
 
         // ── 6. Persistir respuesta ────────────────────────────────────────────
@@ -263,6 +273,12 @@ final class TriviaAnswerController extends Controller
         // y el score quedaron persistidos. Un 409 o fallo de DB retorna antes.
         if ($doublePointsActive) {
             $this->powerUps->clearDoublePointsFlag($gameId, $userId, $questionId);
+        }
+
+        // Trivia Battle: la respuesta ya está guardada; ahora se acredita la
+        // energía (idempotente por pregunta, un fallo no afecta a la respuesta).
+        if ($isBattle) {
+            $this->battle->rewardAnswer($gameId, $userId, $questionId, $isCorrect);
         }
 
         // El resultado (acierto, puntos, respuesta correcta) NO se devuelve aquí:
