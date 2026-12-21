@@ -37,6 +37,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trivia Battle
+    |--------------------------------------------------------------------------
+    | Apagado por defecto: mientras no esté el motor de habilidades, una sala
+    | 'battle' se jugaría como Trivia clásica con otra etiqueta.
+    */
+    'battle' => [
+        'enabled' => (bool) env('TRIVIA_BATTLE_ENABLED', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Configuraciones de Redis
     |--------------------------------------------------------------------------
     */

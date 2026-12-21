@@ -7,6 +7,7 @@ namespace App\Domains\Games\Trivia\Services;
 use App\Domains\Games\Trivia\Contracts\RoomServiceInterface;
 use App\Domains\Games\Trivia\DTOs\PlayerDTO;
 use App\Domains\Games\Trivia\DTOs\RoomDTO;
+use App\Domains\Games\Trivia\Enums\TriviaRuleset;
 use App\Domains\Games\Trivia\Exceptions\Room\TriviaRoomException;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Models\TriviaTeam;
@@ -61,6 +62,8 @@ class RoomService implements RoomServiceInterface
         $teamsConfig = $config['teams_config'] ?? null;
 
         $visibility = $this->resolveVisibility($config['visibility'] ?? null);
+        $ruleset = $this->resolveRuleset($config['ruleset'] ?? null);
+        $this->assertRulesetAllowed($ruleset, $config);
 
         // Crear en base de datos
         $room = TriviaRoom::create([
@@ -68,6 +71,7 @@ class RoomService implements RoomServiceInterface
                 ? app(TriviaPrivateRoomAccess::class)->generateCode()
                 : $this->generateRoomCode()),
             'visibility' => $visibility,
+            'ruleset' => $ruleset->value,
             'title' => $config['title'] ?? 'Sala de Trivia',
             'description' => $config['description'] ?? null,
             'category' => $config['category'] ?? null,
@@ -476,7 +480,18 @@ class RoomService implements RoomServiceInterface
             throw TriviaRoomException::notEditableWhileActive();
         }
 
+        // Reglas efectivas tras la actualización: lo que llega, o lo que ya tiene la sala.
+        $ruleset = isset($config['ruleset'])
+            ? $this->resolveRuleset($config['ruleset'])
+            : ($room->isBattle() ? TriviaRuleset::BATTLE : TriviaRuleset::CLASSIC);
+        $this->assertRulesetAllowed($ruleset, array_merge($room->only([
+            'entry_fee', 'fee_by_currency', 'prize_amount', 'sponsor_prize', 'prize_payouts',
+        ]), $config));
+
         $updateData = [];
+        if (isset($config['ruleset'])) {
+            $updateData['ruleset'] = $ruleset->value;
+        }
         if (isset($config['title'])) {
             $updateData['title'] = $config['title'];
         }
@@ -550,6 +565,31 @@ class RoomService implements RoomServiceInterface
         $room->update($updateData);
 
         return $this->refreshRoomCache($roomId);
+    }
+
+    /**
+     * Battle no admite dinero: sin cuota, premio ni sponsor, y solo si está
+     * activado en el entorno. Classic no tiene restricciones nuevas.
+     */
+    private function assertRulesetAllowed(TriviaRuleset $ruleset, array $config) : void
+    {
+        if ($ruleset !== TriviaRuleset::BATTLE) {
+            return;
+        }
+
+        if (! config('trivia.battle.enabled')) {
+            throw TriviaRoomException::battleDisabled();
+        }
+
+        $fees = array_filter((array) ($config['fee_by_currency'] ?? []), fn ($v) => (float) $v > 0);
+
+        if ((float) ($config['entry_fee'] ?? 0) > 0
+            || $fees !== []
+            || (float) ($config['prize_amount'] ?? 0) > 0
+            || (float) ($config['sponsor_prize'] ?? 0) > 0
+            || ! empty($config['prize_payouts'])) {
+            throw TriviaRoomException::battleMustBeFree();
+        }
     }
 
     /**
@@ -641,6 +681,11 @@ class RoomService implements RoomServiceInterface
         $this->saveRoomToRedis($roomDto);
 
         return $roomDto;
+    }
+
+    private function resolveRuleset(?string $ruleset) : TriviaRuleset
+    {
+        return TriviaRuleset::tryFrom((string) $ruleset) ?? TriviaRuleset::CLASSIC;
     }
 
     private function resolveVisibility(?string $visibility) : string
