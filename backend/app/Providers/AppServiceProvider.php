@@ -68,6 +68,17 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($key);
         });
 
+        // Trivia: una respuesta por pregunta y pocos power-ups por partida. Los
+        // reintentos del cliente caben de sobra; el spam (y, a futuro, el de
+        // habilidades de Battle) queda cortado por (jugador + partida).
+        RateLimiter::for('trivia-answer', function(Request $request) {
+            return Limit::perMinute(40)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
+        });
+
+        RateLimiter::for('trivia-power-up', function(Request $request) {
+            return Limit::perMinute(20)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
+        });
+
         RateLimiter::for('bingo-check-bingo', function(Request $request) {
             $key = ($request->user()?->id ?? 'guest') . '|' . $request->route('room');
 

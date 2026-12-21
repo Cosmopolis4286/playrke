@@ -66,10 +66,10 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     Route::post('/room/{id}/join', [TriviaGameController::class, 'join'])->name('join');
 
     // Enviar respuesta durante una partida activa
-    Route::post('/game/{gameId}/answer', [TriviaAnswerController::class, 'store'])->name('game.answer');
+    Route::post('/game/{gameId}/answer', [TriviaAnswerController::class, 'store'])->middleware('throttle:trivia-answer')->name('game.answer');
 
     // Consumir un power-up durante una partida activa
-    Route::post('/game/{gameId}/power-up', [TriviaPowerUpController::class, 'store'])->name('game.power-up');
+    Route::post('/game/{gameId}/power-up', [TriviaPowerUpController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.power-up');
 
     // Pausar/reanudar partida manualmente (solo host o admin, ver TriviaRoomPolicy::start)
     Route::post('/game/{gameId}/pause', [TriviaPauseController::class, 'pause'])->name('game.pause');
