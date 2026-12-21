@@ -1733,14 +1733,16 @@ class SellerCardSaleTest extends TestCase
             ->assertStatus(409);
 
         // Se lista igual, marcada como cerrada.
-        $listed = $this->posRoom($this->sellerA, $this->roomR1, now()->toDateString());
+        // La fecha sale de la hora de inicio de la sala (no de now()): cerca de medianoche
+        // una sala que empieza en unos minutos cae en el día siguiente.
+        $listed = $this->posRoom($this->sellerA, $this->roomR1, now()->addMinutes(3)->toDateString());
         $this->assertNotNull($listed);
         $this->assertFalse($listed['sales_open']);
         $this->assertNotNull($listed['sales_close_at']);
 
         // Empieza en 10 min: todavía abierta.
         $this->startRoomIn($this->roomR1, 10);
-        $this->assertTrue($this->posRoom($this->sellerA, $this->roomR1, now()->toDateString())['sales_open']);
+        $this->assertTrue($this->posRoom($this->sellerA, $this->roomR1, now()->addMinutes(10)->toDateString())['sales_open']);
         $this->sale($this->sellerA, $this->roomR1)->assertOk();
     }
 

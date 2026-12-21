@@ -224,6 +224,11 @@ final class BingoCardGenerationService
             // Crear lote de cartones
             $lotID = $this->cardManagement->createCardLot($cardOrder, $saleAmount);
 
+            // Valor del jugador (LTV): solo compras con su billetera.
+            if (($cardOrder['saleChannel'] ?? null) === 'wallet') {
+                $this->recordPlayerPurchaseStats((string) $roomUserId, (string) $creator['id'], $saleAmountUsd);
+            }
+
             // Venta fuera del sistema (el dinero lo tiene el comercio): lo que no
             // es comisión de la red ni del creador (RKE + jackpot + bote) queda
             // como deuda del comercio con la plataforma, que es quien paga los
@@ -418,6 +423,28 @@ final class BingoCardGenerationService
             // Sin registro de pago no hay revisión: la venta completa se revierte
             // (estamos dentro de la transacción de generateCards()).
             throw \App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::paymentRecordFailed();
+        }
+    }
+
+    /**
+     * Acumula gasto y fechas de compra del jugador (sala y usuario). Atómico
+     * por SQL; si falla no se pierde la venta (es solo métrica).
+     */
+    private function recordPlayerPurchaseStats(string $roomUserId, string $userId, float $amountUsd) : void
+    {
+        try {
+            $now = now();
+            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', $roomUserId)->update([
+                'amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('amount_spent_usd + ' . number_format($amountUsd, 3, '.', '')),
+                'first_purchase_at' => \Illuminate\Support\Facades\DB::raw('COALESCE(first_purchase_at, ' . \Illuminate\Support\Facades\DB::getPdo()->quote($now->toDateTimeString()) . ')'),
+                'last_purchase_at' => $now,
+            ]);
+            \Illuminate\Support\Facades\DB::table('users')->where('id', $userId)->whereNull('first_purchase_at')
+                ->update(['first_purchase_at' => $now]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('No se pudieron actualizar las métricas del jugador', [
+                'room_user_id' => $roomUserId, 'error' => $e->getMessage(),
+            ]);
         }
     }
 

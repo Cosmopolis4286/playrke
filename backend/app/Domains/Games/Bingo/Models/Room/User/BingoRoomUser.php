@@ -33,6 +33,10 @@ class BingoRoomUser extends Model
         'role' => 'string',
         'cards_purchased' => 'integer',
         'automarker' => 'decimal:2',
+        'amount_spent_usd' => 'decimal:3',
+        'prize_won_usd' => 'decimal:3',
+        'first_purchase_at' => 'datetime',
+        'last_purchase_at' => 'datetime',
         'winner' => 'string',
     ];
 
@@ -43,6 +47,10 @@ class BingoRoomUser extends Model
         'cards_purchased',
         'automarker',
         'winner',
+        'amount_spent_usd',
+        'prize_won_usd',
+        'first_purchase_at',
+        'last_purchase_at',
     ];
 
     protected $table = 'bingo_room_users';
