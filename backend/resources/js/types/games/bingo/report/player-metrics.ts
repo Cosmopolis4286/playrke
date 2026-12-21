@@ -90,12 +90,53 @@ export interface ChannelsSummary {
   shared_ip_detail: { ip: string; users: number; lots: number }[]
 }
 
+/** Snapshot final de la sala (GET /bingo-rooms/{room}/stats), disponible al cerrarla. */
+export interface RoomStatsSnapshot {
+  total_lots: number
+  total_cards: number
+  total_players: number
+  total_chips_drawn: number
+  draw_duration_seconds: number | null
+  capacity_cards: number | null
+  occupancy_pct: number | string | null
+  buyers: number | null
+  new_players: number | null
+  returning_players: number | null
+  avg_ticket_usd: number | string | null
+  bonus_used_usd: number | string | null
+  refunded_usd: number | string | null
+  surcharge_usd: number | string | null
+  host_balls: number | null
+  pauses_count: number | null
+  paused_seconds: number | null
+  announcements_count: number | null
+  calculated_at: string | null
+}
+
+export interface RoomsSummary {
+  rooms: number
+  avg_occupancy_pct: number | null
+  avg_ticket_usd: number
+  bonus_used_usd: number
+  refunded_usd: number
+  surcharge_usd: number
+  new_players: number
+  returning_players: number
+  live_rooms: number
+  host_balls: number
+  total_chips: number
+  pauses_count: number
+  paused_seconds: number
+  announcements_count: number
+}
+
 export interface RoomFunnelMetrics {
   funnel: FunnelSummary
   channels: ChannelsSummary
 }
 
 export interface GlobalPlayerMetrics {
+  rooms: RoomsSummary
   funnel: FunnelSummary
   channels: ChannelsSummary
   range: { from: string; to: string }
@@ -135,6 +176,18 @@ export const CHANNEL_LABELS: Record<string, string> = {
 
 export const funnelSourceLabel = (s: string): string => FUNNEL_SOURCE_LABELS[s] ?? s
 export const channelLabel = (c: string): string => CHANNEL_LABELS[c] ?? c
+
+/** 3725 → «1 h 2 min»; 90 → «1 min 30 s»; 0 → «0 s». */
+export function formatDuration(seconds: number | null | undefined): string {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0))
+  if (s < 60) return `${s} s`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h > 0) return `${h} h ${m} min`
+  const rest = s % 60
+
+  return rest > 0 ? `${m} min ${rest} s` : `${m} min`
+}
 
 export function purchaseAttemptLabel(code: string): string {
   return PURCHASE_ATTEMPT_LABELS[code] ?? code

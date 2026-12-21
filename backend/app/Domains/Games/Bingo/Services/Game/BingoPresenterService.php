@@ -120,9 +120,16 @@ class BingoPresenterService
     {
         $this->assertCanDrive($user, $room);
 
+        // Solo cuenta (y audita) la pausa que realmente cambia el estado.
+        $wasPaused = $this->isPaused($room);
+
         Cache::put(self::pausedKey((string) $room->id), 1, now()->addSeconds(self::STATE_TTL_SECONDS));
         Cache::forget(self::nextKey((string) $room->id));
         $this->broadcast($room, 'paused');
+
+        if (! $wasPaused) {
+            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_PAUSED, 'Sorteo en pausa por el presentador', $user);
+        }
 
         return $this->state($room);
     }
@@ -131,8 +138,14 @@ class BingoPresenterService
     {
         $this->assertCanDrive($user, $room);
 
+        $wasPaused = $this->isPaused($room);
+
         Cache::forget(self::pausedKey((string) $room->id));
         $this->broadcast($room, 'live');
+
+        if ($wasPaused) {
+            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_RESUMED, 'Sorteo reanudado por el presentador', $user);
+        }
 
         return $this->state($room);
     }
@@ -146,9 +159,20 @@ class BingoPresenterService
 
         if ($message !== '') {
             $this->broadcast($room, $this->isPaused($room) ? 'paused' : 'live', $message);
+            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_ANNOUNCE, 'Aviso del presentador: ' . $message, $user);
         }
 
         return $this->state($room);
+    }
+
+    /** La auditoría (métricas En Vivo) nunca debe romper el control del presentador. */
+    private function auditSafely(BingoRoom $room, string $event, string $description, User $user) : void
+    {
+        try {
+            $this->auditLogger->log($room, $event, 'presenter', $description, [], (string) $user->id);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[BingoPresenterService] No se pudo auditar ' . $event, ['room_id' => (string) $room->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\BingoRoomStat;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Calcula y persiste las estadísticas finales de una sala de bingo.
@@ -60,6 +61,9 @@ final class BingoRoomStatsAggregator
                 ->diffInSeconds(\Carbon\Carbon::parse($drawTimes->last_draw));
         }
 
+        $sales = $this->salesMetrics($roomId, (int) $counts['total_cards'], $room);
+        $live = $this->liveMetrics($roomId, $drawTimes?->last_draw);
+
         $stat = BingoRoomStat::updateOrCreate(
             ['room_id' => $roomId],
             [
@@ -76,9 +80,93 @@ final class BingoRoomStatsAggregator
                 'winning_rounds' => $winningRounds,
                 'draw_duration_seconds' => $drawDuration,
                 'calculated_at' => now(),
-            ],
+            ] + $sales + $live,
         );
 
         return $stat;
+    }
+
+    /**
+     * Ocupación, compradores (nuevos/recurrentes), ticket, bono, reembolsos y
+     * recargos. Montos en USD con la tasa de cada lote.
+     *
+     * @return array<string, int|float|null>
+     */
+    private function salesMetrics(string $roomId, int $totalCards, BingoRoom $room) : array
+    {
+        $room->loadMissing('config');
+        $capacity = $room->config?->max_cards_to_start;
+
+        $lots = DB::table('bingo_card_lots')->where('room_id', $roomId)->where('exchange_rate', '>', 0);
+
+        $active = (clone $lots)->where('status', 'ACTIVE')->first([
+            DB::raw('COUNT(*) as lots'),
+            DB::raw('COALESCE(SUM(sale_amount / exchange_rate), 0) as revenue_usd'),
+            DB::raw('COALESCE(SUM(bonus_amount / exchange_rate), 0) as bonus_usd'),
+            DB::raw('COALESCE(SUM((custom_surcharge_amount + special_surcharge_amount) / exchange_rate), 0) as surcharge_usd'),
+        ]);
+        $refunded = (float) ((clone $lots)->where('status', 'REFUNDED')->value(DB::raw('COALESCE(SUM(sale_amount / exchange_rate), 0)')) ?? 0);
+
+        $buyers = DB::table('bingo_room_users as ru')
+            ->join('users as u', 'u.id', '=', 'ru.user_id')
+            ->where('ru.room_id', $roomId)
+            ->where('ru.cards_purchased', '>', 0)
+            ->first([
+                DB::raw('COUNT(*) as buyers'),
+                DB::raw('SUM(CASE WHEN ru.first_purchase_at IS NOT NULL AND u.first_purchase_at = ru.first_purchase_at THEN 1 ELSE 0 END) as new_players'),
+            ]);
+
+        $nBuyers = (int) ($buyers->buyers ?? 0);
+        $new = (int) ($buyers->new_players ?? 0);
+        $lotCount = (int) ($active->lots ?? 0);
+
+        return [
+            'capacity_cards' => $capacity !== null ? (int) $capacity : null,
+            'occupancy_pct' => $capacity ? round($totalCards / (int) $capacity * 100, 2) : null,
+            'buyers' => $nBuyers,
+            'new_players' => $new,
+            'returning_players' => max(0, $nBuyers - $new),
+            'avg_ticket_usd' => $lotCount > 0 ? round((float) $active->revenue_usd / $lotCount, 3) : 0.0,
+            'bonus_used_usd' => round((float) ($active->bonus_usd ?? 0), 3),
+            'refunded_usd' => round($refunded, 3),
+            'surcharge_usd' => round((float) ($active->surcharge_usd ?? 0), 3),
+        ];
+    }
+
+    /**
+     * Sorteo En Vivo a partir de la auditoría de la sala: bolas a mano, pausas
+     * (con su duración emparejando pausa→reanudación), avisos. Una pausa sin
+     * reanudar se cierra en la última bola cantada.
+     *
+     * @return array<string, int>
+     */
+    private function liveMetrics(string $roomId, mixed $lastDrawAt) : array
+    {
+        $events = DB::table('bingo_room_audits')
+            ->where('room_id', $roomId)
+            ->whereIn('event', ['presenter_ball', 'presenter_paused', 'presenter_resumed', 'presenter_announce'])
+            ->orderBy('created_at')->orderBy('id')
+            ->get(['event', 'created_at']);
+
+        $pausedSeconds = 0;
+        $pauseStart = null;
+        foreach ($events as $e) {
+            if ($e->event === 'presenter_paused' && $pauseStart === null) {
+                $pauseStart = \Carbon\Carbon::parse($e->created_at);
+            } elseif ($e->event === 'presenter_resumed' && $pauseStart !== null) {
+                $pausedSeconds += max(0, (int) $pauseStart->diffInSeconds(\Carbon\Carbon::parse($e->created_at)));
+                $pauseStart = null;
+            }
+        }
+        if ($pauseStart !== null && $lastDrawAt) {
+            $pausedSeconds += max(0, (int) $pauseStart->diffInSeconds(\Carbon\Carbon::parse($lastDrawAt)));
+        }
+
+        return [
+            'host_balls' => $events->where('event', 'presenter_ball')->count(),
+            'pauses_count' => $events->where('event', 'presenter_paused')->count(),
+            'paused_seconds' => $pausedSeconds,
+            'announcements_count' => $events->where('event', 'presenter_announce')->count(),
+        ];
     }
 }

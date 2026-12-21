@@ -188,6 +188,38 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertFalse($service->resume($presenter, $room)['paused']);
     }
 
+    #[Test]
+    public function pausas_y_avisos_del_presentador_se_auditan_y_alimentan_las_metricas_en_vivo() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        \Illuminate\Support\Carbon::setTestNow(now());
+        $service->pause($presenter, $room);
+        $service->pause($presenter, $room);          // repetida: no cuenta como otra pausa
+        $service->announce($presenter, $room, 'Ya vuelvo');
+        \Illuminate\Support\Carbon::setTestNow(now()->addSeconds(90));
+        $service->resume($presenter, $room);
+        $service->resume($presenter, $room);         // ya no estaba en pausa
+        $service->requestNext($presenter, $room, 42);
+
+        $count = fn (string $event) => DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', $event)->count();
+        $this->assertSame(1, $count('presenter_paused'));
+        $this->assertSame(1, $count('presenter_resumed'));
+        $this->assertSame(1, $count('presenter_announce'));
+
+        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
+        \Illuminate\Support\Carbon::setTestNow();
+
+        $this->assertSame(1, (int) $stat->pauses_count);
+        $this->assertSame(90, (int) $stat->paused_seconds);
+        $this->assertSame(1, (int) $stat->announcements_count);
+        $this->assertSame(1, (int) $stat->host_balls);
+    }
+
     /** Bolillero físico: la bola que el presentador sortea a mano es la que se persiste y emite. */
     #[Test]
     public function sala_en_vivo_usa_la_bola_sorteada_a_mano_por_el_presentador() : void

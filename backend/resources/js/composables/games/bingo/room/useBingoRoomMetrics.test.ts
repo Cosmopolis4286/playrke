@@ -4,7 +4,7 @@ const get = vi.fn()
 vi.mock('@/js/plugins/axios', () => ({ default: { get: (...a: unknown[]) => get(...a) } }))
 
 import { useBingoRoomMetrics } from './useBingoRoomMetrics'
-import { channelLabel, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, formatDuration, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
 
 describe('useBingoRoomMetrics', () => {
   beforeEach(() => get.mockReset())
@@ -16,11 +16,12 @@ describe('useBingoRoomMetrics', () => {
     await m.load()
     await m.load()
 
-    expect(get).toHaveBeenCalledTimes(4)
+    expect(get).toHaveBeenCalledTimes(5)
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/cards/custom-stats')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/players/metrics')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/purchase-attempts')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/funnel')
+    expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/stats')
     expect(m.loaded.value).toBe(true)
   })
 
@@ -36,6 +37,28 @@ describe('useBingoRoomMetrics', () => {
     await m.load(true)
     expect(m.error.value).toBeNull()
     expect(m.loaded.value).toBe(true)
+  })
+
+  it('la sala sin cerrar (stats 404) no es un error: el resto de métricas carga igual', async () => {
+    get.mockImplementation((url: string) => {
+      return String(url ?? '').endsWith('/stats') ? Promise.reject(new Error('404')) : Promise.resolve({ data: { url } })
+    })
+    const m = useBingoRoomMetrics(() => 'abc')
+
+    await m.load()
+
+    expect(m.error.value).toBeNull()
+    expect(m.loaded.value).toBe(true)
+    expect(m.stats.value).toBeNull()
+    expect(m.funnel.value).not.toBeNull()
+  })
+
+  it('formatea duraciones', () => {
+    expect(formatDuration(0)).toBe('0 s')
+    expect(formatDuration(90)).toBe('1 min 30 s')
+    expect(formatDuration(120)).toBe('2 min')
+    expect(formatDuration(3725)).toBe('1 h 2 min')
+    expect(formatDuration(null)).toBe('0 s')
   })
 
   it('traduce los motivos conocidos y deja el código de los desconocidos', () => {

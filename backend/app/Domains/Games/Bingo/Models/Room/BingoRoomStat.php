@@ -24,6 +24,19 @@ final class BingoRoomStat extends Model
         'winning_rounds' => 'integer',
         'draw_duration_seconds' => 'integer',
         'calculated_at' => 'datetime',
+        'capacity_cards' => 'integer',
+        'occupancy_pct' => 'decimal:2',
+        'buyers' => 'integer',
+        'new_players' => 'integer',
+        'returning_players' => 'integer',
+        'avg_ticket_usd' => 'decimal:3',
+        'bonus_used_usd' => 'decimal:3',
+        'refunded_usd' => 'decimal:3',
+        'surcharge_usd' => 'decimal:3',
+        'host_balls' => 'integer',
+        'pauses_count' => 'integer',
+        'paused_seconds' => 'integer',
+        'announcements_count' => 'integer',
     ];
 
     protected $fillable = [
@@ -39,6 +52,9 @@ final class BingoRoomStat extends Model
         'winning_rounds',
         'draw_duration_seconds',
         'calculated_at',
+        'capacity_cards', 'occupancy_pct', 'buyers', 'new_players', 'returning_players',
+        'avg_ticket_usd', 'bonus_used_usd', 'refunded_usd', 'surcharge_usd',
+        'host_balls', 'pauses_count', 'paused_seconds', 'announcements_count',
     ];
 
     protected $table = 'bingo_room_stats';

@@ -90,6 +90,7 @@ final class BingoPlayerMetricsController extends Controller
             ])->all(),
             'attempts' => $this->attemptsSummary(null, $from, $to),
             'funnel' => $this->funnelSummary(null, $from, $to),
+            'rooms' => $this->roomsSummary($from, $to),
             'channels' => $this->channelsSummary(null, $from, $to, true),
             'attempts_by_room' => DB::table('bingo_purchase_attempts as a')
                 ->join('bingo_rooms as r', 'r.id', '=', 'a.room_id')
@@ -219,6 +220,49 @@ final class BingoPlayerMetricsController extends Controller
                 'pct' => $total > 0 ? round((int) $r->attempts / $total * 100, 1) : 0.0,
                 'last_at' => $r->last_at,
             ])->all(),
+        ];
+    }
+
+    /**
+     * Resumen de las salas cerradas en el rango (snapshot de bingo_room_stats):
+     * ocupación media, ticket, bono, reembolsos, recargos y el sorteo En Vivo.
+     */
+    private function roomsSummary(Carbon $from, Carbon $to) : array
+    {
+        $r = DB::table('bingo_room_stats')
+            ->whereBetween('calculated_at', [$from, $to])
+            ->first([
+                DB::raw('COUNT(*) as rooms'),
+                DB::raw('AVG(occupancy_pct) as avg_occupancy_pct'),
+                DB::raw('AVG(avg_ticket_usd) as avg_ticket_usd'),
+                DB::raw('COALESCE(SUM(bonus_used_usd), 0) as bonus_used_usd'),
+                DB::raw('COALESCE(SUM(refunded_usd), 0) as refunded_usd'),
+                DB::raw('COALESCE(SUM(surcharge_usd), 0) as surcharge_usd'),
+                DB::raw('COALESCE(SUM(new_players), 0) as new_players'),
+                DB::raw('COALESCE(SUM(returning_players), 0) as returning_players'),
+                DB::raw('SUM(CASE WHEN host_balls > 0 THEN 1 ELSE 0 END) as live_rooms'),
+                DB::raw('COALESCE(SUM(host_balls), 0) as host_balls'),
+                DB::raw('COALESCE(SUM(total_chips_drawn), 0) as total_chips'),
+                DB::raw('COALESCE(SUM(pauses_count), 0) as pauses_count'),
+                DB::raw('COALESCE(SUM(paused_seconds), 0) as paused_seconds'),
+                DB::raw('COALESCE(SUM(announcements_count), 0) as announcements_count'),
+            ]);
+
+        return [
+            'rooms' => (int) ($r->rooms ?? 0),
+            'avg_occupancy_pct' => $r?->avg_occupancy_pct !== null ? round((float) $r->avg_occupancy_pct, 1) : null,
+            'avg_ticket_usd' => round((float) ($r->avg_ticket_usd ?? 0), 2),
+            'bonus_used_usd' => round((float) ($r->bonus_used_usd ?? 0), 2),
+            'refunded_usd' => round((float) ($r->refunded_usd ?? 0), 2),
+            'surcharge_usd' => round((float) ($r->surcharge_usd ?? 0), 2),
+            'new_players' => (int) ($r->new_players ?? 0),
+            'returning_players' => (int) ($r->returning_players ?? 0),
+            'live_rooms' => (int) ($r->live_rooms ?? 0),
+            'host_balls' => (int) ($r->host_balls ?? 0),
+            'total_chips' => (int) ($r->total_chips ?? 0),
+            'pauses_count' => (int) ($r->pauses_count ?? 0),
+            'paused_seconds' => (int) ($r->paused_seconds ?? 0),
+            'announcements_count' => (int) ($r->announcements_count ?? 0),
         ];
     }
 
