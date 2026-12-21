@@ -43,6 +43,25 @@ final class BingoLotSaleReversalService
     }
 
     /**
+     * Resta del gasto acumulado del jugador (LTV) lo reembolsado. Solo compras
+     * directas del jugador (seller_type USER); es métrica, no frena el reembolso.
+     */
+    private function reversePlayerSpend(BingoCardLot $lot) : void
+    {
+        if ($lot->seller_type !== 'USER' || ! $lot->room_user_id || (float) $lot->exchange_rate <= 0) {
+            return;
+        }
+
+        try {
+            $usd = round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3);
+            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', (string) $lot->room_user_id)
+                ->update(['amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('GREATEST(amount_spent_usd - ' . number_format($usd, 3, '.', '') . ', 0)')]);
+        } catch (\Throwable $e) {
+            Log::warning('[BingoLotSaleReversalService] No se pudo revertir amount_spent_usd', ['lot_id' => (string) $lot->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * @return array{reversed: bool, channel: string|null, refund_to_seller: float}
      *                                                                              reversed:         false si el lote no tiene desglose (venta previa al registro).
      *                                                                              channel:          'wallet' | 'offline' | null (sin desglose).
@@ -52,6 +71,8 @@ final class BingoLotSaleReversalService
      */
     public function reverse(BingoCardLot $lot, BingoRoom $room) : array
     {
+        $this->reversePlayerSpend($lot);
+
         $b = $lot->financial_breakdown;
         if (! is_array($b) || ($b['version'] ?? null) !== 1) {
             Log::warning('[BingoLotSaleReversalService] Lote sin desglose financiero — no se revierten métricas, RKE ni jackpot; conciliar manualmente', [

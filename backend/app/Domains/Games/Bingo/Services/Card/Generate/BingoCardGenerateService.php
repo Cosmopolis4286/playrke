@@ -682,6 +682,40 @@ final class BingoCardGenerateService
      */
     public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null, int $specialCount = 0) : array
     {
+        try {
+            return $this->executePlayerBuy($roomId, $cardCount, $customMatrices, $currencyId, $expectedCardPrice, $specialCount);
+        } catch (BingoCardGenerateException $e) {
+            $this->recordPurchaseAttempt($e, $roomId, $cardCount, $customMatrices, $specialCount);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Guarda la compra rechazada (venta perdida) con lo que se sepa del importe
+     * y el saldo. Best-effort: nunca altera el error que ve el jugador.
+     */
+    private function recordPurchaseAttempt(BingoCardGenerateException $e, string $roomId, int $cardCount, ?array $customMatrices, int $specialCount) : void
+    {
+        try {
+            $replacements = $e->replacements();
+            \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::create([
+                'user_id' => $this->userContext->resolveUserId(),
+                'room_id' => $roomId,
+                'error_code' => substr($e->errorCode(), 0, 60),
+                'card_count' => $cardCount,
+                'custom_count' => $customMatrices !== null ? count($customMatrices) : 0,
+                'special_count' => $specialCount,
+                'required_amount' => $replacements['required'] ?? null,
+                'wallet_balance' => $replacements['balance'] ?? null,
+            ]);
+        } catch (Throwable $inner) {
+            \Illuminate\Support\Facades\Log::warning('No se pudo registrar el intento de compra', ['error' => $inner->getMessage()]);
+        }
+    }
+
+    private function executePlayerBuy(string $roomId, int $cardCount, ?array $customMatrices, ?string $currencyId, ?float $expectedCardPrice, int $specialCount) : array
+    {
         $userId = $this->userContext->resolveUserId();
 
         if (! $this->userContext->userHasRole('player')) {

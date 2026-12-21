@@ -375,6 +375,17 @@ final class BingoDrawService
                 ) ?: null,
             ]);
 
+            // LTV del jugador: premio generado en esta sala (no demo ni externos,
+            // cuyo room_user es el del vendedor). Solo métrica.
+            if (! $isDemoRoom && ! $hasExternalPlayer && $card->room_user_id && (float) $prizeAmounts['usd_amount'] > 0) {
+                try {
+                    \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', (string) $card->room_user_id)
+                        ->update(['prize_won_usd' => \Illuminate\Support\Facades\DB::raw('prize_won_usd + ' . number_format((float) $prizeAmounts['usd_amount'], 3, '.', ''))]);
+                } catch (\Throwable $e) {
+                    Log::warning('[BingoDrawService] No se pudo acumular prize_won_usd', ['error' => $e->getMessage()]);
+                }
+            }
+
             Log::info('[BingoDrawService] Premio registrado en bingo_card_prizes', [
                 'card_prize_id' => $cardPrize->id,
                 'card_id' => $card->id,

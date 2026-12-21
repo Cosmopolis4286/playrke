@@ -464,6 +464,55 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function player_purchase_accumulates_ltv_stats_and_reversal_subtracts_them()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $ru = BingoRoomUser::where('room_id', $room->id)->where('user_id', $player->id)->first();
+        $this->assertEquals(20.0, (float) $ru->amount_spent_usd);
+        $this->assertNotNull($ru->first_purchase_at);
+        $this->assertNotNull($ru->last_purchase_at);
+        $this->assertNotNull($player->fresh()->first_purchase_at);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertOk();
+        $this->assertEquals(30.0, (float) $ru->fresh()->amount_spent_usd);
+
+        // Reembolso del primer lote: baja el gasto acumulado.
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->orderBy('created_at')->orderBy('id')->first();
+        app(\App\Domains\Games\Bingo\Services\Room\Metrics\BingoLotSaleReversalService::class)->reverse($lot, $room);
+        $this->assertEquals(30.0 - round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3), (float) $ru->fresh()->amount_spent_usd);
+    }
+
+    /** @test */
+    public function rejected_purchases_are_recorded_as_attempts_without_changing_the_error()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 5);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE');
+
+        $attempt = \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('room_id', $room->id)->first();
+        $this->assertNotNull($attempt);
+        $this->assertSame('BINGO_CARD_INSUFFICIENT_BALANCE', $attempt->error_code);
+        $this->assertSame(3, (int) $attempt->card_count);
+        $this->assertEquals(30.0, (float) $attempt->required_amount);
+        $this->assertEquals(5.0, (float) $attempt->wallet_balance);
+        $this->assertEquals(0, BingoCard::where('room_id', $room->id)->count());
+    }
+
+    /** @test */
     public function player_special_cards_respect_room_rules()
     {
         $player = $this->makePlayer();
