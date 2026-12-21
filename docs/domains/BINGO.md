@@ -102,6 +102,9 @@ Regla del proyecto: **todo dato que se guarda para métricas debe tener su endpo
 | Cuasi-ganadores: jugadores a 1 ficha de ganar al declararse el ganador (`bingo_round_near_winners`) | `GET /bingo-rooms/{room}/near-wins` | Sala → Métricas → «Cuasi-ganadores» |
 | Tiempo hasta el pago de premios y premios sin pagar (`bingo_card_prizes.created_at → claimed_at`, `prize_status`) | `GET /bingo-rooms/{room}/prize-payouts` | Sala → Métricas → «Pago de premios» |
 | Cuasi-ganadores y pago de premios en un rango (`near_wins`, `payouts`) | `GET /bingo/player-metrics-data?from=&to=` | Jugadores y ventas perdidas → «Cuasi-ganadores y pago de premios» |
+| Cambios de configuración con valores antes/después (`bingo_room_audits`, evento `config_changed`) | `GET /bingo-rooms/{room}/config-changes` (+ `config_changes` global) | Sala → Métricas → «Cambios de configuración»; línea de tiempo de la sala |
+| Límites de gasto y autoexclusión del jugador (`player_gaming_limits`) | `GET /bingo/responsible-gaming/data` (jugador); `responsible_gaming` en `GET /bingo/player-metrics-data` (admin) | Menú Bingo → **Juego responsable** (jugador); «Juego responsable y cambios de configuración» (admin) |
+| Compras frenadas por límite/autoexclusión (`bingo_purchase_attempts`: `BINGO_SPENDING_LIMIT_EXCEEDED`, `BINGO_SELF_EXCLUDED`) | `GET /bingo-rooms/{room}/purchase-attempts` | Sala → Métricas → «Compras rechazadas» |
 
 Notas:
 - Las salas validan la policy `view`; el reporte global es solo administración. Solo se expone el `username` del jugador, nunca teléfono ni email.
@@ -128,3 +131,10 @@ Notas:
 - **Cuasi-ganador:** al declararse el ganador de una ronda, `BingoDrawService::detectWinnerAndEnd` ya recorre todos los cartones activos; los que tienen exactamente **1** casilla del patrón sin cantar (contando la libre) se guardan en `bingo_round_near_winners` (un registro por jugador y ronda: cartones cercanos, fichas cantadas, nº de cartones ganadores). Quien ganó la ronda no se cuenta. El registro nunca bloquea el cierre de la ronda (try/catch). No se registra en el reclamo manual «¡BINGO!» ni en rondas anteriores a este cambio.
 - **«Volvieron a comprar»:** cuasi-ganadores con una compra posterior a quedar cerca (`bingo_room_users.last_purchase_at`). Es una señal de retención, no una causalidad.
 - **Tiempo de pago:** no hay columna nueva; es `claimed_at − created_at` del premio (segundos) solo de premios `claimed`. Los premios `waiting/processing/suspended/disputed` se listan (los 10 más antiguos, solo `username`) como alerta de premios atascados.
+
+### Auditoría de configuración y juego responsable
+
+- **Config antes/después:** `BingoRoomCrudService::saveRoomTransact` toma una foto de la configuración (y del bote) antes de guardar y registra `config_changed` con `changes: {campo: {from, to}}` y `had_sales` (si ya había cartones vendidos). Los números se comparan por valor (`10.00` = `10`); `access_code` y `room_password` se auditan como «cambió» sin guardar su valor. No se registra la creación ni cambios de rondas/precios de cartón (tablas aparte).
+- **Límites del jugador:** `ResponsibleGamingService` guarda límites diario/semanal/mensual (USD, periodos calendario) y autoexclusión en `player_gaming_limits`. El gasto sale de los lotes de compra directa vigentes (`seller_type = USER`); las salas DEMO no cuentan. **Bajar** un límite rige ya; **subirlo o quitarlo** queda en `pending_limits` y rige a las 24 h. La autoexclusión (1/7/30/90/180/365 días) solo se amplía.
+- **Control en la compra:** `executePlayerBuy` valida `gasto del periodo + esta compra ≤ límite` antes de cobrar. Si falla devuelve 422 `BINGO_SPENDING_LIMIT_EXCEEDED` (403 `BINGO_SELF_EXCLUDED` si está excluido) y queda como compra rechazada, así que aparece en «Compras rechazadas». No aplica a ventas de vendedor/comercio (POS).
+- **Admin:** solo conteos (jugadores con límites, autoexcluidos ahora y en el rango, compras frenadas); nunca se muestran los montos de límite de un jugador concreto.

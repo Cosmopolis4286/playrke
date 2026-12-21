@@ -172,7 +172,54 @@ export const PRIZE_STATUS_LABELS: Record<string, string> = {
   cancelled: 'Cancelado'
 }
 
+export interface ConfigChangeItem {
+  id: string
+  room_id: string
+  username: string | null
+  actor_role: string | null
+  had_sales: boolean
+  created_at: string | null
+  changes: { field: string; from: unknown; to: unknown }[]
+}
+
+export interface ConfigChangesSummary {
+  total: number
+  rooms: number
+  after_sales: number
+  items: ConfigChangeItem[]
+}
+
+export interface ResponsibleGamingSummary {
+  players_with_limits: number
+  with_daily: number
+  with_weekly: number
+  with_monthly: number
+  self_excluded_now: number
+  self_excluded_in_range: number
+  blocked_by_limit: number
+  blocked_by_exclusion: number
+}
+
+/** Estado de juego responsable del jugador (GET /bingo/responsible-gaming/data). */
+export interface ResponsibleGamingState {
+  limits: Record<'daily' | 'weekly' | 'monthly', number | null>
+  spent: Record<'daily' | 'weekly' | 'monthly', number>
+  pending: Partial<Record<'daily' | 'weekly' | 'monthly', number | null>> | null
+  pending_effective_at: string | null
+  self_excluded_until: string | null
+  cooldown_hours: number
+  exclusion_days: number[]
+}
+
+export const RG_PERIOD_LABELS: Record<'daily' | 'weekly' | 'monthly', string> = {
+  daily: 'Diario',
+  weekly: 'Semanal',
+  monthly: 'Mensual'
+}
+
 export interface GlobalPlayerMetrics {
+  config_changes: ConfigChangesSummary
+  responsible_gaming: ResponsibleGamingSummary
   rooms: RoomsSummary
   near_wins: NearWinsSummary
   payouts: PayoutsSummary
@@ -195,7 +242,9 @@ export const PURCHASE_ATTEMPT_LABELS: Record<string, string> = {
   BINGO_CARD_SPECIAL_EXCEED_COUNT: 'Más dorados que cartones',
   BINGO_CARD_SPECIAL_EXCEED_LIMIT: 'Tope de cartones dorados',
   BINGO_CARD_CUSTOM_NOT_ALLOWED: 'Personalizado no permitido',
-  BINGO_CARD_CUSTOM_EXCEED_EVERY_X_LIMIT: 'Tope de personalizados'
+  BINGO_CARD_CUSTOM_EXCEED_EVERY_X_LIMIT: 'Tope de personalizados',
+  BINGO_SPENDING_LIMIT_EXCEEDED: 'Límite de gasto del jugador',
+  BINGO_SELF_EXCLUDED: 'Jugador autoexcluido'
 }
 
 export const FUNNEL_SOURCE_LABELS: Record<string, string> = {

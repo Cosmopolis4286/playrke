@@ -508,6 +508,48 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function los_cambios_de_configuracion_guardan_antes_y_despues_sin_exponer_claves() : void
+    {
+        $service = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService::class);
+        $diff = new \ReflectionMethod($service, 'diffSnapshots');
+        $diff->setAccessible(true);
+
+        $changes = $diff->invoke($service,
+            ['time_chip' => '3', 'card_price_usd' => '10.00', 'room_password' => 'a', 'prize_pool' => '0.00'],
+            ['time_chip' => '5', 'card_price_usd' => '10', 'room_password' => 'b', 'prize_pool' => '25.00'],
+        );
+
+        $this->assertSame(['time_chip', 'room_password', 'prize_pool'], array_keys($changes), '10.00 == 10 no es un cambio');
+        $this->assertSame(['from' => '3', 'to' => '5'], $changes['time_chip']);
+        $this->assertSame(['from' => '***', 'to' => '***'], $changes['room_password']);
+
+        // La bitácora y el endpoint de la sala + el agregado global.
+        ['room' => $room] = $this->makeRoom('N3');
+        app(\App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::class)->log(
+            $room,
+            \App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
+            'creator',
+            'Configuración de la sala modificada: time_chip',
+            ['changes' => ['time_chip' => ['from' => '3', 'to' => '5']], 'had_sales' => true],
+            (string) $room->creator_user_id,
+        );
+
+        $admin = $this->makeSuperadmin();
+        $this->actingAs($admin)
+            ->getJson("/bingo-rooms/{$room->hashed_id}/config-changes")
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('after_sales', 1)
+            ->assertJsonPath('items.0.changes.0.field', 'time_chip')
+            ->assertJsonPath('items.0.changes.0.to', '5');
+        $this->actingAs($admin)
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('config_changes.total', 1)
+            ->assertJsonPath('config_changes.after_sales', 1);
+    }
+
+    #[Test]
     public function la_pausa_entre_rondas_de_la_sala_prevalece_sobre_la_global() : void
     {
         \Illuminate\Support\Facades\Queue::fake();

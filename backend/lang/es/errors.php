@@ -176,6 +176,8 @@ return [
     'BINGO_ROOM_PRESENTER_INVALID_STREAM' => 'La transmisión debe ser un enlace de YouTube, Twitch o Vimeo.',
     'BINGO_CARD_SPECIAL_NOT_ALLOWED' => 'Esta sala no vende cartones especiales.',
     'BINGO_CARD_SPECIAL_EXCEED_COUNT' => 'No puedes pedir más cartones especiales que cartones en la compra.',
+    'BINGO_SELF_EXCLUDED' => 'Estás autoexcluido del juego hasta el :until. Puedes consultar tus límites en Juego responsable.',
+    'BINGO_SPENDING_LIMIT_EXCEEDED' => 'Esta compra supera tu límite de gasto de $:limit USD (llevas $:spent USD en ese periodo). Ajusta tus límites en Juego responsable.',
     'BINGO_CARD_SPECIAL_EXCEED_LIMIT' => 'Máximo :max cartones especiales por jugador en esta sala.',
     'BINGO_CARD_DUPLICATE_PURCHASE' => 'Esta misma compra se acaba de enviar. Espera unos segundos y revisa «Mis cartones» antes de comprar de nuevo.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',

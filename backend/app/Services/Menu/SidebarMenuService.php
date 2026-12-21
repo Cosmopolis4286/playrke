@@ -97,6 +97,11 @@ class SidebarMenuService
                     'route' => 'bingo.my-games',
                     'permission' => null,
                 ],
+                'responsible_gaming' => [
+                    'title' => 'Juego responsable',
+                    'route' => 'bingo.responsible-gaming',
+                    'permission' => null,
+                ],
                 'bingo_cards_sold' => [
                     'title' => 'Cartones',
                     'route' => 'bingo.cards-sold',

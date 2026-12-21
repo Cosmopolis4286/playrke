@@ -27,6 +27,7 @@ use App\Services\ExchangeRate\ExchangeRateDomainService;
 use App\Services\Utils\Snowflake\SnowflakeBatchService;
 use Carbon\Carbon;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -1457,6 +1458,48 @@ class BingoRoomCrudService
     /**
      * Registra un evento de dominio delegando al BingoRoomAuditLogger centralizado.
      */
+    /** Campos de la configuración que no se auditan (internos/derivados). */
+    private const CONFIG_AUDIT_IGNORED = ['id', 'room_id', 'created_at', 'updated_at', 'deleted_at', 'unix_date'];
+
+    /** Campos sensibles: se audita que cambiaron, nunca su valor. */
+    private const CONFIG_AUDIT_MASKED = ['access_code', 'room_password'];
+
+    /**
+     * Foto de la configuración editable de la sala (más el bote) para comparar antes/después.
+     *
+     * @return array<string, mixed>
+     */
+    private function configSnapshot(BingoRoom $room, ?BingoRoomConfig $config) : array
+    {
+        $data = $config ? Arr::except($config->getAttributes(), self::CONFIG_AUDIT_IGNORED) : [];
+        $data['prize_pool'] = $room->prize_pool;
+
+        return $data;
+    }
+
+    /**
+     * Diferencias {campo: {from, to}}; compara numéricos por valor ("10.00" == "10").
+     *
+     * @return array<string, array{from: mixed, to: mixed}>
+     */
+    private function diffSnapshots(array $before, array $after) : array
+    {
+        $changes = [];
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
+            $from = $before[$key] ?? null;
+            $to = $after[$key] ?? null;
+            $same = is_numeric($from) && is_numeric($to) ? (float) $from === (float) $to : $from == $to;
+            if ($same) {
+                continue;
+            }
+            $changes[$key] = in_array($key, self::CONFIG_AUDIT_MASKED, true)
+                ? ['from' => '***', 'to' => '***']
+                : ['from' => $from, 'to' => $to];
+        }
+
+        return $changes;
+    }
+
     private function recordAudit(BingoRoom $room, string $event, ?string $description = null, array $metadata = []) : void
     {
         $userId = Auth::id();
@@ -1739,6 +1782,9 @@ class BingoRoomCrudService
                 $dataToUpdate['status_id'] = $statusId;
             }
 
+            // Auditoría de cambios: foto de la configuración (y del bote) antes de guardar.
+            $configBefore = $isCreate ? null : $this->configSnapshot($room, $room->config);
+
             // Actualizar sala
             $this->bingoRooms->update($room->id, $dataToUpdate);
 
@@ -1752,6 +1798,18 @@ class BingoRoomCrudService
                 ['room_id' => $room->id],
                 $configData,
             );
+
+            if ($configBefore !== null) {
+                $changes = $this->diffSnapshots($configBefore, $this->configSnapshot($room->fresh(), $config->fresh()));
+                if ($changes !== []) {
+                    $this->recordAudit(
+                        $room,
+                        BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
+                        'Configuración de la sala modificada: ' . implode(', ', array_keys($changes)),
+                        ['changes' => $changes, 'had_sales' => $hasSales],
+                    );
+                }
+            }
 
             // Sala privada activa sin código o contraseña: nadie podría entrar
             // (revierte toda la transacción).
