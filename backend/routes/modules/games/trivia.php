@@ -9,6 +9,7 @@
 */
 
 use App\Http\Controllers\Games\Trivia\Game\TriviaAnswerController;
+use App\Http\Controllers\Games\Trivia\Game\TriviaBattleAbilityController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGameController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGamesController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
@@ -70,6 +71,9 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
 
     // Consumir un power-up durante una partida activa
     Route::post('/game/{gameId}/power-up', [TriviaPowerUpController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.power-up');
+
+    // Habilidades de Trivia Battle (la sala debe ser 'battle' y estar activado)
+    Route::post('/game/{gameId}/battle/ability', [TriviaBattleAbilityController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.battle.ability');
 
     // Pausar/reanudar partida manualmente (solo host o admin, ver TriviaRoomPolicy::start)
     Route::post('/game/{gameId}/pause', [TriviaPauseController::class, 'pause'])->name('game.pause');
