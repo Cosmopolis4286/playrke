@@ -16,6 +16,7 @@ use App\Domains\Games\Bingo\Models\Pattern\BingoPattern;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
+use App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator;
 use App\Domains\Games\Bingo\Services\Winner\BingoPrizePayoutService;
@@ -740,6 +741,50 @@ final class BingoDrawService
     }
 
     /**
+     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
+     * Es solo métrica: nunca debe afectar el cierre de la ronda.
+     *
+     * @param iterable<BingoCard> $nearCards
+     * @param string[] $winningCardIds
+     */
+    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
+    {
+        try {
+            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
+                ->with('roomUser')
+                ->get()
+                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
+                ->all();
+
+            $perUser = [];
+            foreach ($nearCards as $card) {
+                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
+                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
+                    continue;
+                }
+                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
+            }
+
+            foreach ($perUser as $userId => $count) {
+                BingoRoundNearWinner::updateOrCreate(
+                    ['round_id' => (string) $round->id, 'user_id' => $userId],
+                    [
+                        'room_id' => (string) $round->room_id,
+                        'cards_count' => $count,
+                        'balls_drawn' => $ballsDrawn,
+                        'winners_count' => count($winningCardIds),
+                    ],
+                );
+            }
+        } catch (Throwable $e) {
+            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
+                'round_id' => (string) $round->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Bola sorteada a mano por el presentador: solo vale si está en rango y no
      * salió ya (defensa en profundidad: BingoPresenterService ya lo valida al
      * recibirla). Si no vale, se cae a la elección del sistema y se deja log.
@@ -1053,11 +1098,12 @@ final class BingoDrawService
         $hasFreeCell = BingoVariant::hasFreeCell($variant);
 
         $winningCardIds = [];
+        $nearCards = [];
 
         foreach ($cards as $card) {
             $matrix = $card->card_numbers ?? [];
 
-            $hasBingo = true;
+            $missing = 0;
             foreach ($patternPositions as $cell) {
                 $num = $matrix[$cell['col']][$cell['row']] ?? null;
 
@@ -1069,13 +1115,20 @@ final class BingoDrawService
                 }
 
                 if ($num === null || ! isset($drawnSet[$num])) {
-                    $hasBingo = false;
-
-                    break;
+                    // Con 2+ faltantes el cartón ni gana ni es cuasi-ganador: no hace falta seguir.
+                    if (++$missing > 1) {
+                        break;
+                    }
                 }
             }
 
-            if (! $hasBingo) {
+            if ($missing === 1) {
+                $nearCards[] = $card;
+
+                continue;
+            }
+
+            if ($missing > 1) {
                 continue;
             }
 
@@ -1096,6 +1149,8 @@ final class BingoDrawService
         if (empty($winners)) {
             return null;
         }
+
+        $this->recordNearWinners($round, $nearCards, $winningCardIds, count($drawnNumbers));
 
         // Cerrar la ronda y la sala (si es la ronda final) en una sola transacción
         $this->closeRoundAndRoom($round, $room);

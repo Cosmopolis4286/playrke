@@ -96,6 +96,12 @@ Route::get('bingo-rooms/{room}/players/metrics', [BingoPlayerMetricsController::
 Route::get('bingo-rooms/{room}/funnel', [BingoPlayerMetricsController::class, 'roomFunnel'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.funnel');
+Route::get('bingo-rooms/{room}/near-wins', [BingoPlayerMetricsController::class, 'roomNearWins'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.near-wins');
+Route::get('bingo-rooms/{room}/prize-payouts', [BingoPlayerMetricsController::class, 'roomPayouts'])
+    ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
+    ->name('bingo-rooms.prize-payouts');
 Route::get('bingo-rooms/{room}/purchase-attempts', [BingoPlayerMetricsController::class, 'roomAttempts'])
     ->middleware(['auth', 'multiPermission:games.manage,games.bingo.manage'])
     ->name('bingo-rooms.purchase-attempts');

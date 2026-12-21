@@ -6,11 +6,11 @@
 import { watchEffect } from 'vue'
 import { useBingoRoomMetrics } from '@js/composables/games/bingo/room/useBingoRoomMetrics'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { channelLabel, formatDuration, funnelSourceLabel, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, formatDuration, funnelSourceLabel, PRIZE_STATUS_LABELS, purchaseAttemptLabel } from '@js/types/games/bingo/report/player-metrics'
 
 const props = defineProps<{ roomKey: string | number; active: boolean }>()
 
-const { loading, error, cards, players, attempts, funnel, stats, load } = useBingoRoomMetrics(() => props.roomKey)
+const { loading, error, cards, players, attempts, funnel, stats, nearWins, payouts, load } = useBingoRoomMetrics(() => props.roomKey)
 
 watchEffect(() => {
   if (props.active) load()
@@ -159,6 +159,110 @@ function day(value: string | null): string {
         <p class="text-muted small mt-2 mb-0">
           El número de espectadores del stream no está disponible: el video se incrusta desde YouTube, Twitch o Vimeo.
         </p>
+      </div>
+
+      <!-- Cuasi-ganadores -->
+      <div v-if="nearWins" class="details-section">
+        <h6 class="section-title">
+          Cuasi-ganadores
+        </h6>
+        <p class="section-hint">
+          Jugadores a una sola ficha de ganar cuando se declaró el ganador de la ronda (sin contar a quien ganó).
+        </p>
+        <p v-if="!nearWins.players" class="text-muted small mb-0">
+          Sin datos todavía (se registran al declararse un ganador).
+        </p>
+        <template v-else>
+          <div class="details-grid">
+            <div class="detail-item">
+              <span class="detail-label">Jugadores cerca</span>
+              <span class="detail-value">{{ nearWins.players }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Cartones a 1 ficha</span>
+              <span class="detail-value">{{ nearWins.cards }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Fichas cantadas al ganar</span>
+              <span class="detail-value">{{ nearWins.avg_balls_drawn }}</span>
+            </div>
+            <div class="detail-item">
+              <span class="detail-label">Volvieron a comprar</span>
+              <span class="detail-value">{{ nearWins.bought_again }} ({{ nearWins.bought_again_pct }}%)</span>
+            </div>
+          </div>
+          <table class="table table-sm mt-2 mb-0">
+            <thead>
+              <tr>
+                <th>Jugador</th><th class="text-end">
+                  Rondas
+                </th><th class="text-end">
+                  Cartones
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in nearWins.top_players" :key="p.username">
+                <td>{{ p.username }}</td><td class="text-end">
+                  {{ p.rounds }}
+                </td><td class="text-end">
+                  {{ p.cards }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+      </div>
+
+      <!-- Pago de premios -->
+      <div v-if="payouts" class="details-section">
+        <h6 class="section-title">
+          Pago de premios
+        </h6>
+        <p class="section-hint">
+          Tiempo desde que se declara el premio hasta que se acredita, y premios que siguen sin pagarse.
+        </p>
+        <div class="details-grid">
+          <div class="detail-item">
+            <span class="detail-label">Premios pagados</span>
+            <span class="detail-value">{{ payouts.paid_prizes }} ({{ fmt.currency(payouts.paid_usd) }})</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Tiempo medio de pago</span>
+            <span class="detail-value">{{ formatDuration(payouts.avg_seconds_to_pay) }}</span>
+          </div>
+          <div class="detail-item">
+            <span class="detail-label">Pago más lento</span>
+            <span class="detail-value">{{ formatDuration(payouts.max_seconds_to_pay) }}</span>
+          </div>
+          <div v-for="(n, status) in payouts.by_status" :key="status" class="detail-item">
+            <span class="detail-label">{{ PRIZE_STATUS_LABELS[status] ?? status }}</span>
+            <span class="detail-value">{{ n }}</span>
+          </div>
+        </div>
+        <table v-if="payouts.unpaid_oldest.length" class="table table-sm mt-2 mb-0">
+          <thead>
+            <tr>
+              <th>Sin pagar</th><th>Estado</th><th class="text-end">
+                Monto
+              </th><th class="text-end">
+                Antigüedad
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in payouts.unpaid_oldest" :key="u.prize_id">
+              <td>{{ u.username ?? '—' }}</td>
+              <td>{{ PRIZE_STATUS_LABELS[u.status] ?? u.status }}</td>
+              <td class="text-end">
+                {{ fmt.currency(u.usd_amount) }}
+              </td>
+              <td class="text-end">
+                {{ formatDuration(u.age_seconds) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <!-- Embudo: visita → compra -->

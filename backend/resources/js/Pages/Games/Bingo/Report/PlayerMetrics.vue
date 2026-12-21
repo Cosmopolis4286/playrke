@@ -6,7 +6,7 @@
 import { computed, onMounted, ref } from 'vue'
 import backendClient from '@js/plugins/axios'
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
-import { channelLabel, formatDuration, funnelSourceLabel, purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
+import { channelLabel, formatDuration, funnelSourceLabel, PRIZE_STATUS_LABELS, purchaseAttemptLabel, type GlobalPlayerMetrics } from '@js/types/games/bingo/report/player-metrics'
 
 defineProps<{ title?: string }>()
 
@@ -20,6 +20,10 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const data = ref<GlobalPlayerMetrics | null>(null)
 
+const unpaidTotal = computed(() => {
+  const st = data.value?.payouts.by_status
+  return st ? st.waiting + st.processing + st.suspended + st.disputed : 0
+})
 const invalidRange = computed(() => !!from.value && !!to.value && from.value > to.value)
 
 async function load(): Promise<void> {
@@ -172,6 +176,69 @@ onMounted(load)
           <p v-else class="text-muted mt-3 mb-0">
             Sin compras con billetera en el rango.
           </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
+            Cuasi-ganadores y pago de premios
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="row text-center">
+            <div class="col-6 col-md-3">
+              <h4 class="text-primary">
+                {{ data.near_wins.players }}
+              </h4><p class="mb-0">
+                Jugadores a 1 ficha de ganar
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-info">
+                {{ data.near_wins.bought_again_pct }}%
+              </h4><p class="mb-0">
+                Volvieron a comprar
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 class="text-success">
+                {{ formatDuration(data.payouts.avg_seconds_to_pay) }}
+              </h4><p class="mb-0">
+                Tiempo medio de pago ({{ data.payouts.paid_prizes }} premios)
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 :class="unpaidTotal ? 'text-danger' : 'text-muted'">
+                {{ unpaidTotal }}
+              </h4><p class="mb-0">
+                Premios sin pagar
+              </p>
+            </div>
+          </div>
+          <table v-if="data.payouts.unpaid_oldest.length" class="table table-sm mt-3 mb-0">
+            <thead>
+              <tr>
+                <th>Jugador</th><th>Estado</th><th class="text-end">
+                  Monto
+                </th><th class="text-end">
+                  Antigüedad
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="u in data.payouts.unpaid_oldest" :key="u.prize_id">
+                <td>{{ u.username ?? '—' }}</td>
+                <td>{{ PRIZE_STATUS_LABELS[u.status] ?? u.status }}</td>
+                <td class="text-end">
+                  {{ fmt.currency(u.usd_amount) }}
+                </td>
+                <td class="text-end">
+                  {{ formatDuration(u.age_seconds) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 

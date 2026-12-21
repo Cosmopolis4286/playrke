@@ -437,6 +437,77 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function los_cuasi_ganadores_se_guardan_sin_incluir_a_quien_gano_y_alimentan_las_metricas() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $winner = $this->makeCard($room, 'APPROVED');
+        $near1 = $this->makeCard($room, 'APPROVED');
+        $near2 = $this->makeCard($room, 'APPROVED');
+        // Un segundo cartón cercano del mismo jugador cuenta como 2 cartones, 1 jugador.
+        $extra = $this->makeCard($room, 'APPROVED');
+        $extra->update(['room_user_id' => $near1->room_user_id, 'creator_user_id' => $near1->creator_user_id]);
+
+        $service = app(BingoDrawService::class);
+        $method = new \ReflectionMethod($service, 'recordNearWinners');
+        $method->setAccessible(true);
+        $method->invoke($service, $round, [$winner->fresh('roomUser'), $near1->fresh('roomUser'), $near2->fresh('roomUser'), $extra->fresh('roomUser')], [(string) $winner->id], 41);
+
+        $rows = \App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner::where('round_id', $round->id)->get();
+        $this->assertCount(2, $rows, 'el ganador no es cuasi-ganador');
+        $this->assertSame(2, (int) $rows->firstWhere('user_id', (string) $near1->roomUser->user_id)->cards_count);
+        $this->assertSame(41, (int) $rows->first()->balls_drawn);
+
+        // Endpoint de la sala y agregado global.
+        $admin = $this->makeSuperadmin();
+        $this->actingAs($admin)
+            ->getJson("/bingo-rooms/{$room->hashed_id}/near-wins")
+            ->assertOk()
+            ->assertJsonPath('players', 2)
+            ->assertJsonPath('cards', 3)
+            ->assertJsonPath('rounds', 1)
+            ->assertJsonCount(2, 'top_players');
+        $this->actingAs($admin)
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('near_wins.players', 2);
+    }
+
+    #[Test]
+    public function el_tiempo_hasta_el_pago_de_premios_se_reporta_por_sala() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $card = $this->makeCard($room, 'APPROVED');
+        $base = [
+            'room_id' => $room->id, 'creator_user_id' => $card->creator_user_id, 'room_user_id' => $card->room_user_id,
+            'card_lot_id' => $card->card_lot_id, 'winning_card_id' => $card->id, 'currency_id' => $this->currencyId,
+            'round_id' => $round->id, 'prize_type' => 'full_house', 'winning_pattern' => 'N3', 'usd_amount' => 10, 'local_amount' => 10,
+        ];
+        $paid = BingoCardPrize::create($base + ['prize_status' => 'claimed']);
+        $paid->forceFill(['created_at' => now()->subSeconds(90), 'claimed_at' => now()->subSeconds(30)])->saveQuietly();
+        $stuck = $this->makeCard($room, 'APPROVED');
+        $pending = BingoCardPrize::create(array_merge($base, [
+            'winning_card_id' => $stuck->id, 'room_user_id' => $stuck->room_user_id, 'creator_user_id' => $stuck->creator_user_id,
+            'card_lot_id' => $stuck->card_lot_id, 'usd_amount' => 5, 'prize_status' => 'suspended',
+        ]));
+        $pending->forceFill(['created_at' => now()->subHour()])->saveQuietly();
+
+        $admin = $this->makeSuperadmin();
+        $this->actingAs($admin)
+            ->getJson("/bingo-rooms/{$room->hashed_id}/prize-payouts")
+            ->assertOk()
+            ->assertJsonPath('by_status.claimed', 1)
+            ->assertJsonPath('by_status.suspended', 1)
+            ->assertJsonPath('paid_prizes', 1)
+            ->assertJsonPath('avg_seconds_to_pay', 60)
+            ->assertJsonPath('unpaid_oldest.0.status', 'suspended');
+
+        $this->actingAs($admin)
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('payouts.paid_prizes', 1);
+    }
+
+    #[Test]
     public function la_pausa_entre_rondas_de_la_sala_prevalece_sobre_la_global() : void
     {
         \Illuminate\Support\Facades\Queue::fake();
@@ -733,6 +804,22 @@ class BingoDrawIntegrityTest extends TestCase
             'card_hash' => hash('sha256', Str::random(20)),
             'status' => BingoCard::STATUS_ACTIVE,
         ]);
+    }
+
+    private function makeSuperadmin() : User
+    {
+        // roles.id es Snowflake y prefix NOT NULL: se asignan a mano (ver BingoTest).
+        if (! \App\Models\Role::where('name', 'superadmin')->where('guard_name', 'web')->exists()) {
+            $role = new \App\Models\Role(['name' => 'superadmin', 'guard_name' => 'web', 'prefix' => 'superadmin', 'type' => 'web']);
+            $role->id = (string) random_int(900000000000000, 999999999999999);
+            $role->save();
+        }
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'games.manage', 'guard_name' => 'web']);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('superadmin');
+
+        return $admin;
     }
 
     /** @return array{room: BingoRoom, round: BingoRound, pattern: BingoPattern} */

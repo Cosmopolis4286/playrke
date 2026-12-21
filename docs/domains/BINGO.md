@@ -99,6 +99,9 @@ Regla del proyecto: **todo dato que se guarda para métricas debe tener su endpo
 | Resumen final de la sala (ocupación, ticket medio, bono, reembolsos, recargos, nuevos vs recurrentes) en `bingo_room_stats` | `GET /bingo-rooms/{room}/stats` (404 hasta que la sala cierra) | Sala → Métricas → «Resumen final de la sala» |
 | Métricas En Vivo (bolas manuales, pausas, tiempo en pausa, avisos) en `bingo_room_stats` | `GET /bingo-rooms/{room}/stats` | Sala → Métricas → «Sorteo En Vivo» |
 | Agregado de salas cerradas en un rango (`rooms`) | `GET /bingo/player-metrics-data?from=&to=` | Jugadores y ventas perdidas → «Salas cerradas en el rango» |
+| Cuasi-ganadores: jugadores a 1 ficha de ganar al declararse el ganador (`bingo_round_near_winners`) | `GET /bingo-rooms/{room}/near-wins` | Sala → Métricas → «Cuasi-ganadores» |
+| Tiempo hasta el pago de premios y premios sin pagar (`bingo_card_prizes.created_at → claimed_at`, `prize_status`) | `GET /bingo-rooms/{room}/prize-payouts` | Sala → Métricas → «Pago de premios» |
+| Cuasi-ganadores y pago de premios en un rango (`near_wins`, `payouts`) | `GET /bingo/player-metrics-data?from=&to=` | Jugadores y ventas perdidas → «Cuasi-ganadores y pago de premios» |
 
 Notas:
 - Las salas validan la policy `view`; el reporte global es solo administración. Solo se expone el `username` del jugador, nunca teléfono ni email.
@@ -119,3 +122,9 @@ Notas:
 - En Vivo se deriva de `bingo_room_audits`: eventos `presenter_paused`, `presenter_resumed` y `presenter_announce` (solo se auditan transiciones reales). `paused_seconds` empareja cada pausa con su reanudación; una pausa abierta se cierra en la hora del último sorteo. `host_balls` = bolas cantadas manualmente por el presentador.
 - Las salas cerradas antes de este cambio quedan con estas columnas en `NULL`.
 - No disponible: espectadores del stream (el embed es externo) ni pico de jugadores simultáneos (no se guarda el dato).
+
+### Cuasi-ganadores y tiempo de pago
+
+- **Cuasi-ganador:** al declararse el ganador de una ronda, `BingoDrawService::detectWinnerAndEnd` ya recorre todos los cartones activos; los que tienen exactamente **1** casilla del patrón sin cantar (contando la libre) se guardan en `bingo_round_near_winners` (un registro por jugador y ronda: cartones cercanos, fichas cantadas, nº de cartones ganadores). Quien ganó la ronda no se cuenta. El registro nunca bloquea el cierre de la ronda (try/catch). No se registra en el reclamo manual «¡BINGO!» ni en rondas anteriores a este cambio.
+- **«Volvieron a comprar»:** cuasi-ganadores con una compra posterior a quedar cerca (`bingo_room_users.last_purchase_at`). Es una señal de retención, no una causalidad.
+- **Tiempo de pago:** no hay columna nueva; es `claimed_at − created_at` del premio (segundos) solo de premios `claimed`. Los premios `waiting/processing/suspended/disputed` se listan (los 10 más antiguos, solo `username`) como alerta de premios atascados.

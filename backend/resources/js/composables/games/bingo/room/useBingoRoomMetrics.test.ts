@@ -16,12 +16,14 @@ describe('useBingoRoomMetrics', () => {
     await m.load()
     await m.load()
 
-    expect(get).toHaveBeenCalledTimes(5)
+    expect(get).toHaveBeenCalledTimes(7)
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/cards/custom-stats')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/players/metrics')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/purchase-attempts')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/funnel')
     expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/stats')
+    expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/near-wins')
+    expect(get).toHaveBeenCalledWith('/bingo-rooms/abc/prize-payouts')
     expect(m.loaded.value).toBe(true)
   })
 
