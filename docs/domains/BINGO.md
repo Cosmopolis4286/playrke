@@ -83,3 +83,20 @@ Al crear una sala se elige **Sorteo**: *Automático* (el sistema canta una bola 
 `bingo_card_lots` guarda, por venta: `custom_count`, `moved_free_space_count`, `special_count`, `custom_surcharge_amount` (personalizar + mover la libre) y `special_surcharge_amount`, en la moneda del lote. `sale_amount` sigue siendo el total cobrado. Los lotes anteriores solo tienen las cantidades (backfill desde `bingo_cards`); sus recargos quedan en 0 porque no se guardaron.
 
 `GET /bingo-rooms/{room}/cards/custom-stats` ahora devuelve además `special`, `special_pct`, `moved_free_space`, `custom_surcharge_usd`, `special_surcharge_usd` y `surcharge_total_usd` (lotes ACTIVE, convertidos con la tasa de cada lote).
+
+## Métricas de venta: flujo de consultas (endpoint → vista)
+
+Regla del proyecto: **todo dato que se guarda para métricas debe tener su endpoint y su vista.** Mapa actual:
+
+| Dato | Endpoint | Vista |
+|---|---|---|
+| Cartones personalizados/dorados y recargos por lote (`bingo_card_lots`, `bingo_cards.is_special`) | `GET /bingo-rooms/{room}/cards/custom-stats` | Sala → pestaña **Métricas** → «Cartones y recargos» |
+| LTV del jugador en la sala (`bingo_room_users.amount_spent_usd`, `prize_won_usd`, fechas) | `GET /bingo-rooms/{room}/players/metrics` | Sala → Métricas → «Jugadores» (resumen, nuevos vs recurrentes, top 20) |
+| Compras rechazadas (`bingo_purchase_attempts`) | `GET /bingo-rooms/{room}/purchase-attempts` | Sala → Métricas → «Compras rechazadas» (por motivo, jugadores y recuperados) |
+| LTV global y ventas perdidas | `GET /bingo/player-metrics-data?from=&to=` (solo `games.manage`) | Menú Bingo → **Jugadores y ventas perdidas** (`/bingo/player-metrics`) |
+
+Notas:
+- Las salas validan la policy `view`; el reporte global es solo administración. Solo se expone el `username` del jugador, nunca teléfono ni email.
+- «Neto» = gasto − premios generados (antes de comisiones). «Recuperados» = jugadores con una compra rechazada que luego compraron en esa sala.
+- Los intentos no guardan la moneda, por eso no se suman importes: se reportan conteos.
+- Código: `BingoPlayerMetricsController`, `RoomMetricsPanel.vue`, `PlayerMetrics.vue`, `useBingoRoomMetrics.ts`.
