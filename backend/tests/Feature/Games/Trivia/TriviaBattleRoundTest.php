@@ -292,6 +292,40 @@ class TriviaBattleRoundTest extends TestCase
     }
 
     #[Test]
+    public function the_results_page_shows_each_players_own_battle_summary() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'sabotage', (string) $victim->id, $q1)->assertOk();
+        $this->advance($q1);
+
+        $pgsql = DB::connection('pgsql_trivia');
+        $pgsql->table('trivia_games')->where('id', $this->gameId)->update(['status' => 'finished']);
+        foreach ([[$attacker, 900], [$victim, 400]] as [$user, $score]) {
+            $pgsql->table('trivia_scores')->updateOrInsert(
+                ['game_id' => $this->gameId, 'player_id' => (string) $user->id],
+                ['id' => \App\Models\BaseModel::generateSnowflakeId(), 'final_score' => $score, 'created_at' => now(), 'updated_at' => now()],
+            );
+        }
+
+        $this->actingAs($attacker)->get(route('trivia.play.results', $this->gameId))->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('battle.hits_landed', 1)
+                ->where('battle.hits_received', 0)
+                ->where('battle.energy_spent', 35)
+                ->where('battle.final_energy', 15)
+                ->where('battle.abilities.0.label', 'Sabotaje'));
+
+        $this->actingAs($victim)->get(route('trivia.play.results', $this->gameId))->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('battle.hits_received', 1)
+                ->where('battle.hits_landed', 0)
+                ->has('battle.abilities', 0));
+    }
+
+    #[Test]
     public function time_drain_shortens_the_victims_deadline() : void
     {
         $this->startGame('battle');

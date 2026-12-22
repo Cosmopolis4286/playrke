@@ -296,6 +296,17 @@ export interface WsBattleState {
   time_limit_ms: number
 }
 
+/** Resumen propio de batalla en la pantalla de resultados (null en salas clásicas). */
+export interface BattleSummary {
+  abilities: { label: string; uses: number }[]
+  energy_spent: number
+  final_energy: number
+  hits_landed: number
+  hits_blocked: number
+  hits_received: number
+  hits_shielded: number
+}
+
 /** Evento privado `trivia.battle.hint`. */
 export interface WsBattleHint {
   game_id: string

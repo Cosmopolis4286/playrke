@@ -375,6 +375,62 @@ final class TriviaBattleService
         ];
     }
 
+    /**
+     * Resumen de batalla de un jugador al terminar la partida (pantalla de
+     * resultados). Se calcula con los eventos ya registrados; solo datos propios
+     * y agregados: quién te atacó se cuenta, no se identifica.
+     *
+     * @return array{abilities: list<array{label: string, uses: int}>, energy_spent: int, final_energy: int, hits_landed: int, hits_blocked: int, hits_received: int, hits_shielded: int}
+     */
+    public function summaryFor(string $gameId, string $playerId) : array
+    {
+        $pgsql = DB::connection('pgsql_trivia');
+
+        $outcomes = [];
+        foreach ($pgsql->table('trivia_game_events')->where('game_id', $gameId)->where('type', self::EVENT_RESOLUTION)->get(['payload']) as $event) {
+            foreach ((json_decode((string) $event->payload, true)['outcomes'] ?? []) as $sequence => $outcome) {
+                $outcomes[(int) $sequence] = (string) $outcome;
+            }
+        }
+
+        $uses = [];
+        $summary = ['hits_landed' => 0, 'hits_blocked' => 0, 'hits_received' => 0, 'hits_shielded' => 0, 'energy_spent' => 0];
+        $blocked = [TriviaBattleEffectResolver::OUTCOME_BLOCKED_BY_SHIELD, TriviaBattleEffectResolver::OUTCOME_BLOCKED_BY_IMMUNITY];
+
+        foreach ($pgsql->table('trivia_game_events')->where('game_id', $gameId)->where('type', TriviaBattleAbilityService::EVENT_ABILITY)->orderBy('sequence')->get(['player_id', 'payload', 'sequence']) as $event) {
+            $payload = json_decode((string) $event->payload, true) ?: [];
+            $ability = TriviaBattleAbility::tryFrom((string) ($payload['ability'] ?? ''));
+            if (! $ability) {
+                continue;
+            }
+
+            $outcome = $outcomes[(int) $event->sequence] ?? null;
+            $mine = (string) $event->player_id === $playerId;
+            $targetsMe = ($payload['target'] ?? null) === $playerId;
+
+            if ($mine) {
+                $uses[$ability->value] = ($uses[$ability->value] ?? 0) + 1;
+                $summary['energy_spent'] += $ability->cost();
+                if ($ability->isAttack()) {
+                    $outcome === TriviaBattleEffectResolver::OUTCOME_APPLIED && $summary['hits_landed']++;
+                    in_array($outcome, $blocked, true) && $summary['hits_blocked']++;
+                }
+            } elseif ($ability->isAttack() && $targetsMe) {
+                $outcome === TriviaBattleEffectResolver::OUTCOME_APPLIED && $summary['hits_received']++;
+                in_array($outcome, $blocked, true) && $summary['hits_shielded']++;
+            }
+        }
+
+        return [
+            'abilities' => array_values(array_map(
+                fn (string $key, int $count) => ['label' => TriviaBattleAbility::from($key)->label(), 'uses' => $count],
+                array_keys($uses),
+                $uses,
+            )),
+            'final_energy' => $this->resources->energyOf($gameId, $playerId),
+        ] + $summary;
+    }
+
     /** Envía a cada jugador, por su canal privado, su energía y sus efectos. */
     private function broadcastState(string $gameId, int $questionIndex, int $baseTimeLimitMs) : void
     {
