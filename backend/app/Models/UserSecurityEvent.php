@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Models;
+
+use App\Traits\SnowflakeId;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * Evento de acceso o de cambio de credenciales de un usuario. Solo lectura
+ * después de creado (sin updated_at). Nunca contiene contraseñas, PIN ni tokens.
+ */
+final class UserSecurityEvent extends Model
+{
+    use SnowflakeId;
+
+    public const BY_ADMIN_PASSWORD_RESET = 'password_reset_by_admin';
+    public const IMPERSONATION_STARTED = 'impersonation_started';
+    public const LOGIN_FAILED = 'login_failed';
+    public const LOGIN_SUCCESS = 'login_success';
+    public const LOGOUT = 'logout';
+    public const PASSWORD_CHANGED = 'password_changed';
+    public const PASSWORD_RESET = 'password_reset';
+    public const PIN_CHANGED = 'withdrawal_pin_changed';
+    public const PIN_FAILED = 'withdrawal_pin_failed';
+    public const PIN_SET = 'withdrawal_pin_set';
+
+    /** Etiqueta legible de cada evento. */
+    public const LABELS = [
+        self::LOGIN_SUCCESS => 'Inicio de sesión',
+        self::LOGIN_FAILED => 'Intento de acceso fallido',
+        self::LOGOUT => 'Cierre de sesión',
+        self::PASSWORD_CHANGED => 'Contraseña cambiada',
+        self::PASSWORD_RESET => 'Contraseña restablecida por correo',
+        self::BY_ADMIN_PASSWORD_RESET => 'Contraseña restablecida por un administrador',
+        self::PIN_SET => 'PIN de retiro configurado',
+        self::PIN_CHANGED => 'PIN de retiro cambiado',
+        self::PIN_FAILED => 'PIN de retiro incorrecto',
+        self::IMPERSONATION_STARTED => 'Un administrador accedió a la cuenta',
+    ];
+
+    public $timestamps = false;
+
+    protected $casts = [
+        'is_new_ip' => 'boolean',
+        'metadata' => 'array',
+        'created_at' => 'datetime',
+    ];
+
+    protected $fillable = [
+        'user_id', 'event', 'identifier', 'ip_address', 'user_agent', 'device',
+        'is_new_ip', 'metadata', 'created_at',
+    ];
+
+    protected $table = 'user_security_events';
+}

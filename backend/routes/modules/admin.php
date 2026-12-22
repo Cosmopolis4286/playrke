@@ -21,6 +21,7 @@ use App\Http\Controllers\Roles\ModuleController;
 use App\Http\Controllers\Roles\PermissionController;
 use App\Http\Controllers\Roles\RoleController;
 use App\Http\Controllers\Roles\SidebarMenuVisibilityController;
+use App\Http\Controllers\Security\SecurityEventsController;
 use App\Http\Controllers\System\JobsCenterController;
 use Illuminate\Support\Facades\Route;
 
@@ -553,4 +554,18 @@ Route::middleware('auth')->group(function() {
         'fetchList' => ['method' => 'get',  'uri' => 'fetch-list',  'action' => 'fetchList'],
         'show' => ['method' => 'get',  'uri' => '{id}/show',   'action' => 'show'],
     ]);
+
+    /*
+     * =========================================================
+     * SEGURIDAD DE CUENTAS — accesos, credenciales y consentimientos
+     * =========================================================
+     */
+    Route::get('admin/security', [SecurityEventsController::class, 'page'])
+        ->middleware('multiPermission:users.view')->name('admin.security');
+    Route::get('admin/security/overview', [SecurityEventsController::class, 'overview'])
+        ->middleware('multiPermission:users.view')->name('admin.security.overview');
+    Route::get('admin/security/lookup', [SecurityEventsController::class, 'lookup'])
+        ->middleware('multiPermission:users.view')->name('admin.security.lookup');
+    Route::get('admin/security/users/{user}/events', [SecurityEventsController::class, 'userEvents'])
+        ->middleware('multiPermission:users.view')->name('admin.security.user-events');
 });

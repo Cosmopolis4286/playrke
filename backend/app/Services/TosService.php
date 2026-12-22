@@ -28,6 +28,14 @@ final class TosService
             'tos_accepted_at' => now(),
             'tos_accepted_ip' => $ip,
         ]);
+
+        app(\App\Services\Security\SecurityEventRecorder::class)->recordConsent(
+            $user,
+            \App\Models\UserConsentEvent::TYPE_TOS,
+            'accepted',
+            (string) $current->version,
+            'banner',
+        );
     }
 
     public function currentVersion() : ?TosVersion
