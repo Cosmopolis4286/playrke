@@ -21,6 +21,8 @@ use App\Http\Controllers\Roles\ModuleController;
 use App\Http\Controllers\Roles\PermissionController;
 use App\Http\Controllers\Roles\RoleController;
 use App\Http\Controllers\Roles\SidebarMenuVisibilityController;
+use App\Http\Controllers\Growth\AcquisitionController;
+use App\Http\Controllers\Growth\DepositFunnelController;
 use App\Http\Controllers\Security\SecurityEventsController;
 use App\Http\Controllers\System\JobsCenterController;
 use Illuminate\Support\Facades\Route;
@@ -568,4 +570,19 @@ Route::middleware('auth')->group(function() {
         ->middleware('multiPermission:users.view')->name('admin.security.lookup');
     Route::get('admin/security/users/{user}/events', [SecurityEventsController::class, 'userEvents'])
         ->middleware('multiPermission:users.view')->name('admin.security.user-events');
+
+    /*
+     * =========================================================
+     * CRECIMIENTO — adquisición de registros y embudo de depósitos (payments.manage)
+     * =========================================================
+     */
+    Route::middleware('multiPermission:payments.manage')->group(function() {
+        Route::get('admin/acquisition', [AcquisitionController::class, 'page'])->name('admin.acquisition');
+        Route::get('admin/acquisition/overview', [AcquisitionController::class, 'overview'])->name('admin.acquisition.overview');
+        Route::get('admin/acquisition/costs', [AcquisitionController::class, 'costs'])->name('admin.acquisition.costs');
+        Route::post('admin/acquisition/costs', [AcquisitionController::class, 'storeCost'])->middleware('throttle:30,1')->name('admin.acquisition.costs.store');
+        Route::delete('admin/acquisition/costs/{cost}', [AcquisitionController::class, 'destroyCost'])->middleware('throttle:30,1')->name('admin.acquisition.costs.destroy');
+        Route::get('admin/deposits/funnel-page', [DepositFunnelController::class, 'page'])->name('admin.deposits.funnel.page');
+        Route::get('admin/deposits/funnel', [DepositFunnelController::class, 'funnel'])->name('admin.deposits.funnel');
+    });
 });

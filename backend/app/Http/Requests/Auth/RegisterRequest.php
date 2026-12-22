@@ -35,6 +35,12 @@ class RegisterRequest extends FormRequest
             // Enlace de jugador externo desde el que llegó al registro (ver
             // RegisteredUserController::linkExternalPlayerHistory).
             'external_link' => ['nullable', 'string', 'max:64'],
+            // Atribución de marketing (utm_* y dominio de referencia); solo trazabilidad, nunca bloquea.
+            'attribution' => ['nullable', 'array'],
+            'attribution.source' => ['nullable', 'string', 'max:120'],
+            'attribution.medium' => ['nullable', 'string', 'max:120'],
+            'attribution.campaign' => ['nullable', 'string', 'max:160'],
+            'attribution.referrer' => ['nullable', 'string', 'max:300'],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'terms' => ['accepted'],
             // 'required' solo si hay secret key configurada — CloudflareTurnstile

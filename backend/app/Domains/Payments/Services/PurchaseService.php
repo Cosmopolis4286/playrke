@@ -56,6 +56,8 @@ final class PurchaseService
                 );
             }
 
+            \App\Services\Acquisition\SignupAttributionService::markFirstDeposit($order->user_id);
+
             $product = $order->paymentProduct;
 
             $playerAsset = $this->assetConsumption->grantByCode(

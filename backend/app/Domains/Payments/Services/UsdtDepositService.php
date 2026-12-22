@@ -201,6 +201,8 @@ final class UsdtDepositService
                 'reviewed_at' => $reviewer ? now() : null,
             ], fn ($value) => $value !== null));
 
+            \App\Services\Acquisition\SignupAttributionService::markFirstDeposit($locked->user_id);
+
             UsdtInboundTransfer::where('tx_hash', $locked->tx_hash)
                 ->update(['status' => UsdtInboundTransfer::STATUS_MATCHED, 'usdt_deposit_order_id' => $locked->id]);
 
