@@ -1,5 +1,5 @@
 import { getRoute } from '@js/routes/triviaRoutes'
-import type { PowerUpResponse, PowerUpType } from '@js/types/trivia'
+import type { BattleAbilityKey, PowerUpResponse, PowerUpType } from '@js/types/trivia'
 
 export interface ApiResult<T> {
   ok: boolean
@@ -49,6 +49,18 @@ export const triviaPlayApi = {
 
   usePowerUp(gameId: string, type: PowerUpType) {
     return postJson<PowerUpResponse>(getRoute('gamePowerUp', { gameId }), { type })
+  },
+
+  useBattleAbility(gameId: string, ability: BattleAbilityKey, questionId: string, targetPlayerId: string | null, idempotencyKey: string) {
+    return postJson<{ success: boolean; message?: string; energy?: number; applies_from_question?: number }>(
+      getRoute('gameBattleAbility', { gameId }),
+      {
+        ability,
+        question_id: questionId,
+        idempotency_key: idempotencyKey,
+        ...(targetPlayerId ? { target_player_id: targetPlayerId } : {})
+      }
+    )
   },
 
   setPaused(gameId: string, paused: boolean) {

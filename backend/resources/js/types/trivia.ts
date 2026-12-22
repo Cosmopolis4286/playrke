@@ -250,7 +250,52 @@ export interface PlayerQuestionResult {
 }
 
 /** Props de la página de juego (TriviaGameController::play). */
+/** Habilidades de Trivia Battle. */
+export type BattleAbilityKey = 'bet' | 'hint' | 'purge' | 'sabotage' | 'shield' | 'time_drain'
+
+export interface BattleAbilityInfo {
+  key: BattleAbilityKey
+  label: string
+  cost: number
+  cooldown: number
+  requires_target: boolean
+  is_attack: boolean
+}
+
+export interface BattleEffect {
+  type: string
+  from: number
+  until: number
+  value: number
+}
+
+export interface BattleOpponent {
+  id: string
+  name: string
+}
+
+/** Estado propio de batalla al cargar la página (null en salas clásicas). */
+export interface BattleSnapshot {
+  energy: number
+  max_energy: number
+  /** Habilidad → índice de pregunta hasta el cual sigue en enfriamiento. */
+  cooldowns: Record<string, number>
+  effects: BattleEffect[]
+  abilities: BattleAbilityInfo[]
+  opponents: BattleOpponent[]
+}
+
+/** Evento privado `trivia.battle.state`. */
+export interface WsBattleState {
+  game_id: string
+  energy: number
+  effects: BattleEffect[]
+  question_index: number
+  time_limit_ms: number
+}
+
 export interface TriviaPlayProps {
+  battle?: BattleSnapshot | null
   room: {
     id: string
     code: string
