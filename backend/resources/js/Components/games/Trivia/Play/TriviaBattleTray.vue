@@ -96,7 +96,7 @@ function hint(ability: BattleAbilityInfo): string {
       <p class="text-xs font-bold text-slate-200">
         ¿A quién apuntas con {{ choosing.label }}?
       </p>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex max-h-32 flex-wrap gap-2 overflow-y-auto">
         <button
           v-for="opponent in opponents"
           :key="opponent.id"

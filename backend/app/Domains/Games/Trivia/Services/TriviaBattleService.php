@@ -26,9 +26,12 @@ use Throwable;
  */
 final class TriviaBattleService
 {
+    /** Energía extra por responder estando en el tercio inferior (mínimo MIN_PLAYERS_FOR_COMEBACK jugadores). */
+    public const ENERGY_COMEBACK = 3;
     public const ENERGY_CORRECT = 10;
     public const ENERGY_WRONG = 4;
     public const EVENT_RESOLUTION = 'battle_resolution';
+    public const MIN_PLAYERS_FOR_COMEBACK = 4;
 
     public function __construct(
         private readonly TriviaBattleResourceService $resources,
@@ -123,6 +126,29 @@ final class TriviaBattleService
         return DB::connection('pgsql_trivia')->table('trivia_rooms')
             ->where('id', $roomId)
             ->value('ruleset') === 'battle';
+    }
+
+    /**
+     * ¿Está el jugador en el tercio inferior del marcador? Con pocos jugadores
+     * (duelo, 3 jugadores) no aplica: la ayuda es para partidas de varios.
+     */
+    public function isTrailing(string $gameId, string $playerId) : bool
+    {
+        $scores = DB::connection('pgsql_trivia')->table('trivia_scores')
+            ->where('game_id', $gameId)
+            ->pluck('final_score', 'player_id')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+
+        $total = count($scores);
+        if ($total < self::MIN_PLAYERS_FOR_COMEBACK || ! isset($scores[$playerId])) {
+            return false;
+        }
+
+        // Cuántos jugadores van estrictamente por delante (empates no penalizan).
+        $ahead = count(array_filter($scores, fn (int $s) => $s > $scores[$playerId]));
+
+        return $ahead >= (int) ceil($total * 2 / 3);
     }
 
     /**
@@ -247,6 +273,10 @@ final class TriviaBattleService
                 $isCorrect ? 'correct_answer' : 'wrong_answer',
                 'answer:' . $questionId,
             );
+
+            if ($this->isTrailing($gameId, $playerId)) {
+                $this->resources->grantEnergy($gameId, $playerId, self::ENERGY_COMEBACK, 'comeback', 'comeback:' . $questionId);
+            }
         } catch (Throwable $e) {
             Log::warning('[TriviaBattle] No se pudo acreditar energía por responder', [
                 'game_id' => $gameId,
@@ -291,9 +321,14 @@ final class TriviaBattleService
         $cooldowns = $row ? (json_decode((string) $row->cooldowns, true) ?: []) : [];
         $effects = $this->activeEffects($gameId, $playerId, $questionIndex);
 
+        $myTeam = $pgsql->table('trivia_participants')
+            ->where('room_id', $roomId)->where('user_id', $playerId)->whereNull('deleted_at')->value('team_id');
+
         $opponentIds = $pgsql->table('trivia_participants')
             ->where('room_id', $roomId)
             ->where('user_id', '!=', $playerId)
+            // Los compañeros de equipo no son objetivos válidos.
+            ->when($myTeam !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('team_id')->orWhere('team_id', '!=', $myTeam)))
             ->whereNull('deleted_at')
             ->whereNotIn('status', ['eliminated', 'abandoned'])
             ->pluck('user_id')
