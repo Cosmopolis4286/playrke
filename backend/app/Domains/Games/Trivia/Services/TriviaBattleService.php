@@ -6,6 +6,8 @@ namespace App\Domains\Games\Trivia\Services;
 
 use App\Domains\Games\Trivia\Enums\TriviaBattleAbility;
 use App\Domains\Games\Trivia\Enums\TriviaBattleEffectType;
+use App\Events\Games\Trivia\TriviaBattleAnnouncement;
+use App\Events\Games\Trivia\TriviaBattleHint;
 use App\Events\Games\Trivia\TriviaBattleStateUpdated;
 use App\Models\BaseModel;
 use App\Models\User;
@@ -52,6 +54,33 @@ final class TriviaBattleService
     }
 
     /**
+     * Tras abrir la pregunta, envía a cada jugador con Pista sus opciones
+     * ocultas por su canal privado. La respuesta correcta nunca viaja.
+     */
+    public function deliverHints(string $gameId, string $questionId, int $questionIndex, int $correctIndex, int $optionCount) : void
+    {
+        $playerIds = DB::connection('pgsql_trivia')->table('trivia_battle_players')->where('game_id', $gameId)->pluck('player_id');
+
+        foreach ($playerIds as $playerId) {
+            $playerId = (string) $playerId;
+            if (! $this->hasHint($gameId, $playerId, $questionIndex)) {
+                continue;
+            }
+
+            try {
+                broadcast(new TriviaBattleHint(
+                    $playerId,
+                    $gameId,
+                    $questionId,
+                    $this->hintHiddenIndexes($gameId, $questionId, $playerId, $correctIndex, $optionCount),
+                ));
+            } catch (Throwable $e) {
+                Log::warning('[TriviaBattle] broadcast TriviaBattleHint falló: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
      * Plazo efectivo de respuesta: Reloj lo recorta, pero nunca por debajo de
      * MIN_TIME_LIMIT_MS ni por encima del plazo base.
      */
@@ -64,6 +93,24 @@ final class TriviaBattleService
         }
 
         return $baseMs;
+    }
+
+    /**
+     * Opciones incorrectas que la Pista oculta a un jugador: dos, elegidas de
+     * forma determinista (misma pregunta y jugador → mismas opciones, así una
+     * recarga no cambia la pista). Nunca incluye la correcta.
+     *
+     * @return list<int>
+     */
+    public function hintHiddenIndexes(string $gameId, string $questionId, string $playerId, int $correctIndex, int $optionCount) : array
+    {
+        $wrong = array_values(array_filter(range(0, $optionCount - 1), fn (int $i) => $i !== $correctIndex));
+        usort($wrong, fn (int $a, int $b) => crc32("{$gameId}|{$questionId}|{$playerId}|{$a}") <=> crc32("{$gameId}|{$questionId}|{$playerId}|{$b}"));
+
+        $hidden = array_slice($wrong, 0, min(2, max(0, count($wrong) - 1)));
+        sort($hidden);
+
+        return $hidden;
     }
 
     /** ¿La partida de esta sala se juega con reglas Battle? */
@@ -84,7 +131,7 @@ final class TriviaBattleService
      * segunda llamada para la misma pregunta no hace nada. Se invoca justo
      * antes de abrir la pregunta siguiente.
      */
-    public function resolveRound(string $gameId, string $questionId, int $questionIndex, int $baseTimeLimitMs) : void
+    public function resolveRound(string $gameId, string $questionId, int $questionIndex, int $baseTimeLimitMs, ?string $roomId = null) : void
     {
         $pgsql = DB::connection('pgsql_trivia');
 
@@ -154,7 +201,20 @@ final class TriviaBattleService
             // El índice único parcial no cubre filas sin player_id: la
             // idempotencia de la resolución la garantiza el bloqueo de la
             // partida más la comprobación `$already` de arriba.
-            return $result['effects'];
+            $announcements = [];
+            foreach ($actions as $action) {
+                if ($action['ability']->isAttack()) {
+                    $announcements[] = [
+                        'actor_id' => $action['actor'],
+                        'target_id' => $action['target'],
+                        'ability' => $action['ability']->value,
+                        'label' => $action['ability']->label(),
+                        'outcome' => $result['outcomes'][$action['sequence']] ?? null,
+                    ];
+                }
+            }
+
+            return ['effects' => $result['effects'], 'announcements' => $announcements];
         });
 
         if ($states === null) {
@@ -162,6 +222,14 @@ final class TriviaBattleService
         }
 
         $this->broadcastState($gameId, $questionIndex + 1, $baseTimeLimitMs);
+
+        if ($roomId !== null && $states['announcements'] !== []) {
+            try {
+                broadcast(new TriviaBattleAnnouncement($roomId, $gameId, $questionIndex, $states['announcements']));
+            } catch (Throwable $e) {
+                Log::warning('[TriviaBattle] broadcast TriviaBattleAnnouncement falló: ' . $e->getMessage());
+            }
+        }
     }
 
     /**
@@ -215,7 +283,7 @@ final class TriviaBattleService
      *
      * @return array<string, mixed>
      */
-    public function snapshotFor(string $gameId, string $roomId, string $playerId, int $questionIndex) : array
+    public function snapshotFor(string $gameId, string $roomId, string $playerId, int $questionIndex, ?array $currentQuestion = null) : array
     {
         $pgsql = DB::connection('pgsql_trivia');
         $row = $pgsql->table('trivia_battle_players')->where('game_id', $gameId)->where('player_id', $playerId)->first();
@@ -237,7 +305,23 @@ final class TriviaBattleService
             'name' => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
         ])->values()->all();
 
+        $hint = null;
+        if ($currentQuestion !== null && $this->hasHint($gameId, $playerId, $questionIndex)) {
+            $questionId = (string) ($currentQuestion['question_id'] ?? $currentQuestion['id'] ?? '');
+            $hint = [
+                'question_id' => $questionId,
+                'hidden_indexes' => $this->hintHiddenIndexes(
+                    $gameId,
+                    $questionId,
+                    $playerId,
+                    (int) ($currentQuestion['correct_answer'] ?? $currentQuestion['correct_option_index'] ?? 0),
+                    count($currentQuestion['options'] ?? []),
+                ),
+            ];
+        }
+
         return [
+            'hint' => $hint,
             'energy' => $row ? (int) $row->energy : 0,
             'max_energy' => TriviaBattleResourceService::MAX_ENERGY,
             'cooldowns' => (object) $cooldowns,
@@ -282,5 +366,17 @@ final class TriviaBattleService
                 Log::warning('[TriviaBattle] broadcast TriviaBattleStateUpdated falló: ' . $e->getMessage());
             }
         }
+    }
+
+    /** ¿Tiene el jugador una Pista vigente en esa pregunta? */
+    private function hasHint(string $gameId, string $playerId, int $questionIndex) : bool
+    {
+        foreach ($this->activeEffects($gameId, $playerId, $questionIndex) as $effect) {
+            if ($effect['type'] === TriviaBattleEffectType::HINT->value) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

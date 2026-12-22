@@ -428,7 +428,7 @@ final class TriviaGameController extends Controller
         // ── Trivia Battle: estado propio (null en salas clásicas o con el modo apagado) ──
         $battleService = app(\App\Domains\Games\Trivia\Services\TriviaBattleService::class);
         $battle = $battleService->isBattleRoom((string) $room->id)
-            ? $battleService->snapshotFor($gameId, (string) $room->id, (string) $user->id, $currentQuestionIndex)
+            ? $battleService->snapshotFor($gameId, (string) $room->id, (string) $user->id, $currentQuestionIndex, $questionData)
             : null;
 
         return Inertia::render('Games/Trivia/Play', [

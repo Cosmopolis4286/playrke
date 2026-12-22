@@ -276,6 +276,8 @@ export interface BattleOpponent {
 
 /** Estado propio de batalla al cargar la página (null en salas clásicas). */
 export interface BattleSnapshot {
+  /** Pista vigente en la pregunta actual (al recargar). */
+  hint?: { question_id: string; hidden_indexes: number[] } | null
   energy: number
   max_energy: number
   /** Habilidad → índice de pregunta hasta el cual sigue en enfriamiento. */
@@ -292,6 +294,28 @@ export interface WsBattleState {
   effects: BattleEffect[]
   question_index: number
   time_limit_ms: number
+}
+
+/** Evento privado `trivia.battle.hint`. */
+export interface WsBattleHint {
+  game_id: string
+  question_id: string
+  hidden_indexes: number[]
+}
+
+export interface BattleAttackAnnouncement {
+  actor_id: string
+  target_id: string | null
+  ability: string
+  label: string
+  outcome: string | null
+}
+
+/** Evento público `trivia.battle.announcement`. */
+export interface WsBattleAnnouncement {
+  game_id: string
+  question_index: number
+  attacks: BattleAttackAnnouncement[]
 }
 
 export interface TriviaPlayProps {

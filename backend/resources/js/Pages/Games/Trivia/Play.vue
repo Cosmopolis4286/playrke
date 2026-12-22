@@ -34,6 +34,8 @@ const battle = useTriviaBattle(
   props.battle,
   props.game.id,
   props.player.id,
+  props.room.id,
+  props.player.name,
   () => (game.question.value ? { id: game.question.value.id, index: game.questionIndex.value } : null)
 )
 
@@ -71,6 +73,11 @@ function powerUpDisabled(type: PowerUpType): boolean {
 }
 
 // ── Opciones ──────────────────────────────────────────────────────────────────
+/** Oculta por 50/50 o por la Pista de Battle (solo opciones incorrectas). */
+function isHidden(index: number): boolean {
+  return hiddenOptions.value.includes(index) || battle.hintFor(question.value?.id).includes(index)
+}
+
 function optionState(index: number): AnswerOptionState {
   if (correctIndex.value !== null) {
     if (index === correctIndex.value) return 'correct'
@@ -201,6 +208,7 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
         :opponents="battle.opponents"
         :effect-labels="battle.effectLabels.value"
         :message="battle.message.value"
+        :announcements="battle.announcements.value"
         :pending="battle.pending.value"
         :can-use="(a) => battle.canUse(a, ['playing', 'answered'].includes(status) && !isLastQuestion)"
         :cooldown-left="battle.cooldownLeft"
@@ -223,7 +231,7 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
       <div class="space-y-3 sm:space-y-4">
         <TriviaAnswerOption
           v-for="(text, index) in question.options"
-          v-show="!hiddenOptions.includes(index)"
+          v-show="!isHidden(index)"
           :key="index"
           :letter="ANSWER_OPTIONS[index]?.letter ?? String(index + 1)"
           :accent="ANSWER_OPTIONS[index]?.accent ?? '#a855f7'"
