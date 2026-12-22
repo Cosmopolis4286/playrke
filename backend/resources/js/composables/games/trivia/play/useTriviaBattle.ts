@@ -2,10 +2,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getEchoInstance } from '@js/plugins/echo'
 import { triviaPlayApi } from './triviaPlayApi'
 import type {
-  BattleAbilityInfo, BattleAbilityKey, BattleEffect, BattleOpponent, BattleSnapshot, WsBattleState
+  BattleAbilityInfo, BattleAbilityKey, BattleAttackAnnouncement, BattleEffect, BattleOpponent, BattleSnapshot,
+  WsBattleAnnouncement, WsBattleHint, WsBattleState
 } from '@js/types/trivia'
 
 const EVENT = '.trivia.battle.state'
+const HINT_EVENT = '.trivia.battle.hint'
+const ANNOUNCE_EVENT = '.trivia.battle.announcement'
+const MAX_ANNOUNCEMENTS = 3
 
 const EFFECT_LABELS: Record<string, string> = {
   double_points: 'Apuesta: puntos x2',
@@ -30,6 +34,8 @@ export function useTriviaBattle(
   snapshot: BattleSnapshot | null | undefined,
   gameId: string,
   playerId: string,
+  roomId: string,
+  playerName: string,
   getQuestion: () => { id: string; index: number } | null
 ) {
   const enabled = computed(() => !!snapshot)
@@ -40,6 +46,11 @@ export function useTriviaBattle(
   const abilities: BattleAbilityInfo[] = snapshot?.abilities ?? []
   const opponents: BattleOpponent[] = snapshot?.opponents ?? []
   const limitsByQuestion = new Map<number, number>()
+
+  const hints = ref<Record<string, number[]>>(
+    snapshot?.hint ? { [snapshot.hint.question_id]: snapshot.hint.hidden_indexes } : {}
+  )
+  const announcements = ref<string[]>([])
 
   const pending = ref<BattleAbilityKey | null>(null)
   const message = ref<{ tone: 'success' | 'danger'; text: string } | null>(null)
@@ -58,6 +69,36 @@ export function useTriviaBattle(
     energy.value = data.energy
     effects.value = data.effects
     limitsByQuestion.set(data.question_index, data.time_limit_ms)
+  }
+
+  /** Opciones que la Pista oculta en una pregunta (vacío si no hay). */
+  function hintFor(questionId: string | undefined): number[] {
+    return questionId ? (hints.value[questionId] ?? []) : []
+  }
+
+  function onHint(data: WsBattleHint): void {
+    if (data.game_id !== gameId) return
+    hints.value = { ...hints.value, [data.question_id]: data.hidden_indexes }
+  }
+
+  function nameOf(id: string | null): string {
+    if (!id) return 'alguien'
+    if (id === playerId) return 'ti'
+    return opponents.find(o => o.id === id)?.name ?? 'un rival'
+  }
+
+  function describe(a: BattleAttackAnnouncement): string {
+    const actor = a.actor_id === playerId ? 'Tú' : nameOf(a.actor_id)
+    const target = nameOf(a.target_id)
+    if (a.outcome === 'blocked_by_shield') return `${actor} usó ${a.label} sobre ${target}, pero el escudo lo bloqueó`
+    if (a.outcome === 'blocked_by_immunity') return `${actor} usó ${a.label} sobre ${target}, pero es inmune`
+    if (a.outcome === 'applied') return `${actor} usó ${a.label} sobre ${target}`
+    return `${actor} intentó ${a.label} sobre ${target} sin efecto`
+  }
+
+  function onAnnouncement(data: WsBattleAnnouncement): void {
+    if (data.game_id !== gameId) return
+    announcements.value = [...data.attacks.map(describe), ...announcements.value].slice(0, MAX_ANNOUNCEMENTS)
   }
 
   function cooldownLeft(ability: BattleAbilityInfo): number {
@@ -106,14 +147,18 @@ export function useTriviaBattle(
   const echo = getEchoInstance()
   onMounted(() => {
     if (!enabled.value) return
-    try { echo.private(`trivia.player.${playerId}`).listen(EVENT, onState) } catch { /* sin tiempo real */ }
+    try {
+      echo.private(`trivia.player.${playerId}`).listen(EVENT, onState).listen(HINT_EVENT, onHint)
+      echo.channel(`trivia.room.${roomId}`).listen(ANNOUNCE_EVENT, onAnnouncement)
+    } catch { /* sin tiempo real */ }
   })
   onUnmounted(() => {
-    try { echo.private(`trivia.player.${playerId}`).stopListening(EVENT, onState) } catch { /* ya cerrado */ }
+    try { echo.private(`trivia.player.${playerId}`).stopListening(EVENT, onState).stopListening(HINT_EVENT, onHint) } catch { /* ya cerrado */ }
+    try { echo.channel(`trivia.room.${roomId}`).stopListening(ANNOUNCE_EVENT, onAnnouncement) } catch { /* ya cerrado */ }
   })
 
   return {
     enabled, energy, maxEnergy, effects, effectLabels, abilities, opponents, pending, message,
-    timeLimitFor, cooldownLeft, canUse, activate, onNewQuestion
+    timeLimitFor, hintFor, announcements, cooldownLeft, canUse, activate, onNewQuestion
   }
 }

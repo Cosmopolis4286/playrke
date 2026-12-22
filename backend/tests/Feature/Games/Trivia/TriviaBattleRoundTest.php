@@ -9,6 +9,8 @@ use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaBattleResourceService;
+use App\Events\Games\Trivia\TriviaBattleAnnouncement;
+use App\Events\Games\Trivia\TriviaBattleHint;
 use App\Events\Games\Trivia\TriviaBattleStateUpdated;
 use App\Http\Middleware\RoleMiddleware;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
@@ -48,6 +50,28 @@ class TriviaBattleRoundTest extends TestCase
     }
 
     #[Test]
+    public function attacks_are_announced_publicly_without_energy_data() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'sabotage', (string) $victim->id, $q1)->assertOk();
+
+        Event::fake([TriviaBattleAnnouncement::class, TriviaBattleStateUpdated::class]);
+        $this->advance($q1);
+
+        Event::assertDispatched(TriviaBattleAnnouncement::class, function(TriviaBattleAnnouncement $e) use ($attacker, $victim) {
+            return $e->roomId === (string) $this->room->id
+                && count($e->attacks) === 1
+                && $e->attacks[0]['actor_id'] === (string) $attacker->id
+                && $e->attacks[0]['target_id'] === (string) $victim->id
+                && $e->attacks[0]['outcome'] === 'applied'
+                && ! array_key_exists('energy', $e->broadcastWith());
+        });
+    }
+
+    #[Test]
     public function classic_rooms_get_no_battle_state_energy_or_modifiers() : void
     {
         $this->startGame('classic');
@@ -62,6 +86,36 @@ class TriviaBattleRoundTest extends TestCase
         $this->assertSame(0, DB::connection('pgsql_trivia')->table('trivia_game_events')->where('game_id', $this->gameId)->count());
         $points = (int) DB::connection('pgsql_trivia')->table('trivia_answers')->where('game_id', $this->gameId)->value('points_earned');
         $this->assertGreaterThan(1450, $points);
+    }
+
+    #[Test]
+    public function hint_hides_two_wrong_options_privately_and_survives_a_reload() : void
+    {
+        $this->startGame('battle');
+        [$me] = $this->players;
+        $this->fund($me, 50);
+
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($me, 'hint', null, $q1)->assertOk();
+
+        Event::fake([TriviaBattleHint::class, TriviaBattleStateUpdated::class]);
+        $this->advance($q1);
+
+        $q2 = $this->currentQuestion();
+        Event::assertDispatched(TriviaBattleHint::class, function(TriviaBattleHint $e) use ($me, $q2) {
+            return $e->playerId === (string) $me->id
+                && $e->questionId === (string) $q2['question_id']
+                && count($e->hiddenIndexes) === 2
+                && ! in_array(2, $e->hiddenIndexes, true); // 2 es la correcta
+        });
+        // El rival no recibe pista.
+        Event::assertDispatchedTimes(TriviaBattleHint::class, 1);
+
+        $this->actingAs($me)->get(route('trivia.play', $this->gameId))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('battle.hint.question_id', (string) $q2['question_id'])
+                ->has('battle.hint.hidden_indexes', 2));
     }
 
     #[Test]

@@ -643,6 +643,23 @@ class GameEngineService implements GameEngineInterface
         }, $ranked, array_keys($ranked));
     }
 
+    /** Entrega las Pistas de Battle al abrir la pregunta; un fallo nunca detiene la partida. */
+    private function deliverBattleHints(string $roomId, string $gameId, QuestionDTO $question, int $index) : void
+    {
+        if (! config('trivia.battle.enabled')) {
+            return;
+        }
+
+        try {
+            $battle = app(TriviaBattleService::class);
+            if ($battle->isBattleRoom($roomId)) {
+                $battle->deliverHints($gameId, $question->questionId, $index, (int) $question->correctAnswer, count($question->options));
+            }
+        } catch (Throwable $e) {
+            Log::error('[GameEngine] Error entregando Pistas de Battle: ' . $e->getMessage(), ['game_id' => $gameId]);
+        }
+    }
+
     private function finishGameLocked(string $gameId) : GameStateDTO
     {
         $state = $this->stateRepository->getState($gameId);
@@ -871,6 +888,7 @@ class GameEngineService implements GameEngineInterface
                 (string) ($current['question_id'] ?? $current['id'] ?? ''),
                 $state->currentQuestionIndex,
                 (int) ($current['time_limit_seconds'] ?? 20) * 1000,
+                $state->roomId,
             );
         } catch (Throwable $e) {
             Log::error('[GameEngine] Error resolviendo la ronda de Battle: ' . $e->getMessage(), ['game_id' => $state->gameId]);
@@ -981,6 +999,8 @@ class GameEngineService implements GameEngineInterface
         } catch (Throwable $e) {
             Log::warning('[GameEngine] broadcast TriviaQuestionSent falló: ' . $e->getMessage());
         }
+
+        $this->deliverBattleHints($state->roomId, $gameId, $questionDto, $newState->currentQuestionIndex);
 
         // Evento de dominio (para listeners internos)
         event(new QuestionSent(question: $questionDto, gameId: $gameId, serverTimestamp: time()));

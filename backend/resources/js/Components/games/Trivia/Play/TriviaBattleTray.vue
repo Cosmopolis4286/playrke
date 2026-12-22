@@ -8,6 +8,7 @@ const props = defineProps<{
   abilities: BattleAbilityInfo[]
   opponents: BattleOpponent[]
   effectLabels: string[]
+  announcements: string[]
   message: { tone: 'success' | 'danger'; text: string } | null
   pending: string | null
   /** Habilidades que se pueden lanzar ahora (energía, enfriamiento, ventana). */
@@ -110,6 +111,12 @@ function hint(ability: BattleAbilityInfo): string {
         </button>
       </div>
     </div>
+
+    <ul v-if="announcements.length" class="space-y-1 text-[11px] text-slate-300" aria-live="polite">
+      <li v-for="line in announcements" :key="line">
+        ⚔️ {{ line }}
+      </li>
+    </ul>
 
     <p
       v-if="message"

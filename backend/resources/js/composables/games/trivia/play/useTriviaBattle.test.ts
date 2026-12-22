@@ -2,10 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const useBattleAbility = vi.fn()
 vi.mock('./triviaPlayApi', () => ({ triviaPlayApi: { useBattleAbility: (...a: unknown[]) => useBattleAbility(...a) } }))
+const handlers: Record<string, (d: any) => void> = {}
+const chain: any = { listen: (ev: string, fn: (d: any) => void) => { handlers[ev] = fn; return chain }, stopListening: () => chain }
 vi.mock('@js/plugins/echo', () => ({
-  getEchoInstance: () => ({ private: () => ({ listen: vi.fn(), stopListening: vi.fn() }) })
+  getEchoInstance: () => ({ private: () => chain, channel: () => chain })
 }))
-vi.mock('vue', async (orig) => ({ ...(await orig<typeof import('vue')>()), onMounted: vi.fn(), onUnmounted: vi.fn() }))
+vi.mock('vue', async (orig) => ({ ...(await orig<typeof import('vue')>()), onMounted: (fn: () => void) => fn(), onUnmounted: vi.fn() }))
 
 import { useTriviaBattle } from './useTriviaBattle'
 import type { BattleAbilityInfo, BattleSnapshot } from '@js/types/trivia'
@@ -21,13 +23,13 @@ describe('useTriviaBattle', () => {
   beforeEach(() => useBattleAbility.mockReset())
 
   it('no permite usar una habilidad sin energía suficiente', () => {
-    const b = useTriviaBattle(snapshot(10), 'g1', '1', () => ({ id: 'q1', index: 1 }))
+    const b = useTriviaBattle(snapshot(10), 'g1', '1', 'r1', 'Yo', () => ({ id: 'q1', index: 1 }))
     expect(b.canUse(shield, true)).toBe(false)
   })
 
   it('al activar con éxito descuenta energía, inicia el enfriamiento y bloquea otra en la misma pregunta', async () => {
     useBattleAbility.mockResolvedValue({ ok: true, data: { success: true, energy: 25 } })
-    const b = useTriviaBattle(snapshot(50), 'g1', '1', () => ({ id: 'q1', index: 1 }))
+    const b = useTriviaBattle(snapshot(50), 'g1', '1', 'r1', 'Yo', () => ({ id: 'q1', index: 1 }))
 
     expect(b.canUse(shield, true)).toBe(true)
     expect(await b.activate(shield, null)).toBe(true)
@@ -41,7 +43,7 @@ describe('useTriviaBattle', () => {
 
   it('muestra el error del servidor y no cambia el estado', async () => {
     useBattleAbility.mockResolvedValue({ ok: false, data: { success: false, message: 'Sin energía' } })
-    const b = useTriviaBattle(snapshot(50), 'g1', '1', () => ({ id: 'q1', index: 1 }))
+    const b = useTriviaBattle(snapshot(50), 'g1', '1', 'r1', 'Yo', () => ({ id: 'q1', index: 1 }))
 
     expect(await b.activate(shield, null)).toBe(false)
     expect(b.energy.value).toBe(50)
@@ -49,8 +51,22 @@ describe('useTriviaBattle', () => {
   })
 
   it('queda inactivo sin estado de batalla (sala clásica)', () => {
-    const b = useTriviaBattle(null, 'g1', '1', () => null)
+    const b = useTriviaBattle(null, 'g1', '1', 'r1', 'Yo', () => null)
     expect(b.enabled.value).toBe(false)
     expect(b.canUse(shield, true)).toBe(false)
+  })
+
+  it('guarda la Pista por pregunta y anuncia los ataques con nombres', () => {
+    const b = useTriviaBattle(snapshot(50), 'g1', '1', 'r1', 'Yo', () => ({ id: 'q2', index: 2 }))
+
+    handlers['.trivia.battle.hint']({ game_id: 'g1', question_id: 'q2', hidden_indexes: [0, 3] })
+    expect(b.hintFor('q2')).toEqual([0, 3])
+    expect(b.hintFor('q9')).toEqual([])
+
+    handlers['.trivia.battle.announcement']({
+      game_id: 'g1', question_index: 1,
+      attacks: [{ actor_id: '2', target_id: '1', ability: 'time_drain', label: 'Reloj', outcome: 'blocked_by_shield' }]
+    })
+    expect(b.announcements.value[0]).toBe('Rival usó Reloj sobre ti, pero el escudo lo bloqueó')
   })
 })
