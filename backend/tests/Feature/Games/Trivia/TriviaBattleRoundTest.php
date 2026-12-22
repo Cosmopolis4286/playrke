@@ -8,6 +8,7 @@ use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
+use App\Domains\Games\Trivia\Services\TriviaBattleBalanceReport;
 use App\Domains\Games\Trivia\Services\TriviaBattleResourceService;
 use App\Events\Games\Trivia\TriviaBattleAnnouncement;
 use App\Events\Games\Trivia\TriviaBattleHint;
@@ -141,6 +142,60 @@ class TriviaBattleRoundTest extends TestCase
 
         // Una respuesta correcta da energía, una sola vez por pregunta.
         $this->assertSame(10, $this->energy()->energyOf($this->gameId, (string) $victim->id));
+    }
+
+    #[Test]
+    public function the_balance_alerts_flag_dominant_weak_and_overpowered_abilities() : void
+    {
+        $abilities = [];
+        foreach (\App\Domains\Games\Trivia\Enums\TriviaBattleAbility::cases() as $a) {
+            $abilities[$a->value] = ['uses' => 0, 'usage_share' => 0.1, 'energy_spent' => 0, 'win_rate_when_used' => 0.5];
+        }
+        $abilities['sabotage'] = ['uses' => 60, 'usage_share' => 0.5, 'energy_spent' => 2100, 'win_rate_when_used' => 0.7];
+        $abilities['purge'] = ['uses' => 2, 'usage_share' => 0.02, 'energy_spent' => 40, 'win_rate_when_used' => null];
+
+        $alerts = app(TriviaBattleBalanceReport::class)->alerts([
+            'games' => 30, 'players' => 60, 'abilities' => $abilities,
+            'energy' => ['avg_unused_at_end' => 62.0, 'avg_abilities_per_player' => 1.2], 'alerts' => [],
+        ]);
+
+        $text = implode("\n", $alerts);
+        $this->assertStringContainsString('Sabotaje concentra', $text);
+        $this->assertStringContainsString('exceso de poder', $text);
+        $this->assertStringContainsString('Purga casi no se usa', $text);
+        $this->assertStringContainsString('sin gastar', $text);
+    }
+
+    #[Test]
+    public function the_balance_report_summarizes_finished_battle_games() : void
+    {
+        $this->startGame('battle');
+        [$attacker, $victim] = $this->players;
+        $this->fund($attacker, 50);
+        $q1 = (string) $this->currentQuestion()['question_id'];
+        $this->activate($attacker, 'sabotage', (string) $victim->id, $q1)->assertOk();
+        $this->advance($q1);
+
+        $pgsql = DB::connection('pgsql_trivia');
+        $pgsql->table('trivia_games')->where('id', $this->gameId)->update(['status' => 'finished']);
+        foreach ([[$attacker, 900], [$victim, 400]] as [$user, $score]) {
+            $pgsql->table('trivia_scores')->updateOrInsert(
+                ['game_id' => $this->gameId, 'player_id' => (string) $user->id],
+                ['id' => \App\Models\BaseModel::generateSnowflakeId(), 'final_score' => $score, 'created_at' => now(), 'updated_at' => now()],
+            );
+        }
+
+        $report = app(TriviaBattleBalanceReport::class)->generate();
+
+        $this->assertSame(1, $report['games']);
+        $this->assertSame(1, $report['abilities']['sabotage']['uses']);
+        $this->assertSame(35, $report['abilities']['sabotage']['energy_spent']);
+        $this->assertSame(1, $report['abilities']['sabotage']['applied']);
+        $this->assertSame(1.0, $report['abilities']['sabotage']['win_rate_when_used']);
+        $this->assertSame(0, $report['abilities']['shield']['uses']);
+        $this->assertStringContainsString('al menos', $report['alerts'][0]); // pocas partidas
+
+        $this->artisan('trivia:battle-report', ['--json' => true])->assertExitCode(0);
     }
 
     #[Test]
