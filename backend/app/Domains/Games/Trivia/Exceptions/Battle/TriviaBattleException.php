@@ -30,21 +30,6 @@ final class TriviaBattleException extends DomainException
         return new self('No se pueden usar habilidades en la última pregunta.', 409);
     }
 
-    public static function invalidTarget() : self
-    {
-        return new self('Elige a un rival válido de esta partida.', 422);
-    }
-
-    public static function notActive() : self
-    {
-        return new self('Esta partida no admite habilidades.', 422);
-    }
-
-    public static function questionNotOpen() : self
-    {
-        return new self('La pregunta ya cerró o no es la activa.', 409);
-    }
-
     public static function insufficientEnergy(int $required, int $available) : self
     {
         return new self("Energía insuficiente: necesitas {$required} y tienes {$available}.", 422);
@@ -55,8 +40,28 @@ final class TriviaBattleException extends DomainException
         return new self('La cantidad de energía debe ser mayor que cero.', 422);
     }
 
+    public static function invalidTarget() : self
+    {
+        return new self('Elige a un rival válido de esta partida.', 422);
+    }
+
+    public static function notActive() : self
+    {
+        return new self('Esta partida no admite habilidades.', 422);
+    }
+
     public static function playerNotInBattle() : self
     {
         return new self('No participas en esta batalla.', 403);
+    }
+
+    public static function questionNotOpen() : self
+    {
+        return new self('La pregunta ya cerró o no es la activa.', 409);
+    }
+
+    public static function teammateTarget() : self
+    {
+        return new self('No puedes atacar a un compañero de equipo.', 422);
     }
 }

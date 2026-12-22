@@ -51,6 +51,48 @@ class TriviaBattleRoundTest extends TestCase
     }
 
     #[Test]
+    public function a_duel_never_grants_comeback_energy() : void
+    {
+        $this->startGame('battle', 2);
+        $pgsql = DB::connection('pgsql_trivia');
+        foreach ($this->players as $i => $player) {
+            $pgsql->table('trivia_scores')->insert([
+                'id' => \App\Models\BaseModel::generateSnowflakeId(), 'game_id' => $this->gameId,
+                'player_id' => (string) $player->id, 'final_score' => $i * 500,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $this->assertFalse(app(\App\Domains\Games\Trivia\Services\TriviaBattleService::class)->isTrailing($this->gameId, (string) $this->players[0]->id));
+    }
+
+    #[Test]
+    public function attacks_against_a_teammate_are_rejected_and_teammates_are_not_listed_as_targets() : void
+    {
+        $this->startGame('battle', 3);
+        [$me, $mate, $rival] = $this->players;
+        $pgsql = DB::connection('pgsql_trivia');
+        $teamId = \App\Models\BaseModel::generateSnowflakeId();
+        $pgsql->table('trivia_teams')->insert([
+            'id' => $teamId, 'room_id' => (string) $this->room->id, 'name' => 'Rojo', 'team_number' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $pgsql->table('trivia_participants')->where('room_id', (string) $this->room->id)
+            ->whereIn('user_id', [(string) $me->id, (string) $mate->id])->update(['team_id' => $teamId]);
+
+        $this->fund($me, 90);
+        $q1 = (string) $this->currentQuestion()['question_id'];
+
+        $this->activate($me, 'sabotage', (string) $mate->id, $q1)->assertStatus(422)
+            ->assertJsonFragment(['message' => 'No puedes atacar a un compañero de equipo.']);
+        $this->activate($me, 'sabotage', (string) $rival->id, $q1)->assertOk();
+
+        $this->actingAs($me)->get(route('trivia.play', $this->gameId))->assertInertia(fn ($page) => $page
+            ->has('battle.opponents', 1)
+            ->where('battle.opponents.0.id', (string) $rival->id));
+    }
+
+    #[Test]
     public function attacks_are_announced_publicly_without_energy_data() : void
     {
         $this->startGame('battle');
@@ -270,6 +312,32 @@ class TriviaBattleRoundTest extends TestCase
         $this->answer($attacker, (string) $q2['question_id'], 2)->assertOk()->assertJson(['is_late' => false]);
     }
 
+    #[Test]
+    public function trailing_players_in_a_free_for_all_get_comeback_energy() : void
+    {
+        $this->startGame('battle', 4);
+        $pgsql = DB::connection('pgsql_trivia');
+        foreach ($this->players as $i => $player) {
+            $pgsql->table('trivia_scores')->insert([
+                'id' => \App\Models\BaseModel::generateSnowflakeId(), 'game_id' => $this->gameId,
+                'player_id' => (string) $player->id, 'final_score' => 1000 - $i * 200,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $service = app(\App\Domains\Games\Trivia\Services\TriviaBattleService::class);
+
+        $this->assertFalse($service->isTrailing($this->gameId, (string) $this->players[0]->id));
+        $this->assertTrue($service->isTrailing($this->gameId, (string) $this->players[3]->id));
+
+        $q = (string) $this->currentQuestion()['question_id'];
+        $service->rewardAnswer($this->gameId, (string) $this->players[3]->id, $q, false);
+        $service->rewardAnswer($this->gameId, (string) $this->players[3]->id, $q, false); // idempotente
+        $service->rewardAnswer($this->gameId, (string) $this->players[0]->id, $q, false);
+
+        $this->assertSame(4 + 3, $this->energy()->energyOf($this->gameId, (string) $this->players[3]->id));
+        $this->assertSame(4, $this->energy()->energyOf($this->gameId, (string) $this->players[0]->id));
+    }
+
     private function activate(User $user, string $ability, ?string $target, string $questionId)
     {
         return $this->actingAs($user)->postJson("/trivia-game/game/{$this->gameId}/battle/ability", array_filter([
@@ -316,7 +384,7 @@ class TriviaBattleRoundTest extends TestCase
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private function startGame(string $ruleset) : void
+    private function startGame(string $ruleset, int $playerCount = 2) : void
     {
         $this->room = TriviaRoom::create([
             'code' => 'BR' . strtoupper(Str::random(4)),
@@ -339,7 +407,10 @@ class TriviaBattleRoundTest extends TestCase
             ]);
         }
 
-        $this->players = [User::factory()->create(), User::factory()->create()];
+        $this->players = [];
+        for ($i = 0; $i < $playerCount; $i++) {
+            $this->players[] = User::factory()->create();
+        }
         $join = app(JoinRoomAction::class);
         foreach ($this->players as $i => $player) {
             $join->execute((string) $this->room->id, (string) $player->id, "Jugador {$i}");

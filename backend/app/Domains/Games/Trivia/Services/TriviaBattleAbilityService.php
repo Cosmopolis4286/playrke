@@ -73,6 +73,11 @@ final class TriviaBattleAbilityService
             if ($targetId === null || $targetId === $userId || ! $this->isActiveParticipant($state->roomId, $targetId)) {
                 throw TriviaBattleException::invalidTarget();
             }
+
+            // Fuego amigo: en salas por equipos los ataques solo apuntan a rivales.
+            if ($ability->isAttack() && $this->areTeammates($state->roomId, $userId, $targetId)) {
+                throw TriviaBattleException::teammateTarget();
+            }
         } else {
             $targetId = null;
         }
@@ -152,6 +157,19 @@ final class TriviaBattleAbilityService
 
             return ['energy' => $spent['energy'], 'replayed' => false, 'ability' => $ability->value, 'applies_from_question' => $applies];
         });
+    }
+
+    private function areTeammates(string $roomId, string $userId, string $targetId) : bool
+    {
+        $teams = DB::connection('pgsql_trivia')->table('trivia_participants')
+            ->where('room_id', $roomId)
+            ->whereIn('user_id', [$userId, $targetId])
+            ->whereNull('deleted_at')
+            ->pluck('team_id', 'user_id');
+
+        $mine = $teams[$userId] ?? null;
+
+        return $mine !== null && $mine === ($teams[$targetId] ?? null);
     }
 
     private function isActiveParticipant(string $roomId, string $userId) : bool
