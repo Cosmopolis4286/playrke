@@ -49,6 +49,7 @@ class ProfileController extends Controller
         ]);
 
         $this->profileService->changePassword($this->authUser()->id, $request->new_password);
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($this->authUser(), \App\Models\UserSecurityEvent::PASSWORD_CHANGED, $request);
 
         return response()->json(['success' => true, 'message' => 'Contraseña actualizada correctamente.']);
     }

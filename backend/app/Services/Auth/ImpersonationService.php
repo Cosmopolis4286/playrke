@@ -105,6 +105,8 @@ final class ImpersonationService
         // (incluida la key que acabamos de poner) — necesario igualmente
         // por higiene de sesión al cambiar el usuario autenticado.
 
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($target, \App\Models\UserSecurityEvent::IMPERSONATION_STARTED, null, ['admin_id' => (string) $admin->id]);
+
         Audit::create([
             'user_id' => $admin->id,
             'actor_type' => 'user',

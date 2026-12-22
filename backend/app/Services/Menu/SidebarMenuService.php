@@ -421,6 +421,12 @@ class SidebarMenuService
                     'permission' => 'audit.view',
                     'group' => 'Monitoreo',
                 ],
+                'account_security' => [
+                    'title' => 'Seguridad de cuentas',
+                    'route' => 'admin.security',
+                    'permission' => 'users.view',
+                    'group' => 'Monitoreo',
+                ],
                 'kyc' => [
                     'title' => 'Verificación KYC',
                     'route' => 'admin.kyc.index',

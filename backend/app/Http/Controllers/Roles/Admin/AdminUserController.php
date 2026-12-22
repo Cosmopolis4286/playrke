@@ -191,9 +191,12 @@ final class AdminUserController extends Controller
         $this->authorize('edit', AdminUserPolicy::class);
 
         return $this->handleServiceJson(
-            fn () => [
-                'password' => $this->service->resetPassword($user),
-            ],
+            function() use ($user) {
+                $password = $this->service->resetPassword($user);
+                app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::BY_ADMIN_PASSWORD_RESET, null, ['admin_id' => (string) auth()->id()]);
+
+                return ['password' => $password];
+            },
         );
     }
 

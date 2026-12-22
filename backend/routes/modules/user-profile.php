@@ -32,6 +32,7 @@ Route::middleware(['auth', 'web'])->prefix('profile')->group(function() {
     Route::get('/stats', [ProfileController::class, 'getStats'])->name('profile.api.stats');
 
     // ── Sesiones ───────────────────────────────────────────────────────────
+    Route::get('/security-activity', [\App\Http\Controllers\Security\SecurityEventsController::class, 'mine'])->name('profile.api.security-activity');
     Route::get('/sessions', [ProfileController::class, 'getSessions'])->name('profile.api.sessions');
     Route::delete('/sessions/{id}', [ProfileController::class, 'revokeSession'])->name('profile.api.sessions.revoke')->middleware('block-during-impersonation');
     Route::delete('/sessions', [ProfileController::class, 'revokeAllSessions'])->name('profile.api.sessions.revoke-all')->middleware('block-during-impersonation');

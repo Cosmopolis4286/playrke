@@ -36,6 +36,10 @@ class LoginRequest extends FormRequest
         if (! Auth::attempt([$field => $login, 'password' => $this->input('password')], $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
+            // Trazabilidad: el usuario existe (contraseña mala) o no (identificador desconocido).
+            $known = User::where($field, $login)->first();
+            app(\App\Services\Security\SecurityEventRecorder::class)->record($known, \App\Models\UserSecurityEvent::LOGIN_FAILED, $this, ['reason' => 'bad_credentials'], $known ? null : (string) $login);
+
             throw ValidationException::withMessages([
                 'login' => trans('auth.failed'),
             ]);
@@ -47,6 +51,7 @@ class LoginRequest extends FormRequest
         if ($user->is_system_account || ! $user->isActive()) {
             Auth::logout();
             RateLimiter::hit($this->throttleKey());
+            app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::LOGIN_FAILED, $this, ['reason' => $user->is_system_account ? 'system_account' : 'account_' . strtolower((string) $user->status)]);
 
             $message = match (true) {
                 $user->is_system_account => 'Esta cuenta no puede iniciar sesión.',

@@ -1473,6 +1473,8 @@ final class WalletService
      */
     public function setWithdrawalPin(User $user, string $pin) : void
     {
+        $hadPin = $user->hasWithdrawalPin();
+
         $user->forceFill([
             'withdrawal_pin_hash' => Hash::make($pin),
             'withdrawal_pin_set_at' => now(),
@@ -1485,6 +1487,8 @@ final class WalletService
         $this->fraudService->clearWithdrawalPinAttempts((string) $user->id);
 
         Log::info('[WalletService] PIN de retiro actualizado', ['user_id' => (string) $user->id]);
+
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($user, $hadPin ? \App\Models\UserSecurityEvent::PIN_CHANGED : \App\Models\UserSecurityEvent::PIN_SET);
 
         $this->notificationService->createWithdrawalPinChangedNotification((string) $user->id);
     }
@@ -1641,6 +1645,7 @@ final class WalletService
 
         if (! Hash::check($withdrawalPin, $user->withdrawal_pin_hash)) {
             $remaining = $this->fraudService->recordWithdrawalPinFailure($userId);
+            app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::PIN_FAILED, null, ['remaining_attempts' => $remaining]);
 
             throw WalletDomainException::withdrawalPinInvalid($remaining);
         }

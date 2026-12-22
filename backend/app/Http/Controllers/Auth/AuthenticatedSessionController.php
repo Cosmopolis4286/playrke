@@ -40,6 +40,8 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request) : JsonResponse
     {
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($request->user(), \App\Models\UserSecurityEvent::LOGOUT, $request);
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();
@@ -83,6 +85,8 @@ class AuthenticatedSessionController extends Controller
                 'error' => $e->getMessage(),
             ]);
         }
+
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::LOGIN_SUCCESS, $request);
 
         // Retornar JSON con datos del usuario para Nuxt
         return response()->json(['success' => true]);

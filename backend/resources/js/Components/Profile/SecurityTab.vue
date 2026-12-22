@@ -1,16 +1,20 @@
 <template>
   <div class="security-tab">
-
     <!-- ── Columna principal ──────────────────────────────────────────────── -->
     <div class="security-main">
-
       <!-- Contraseña -->
       <section class="sec-section">
         <div class="sec-section-head">
-          <div class="sec-icon-wrap sec-icon-wrap--warning"><i class="fas fa-key" /></div>
+          <div class="sec-icon-wrap sec-icon-wrap--warning">
+            <i class="fas fa-key" />
+          </div>
           <div>
-            <h4 class="sec-section-title">Contraseña</h4>
-            <p class="sec-section-desc">Cambia tu contraseña regularmente para mantener tu cuenta segura.</p>
+            <h4 class="sec-section-title">
+              Contraseña
+            </h4>
+            <p class="sec-section-desc">
+              Cambia tu contraseña regularmente para mantener tu cuenta segura.
+            </p>
           </div>
         </div>
         <button class="sec-btn sec-btn--warning" @click="$emit('open-password')">
@@ -18,7 +22,7 @@
         </button>
       </section>
 
-      <hr class="sec-divider" />
+      <hr class="sec-divider">
 
       <!-- PIN de retiro -->
       <section class="sec-section">
@@ -27,7 +31,9 @@
             <i class="fas fa-shield-alt" />
           </div>
           <div>
-            <h4 class="sec-section-title">PIN de Retiro</h4>
+            <h4 class="sec-section-title">
+              PIN de Retiro
+            </h4>
             <p class="sec-section-desc">
               <template v-if="user.has_withdrawal_pin">
                 Configurado{{ user.withdrawal_pin_set_at ? ' el ' + formatDate(user.withdrawal_pin_set_at, true) : '' }}. Se te pedirá en cada solicitud de retiro.
@@ -46,7 +52,7 @@
         </button>
       </section>
 
-      <hr class="sec-divider" />
+      <hr class="sec-divider">
 
       <!-- TOS -->
       <section class="sec-section">
@@ -55,7 +61,9 @@
             <i class="fas fa-file-contract" />
           </div>
           <div>
-            <h4 class="sec-section-title">Términos de Servicio</h4>
+            <h4 class="sec-section-title">
+              Términos de Servicio
+            </h4>
             <p class="sec-section-desc">
               <template v-if="user.tos_accepted_at">
                 Aceptaste los términos el {{ formatDate(user.tos_accepted_at, true) }}.
@@ -74,22 +82,29 @@
         </button>
       </section>
 
-      <hr class="sec-divider" />
+      <hr class="sec-divider">
 
       <!-- KYC -->
       <section class="sec-section">
         <div class="sec-section-head">
-          <div class="sec-icon-wrap"
+          <div
+            class="sec-icon-wrap"
             :class="{
               'sec-icon-wrap--success': user.kyc_status === 'VERIFIED',
               'sec-icon-wrap--warning': user.kyc_status === 'PENDING',
-              'sec-icon-wrap--danger':  user.kyc_status === 'REJECTED',
-              'sec-icon-wrap--muted':   user.kyc_status === 'NONE',
+              'sec-icon-wrap--danger': user.kyc_status === 'REJECTED',
+              'sec-icon-wrap--muted': user.kyc_status === 'NONE',
             }"
-          ><i :class="kycIcon" /></div>
+          >
+            <i :class="kycIcon" />
+          </div>
           <div>
-            <h4 class="sec-section-title">Verificación de Identidad (KYC) — Nivel {{ user.kyc_level }}</h4>
-            <p class="sec-section-desc">{{ kycDescription }}</p>
+            <h4 class="sec-section-title">
+              Verificación de Identidad (KYC) — Nivel {{ user.kyc_level }}
+            </h4>
+            <p class="sec-section-desc">
+              {{ kycDescription }}
+            </p>
           </div>
         </div>
         <button
@@ -107,7 +122,7 @@
         </span>
       </section>
 
-      <hr class="sec-divider" />
+      <hr class="sec-divider">
 
       <!-- 2FA: el campo is_two_factor_enabled existe en el modelo pero no hay flujo
            TOTP implementado en backend todavía — se muestra el estado real (siempre
@@ -115,9 +130,13 @@
            protección que no existe. -->
       <section class="sec-section">
         <div class="sec-section-head">
-          <div class="sec-icon-wrap sec-icon-wrap--info"><i class="fas fa-mobile-alt" /></div>
+          <div class="sec-icon-wrap sec-icon-wrap--info">
+            <i class="fas fa-mobile-alt" />
+          </div>
           <div>
-            <h4 class="sec-section-title">Autenticación de Dos Factores</h4>
+            <h4 class="sec-section-title">
+              Autenticación de Dos Factores
+            </h4>
             <p class="sec-section-desc">
               {{ user.is_two_factor_enabled ? 'Tu cuenta tiene 2FA activo.' : 'Próximamente disponible. Añadirá una capa adicional de seguridad a tu cuenta.' }}
             </p>
@@ -129,15 +148,21 @@
         </span>
       </section>
 
-      <hr class="sec-divider" />
+      <hr class="sec-divider">
 
       <!-- Sesiones activas -->
       <section class="sec-section">
         <div class="sec-section-head">
-          <div class="sec-icon-wrap sec-icon-wrap--primary"><i class="fas fa-desktop" /></div>
+          <div class="sec-icon-wrap sec-icon-wrap--primary">
+            <i class="fas fa-desktop" />
+          </div>
           <div>
-            <h4 class="sec-section-title">Sesiones Activas</h4>
-            <p class="sec-section-desc">Revisa y cierra sesiones en otros dispositivos.</p>
+            <h4 class="sec-section-title">
+              Sesiones Activas
+            </h4>
+            <p class="sec-section-desc">
+              Revisa y cierra sesiones en otros dispositivos.
+            </p>
           </div>
           <button class="sec-btn-sm sec-btn-sm--ghost" :disabled="sessionsLoading" @click="$emit('load-sessions')">
             <i :class="['fas', sessionsLoading ? 'fa-spinner fa-spin' : 'fa-sync-alt']" />
@@ -149,7 +174,9 @@
         </div>
 
         <div v-else-if="sessions.length" class="sessions-list">
-          <div v-for="session in sessions" :key="session.id"
+          <div
+            v-for="session in sessions"
+            :key="session.id"
             class="session-item"
             :class="{ 'session-item--current': session.is_current }"
           >
@@ -162,13 +189,20 @@
               <span class="session-time">{{ formatUnixDate(session.last_activity) }}</span>
             </div>
             <span v-if="session.is_current" class="session-badge">Actual</span>
-            <button v-else class="session-revoke" @click="$emit('revoke-session', session.id)" title="Cerrar sesión">
+            <button
+              v-else
+              class="session-revoke"
+              title="Cerrar sesión"
+              @click="$emit('revoke-session', session.id)"
+            >
               <i class="fas fa-sign-out-alt" />
             </button>
           </div>
         </div>
 
-        <p v-else class="sessions-empty">No se encontraron otras sesiones.</p>
+        <p v-else class="sessions-empty">
+          No se encontraron otras sesiones.
+        </p>
 
         <div v-if="otherSessions.length" class="mt-3">
           <button class="sec-btn sec-btn--danger-ghost" @click="$emit('revoke-all-sessions')">
@@ -177,13 +211,17 @@
         </div>
       </section>
 
+      <hr class="sec-divider">
+
+      <AccountActivityPanel />
     </div>
 
     <!-- ── Aside ──────────────────────────────────────────────────────────── -->
     <aside class="security-aside">
-
       <div class="sec-card">
-        <h5 class="sec-card-title"><i class="fas fa-user-shield me-2" />Estado de la Cuenta</h5>
+        <h5 class="sec-card-title">
+          <i class="fas fa-user-shield me-2" />Estado de la Cuenta
+        </h5>
         <dl class="sec-info-list">
           <div class="sec-info-row">
             <dt>Estado</dt>
@@ -199,12 +237,13 @@
           <div class="sec-info-row">
             <dt>KYC</dt>
             <dd>
-              <span class="status-badge"
+              <span
+                class="status-badge"
                 :class="{
                   'status-badge--success': user.kyc_status === 'VERIFIED',
-                  'status-badge--warn':    user.kyc_status === 'PENDING',
-                  'status-badge--muted':   user.kyc_status === 'NONE',
-                  'status-badge--danger':  user.kyc_status === 'REJECTED',
+                  'status-badge--warn': user.kyc_status === 'PENDING',
+                  'status-badge--muted': user.kyc_status === 'NONE',
+                  'status-badge--danger': user.kyc_status === 'REJECTED',
                 }"
               >Nivel {{ user.kyc_level }}</span>
             </dd>
@@ -236,13 +275,17 @@
           </div>
           <div class="sec-info-row">
             <dt>Último acceso</dt>
-            <dd class="text-sm last-access-value">{{ lastActiveCompact }}</dd>
+            <dd class="text-sm last-access-value">
+              {{ lastActiveCompact }}
+            </dd>
           </div>
         </dl>
       </div>
 
       <div class="sec-card mt-3">
-        <h5 class="sec-card-title"><i class="fas fa-lightbulb me-2 text-warning" />Recomendaciones</h5>
+        <h5 class="sec-card-title">
+          <i class="fas fa-lightbulb me-2 text-warning" />Recomendaciones
+        </h5>
         <ul class="rec-list">
           <li v-for="rec in recommendations" :key="rec.text" class="rec-item">
             <i :class="['fas rec-icon', rec.done ? 'fa-check-circle text-success' : 'fa-circle text-muted']" />
@@ -252,80 +295,84 @@
       </div>
 
       <div class="sec-card mt-3">
-        <h5 class="sec-card-title"><i class="fas fa-download me-2" />Mis datos</h5>
-        <p class="text-sm text-muted mb-2">Descarga una copia básica de tus datos.</p>
+        <h5 class="sec-card-title">
+          <i class="fas fa-download me-2" />Mis datos
+        </h5>
+        <p class="text-sm text-muted mb-2">
+          Descarga una copia básica de tus datos.
+        </p>
         <button class="sec-btn sec-btn--ghost" @click="downloadData">
           <i class="fas fa-file-download me-2" />Exportar datos
         </button>
       </div>
-
     </aside>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import AccountActivityPanel from '@js/Components/Profile/AccountActivityPanel.vue'
 import { showToast } from '@js/utils/toastNotify'
 import type { ProfileUser, ProfileSession } from '@js/composables/useProfile'
 
 const props = defineProps<{
-    user: ProfileUser
-    sessions: ProfileSession[]
-    sessionsLoading: boolean
-    formatDate: (d: string | null | undefined, withTime?: boolean) => string
-    formatUnixDate: (ts: number) => string
+  user: ProfileUser
+  sessions: ProfileSession[]
+  sessionsLoading: boolean
+  formatDate: (d: string | null | undefined, withTime?: boolean) => string
+  formatUnixDate: (ts: number) => string
 }>()
 
 defineEmits<{
-    'open-password': []
-    'open-withdrawal-pin': []
-    'open-tos': []
-    'open-kyc': []
-    'load-sessions': []
-    'revoke-session': [id: string]
-    'revoke-all-sessions': []
+  'open-password': []
+  'open-withdrawal-pin': []
+  'open-tos': []
+  'open-kyc': []
+  'load-sessions': []
+  'revoke-session': [id: string]
+  'revoke-all-sessions': []
 }>()
 
 const otherSessions = computed(() => props.sessions.filter(s => !s.is_current))
 
 const lastActiveCompact = computed(() => {
-    if (!props.user.last_active) return 'No disponible'
-    return new Date(props.user.last_active).toLocaleDateString('es-VE', {
-        day: '2-digit', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit',
-    }).replace(/\.?,/, '')
+  if (!props.user.last_active) return 'No disponible'
+  return new Date(props.user.last_active).toLocaleDateString('es-VE', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  }).replace(/\.?,/, '')
 })
 
 const kycIcon = computed(() => ({
-    VERIFIED: 'fas fa-shield-check',
-    PENDING:  'fas fa-clock',
-    REJECTED: 'fas fa-times-circle',
-    NONE:     'fas fa-shield-alt',
+  VERIFIED: 'fas fa-shield-check',
+  PENDING: 'fas fa-clock',
+  REJECTED: 'fas fa-times-circle',
+  NONE: 'fas fa-shield-alt'
 }[props.user.kyc_status] ?? 'fas fa-shield-alt'))
 
 const kycDescription = computed(() => ({
-    VERIFIED: 'Tu identidad ha sido verificada — tienes acceso completo a retiros.',
-    PENDING:  'Tus documentos están en revisión. Recibirás una notificación en 24-48 horas.',
-    REJECTED: 'Tu verificación fue rechazada. Sube tus documentos de nuevo.',
-    NONE:     'Verifica tu identidad para desbloquear mayores límites de retiro.',
+  VERIFIED: 'Tu identidad ha sido verificada — tienes acceso completo a retiros.',
+  PENDING: 'Tus documentos están en revisión. Recibirás una notificación en 24-48 horas.',
+  REJECTED: 'Tu verificación fue rechazada. Sube tus documentos de nuevo.',
+  NONE: 'Verifica tu identidad para desbloquear mayores límites de retiro.'
 }[props.user.kyc_status] ?? ''))
 
 const recommendations = computed(() => [
-    { text: 'Usa una contraseña única y fuerte',        done: true },
-    { text: 'Activa la autenticación de dos factores',  done: props.user.is_two_factor_enabled },
-    { text: 'Acepta los Términos de Servicio',          done: !!props.user.tos_accepted_at },
-    { text: 'Verifica tu identidad (KYC)',              done: props.user.kyc_status === 'VERIFIED' },
-    { text: 'Mantén tu email verificado',               done: props.user.is_verified },
+  { text: 'Usa una contraseña única y fuerte',        done: true },
+  { text: 'Activa la autenticación de dos factores',  done: props.user.is_two_factor_enabled },
+  { text: 'Acepta los Términos de Servicio',          done: !!props.user.tos_accepted_at },
+  { text: 'Verifica tu identidad (KYC)',              done: props.user.kyc_status === 'VERIFIED' },
+  { text: 'Mantén tu email verificado',               done: props.user.is_verified }
 ])
 
 function downloadData() {
-    const data = { id: props.user.id, name: props.user.name, email: props.user.email, created_at: props.user.created_at }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url  = URL.createObjectURL(blob)
-    const link = Object.assign(document.createElement('a'), { href: url, download: `user_${props.user.id}.json` })
-    link.click()
-    URL.revokeObjectURL(url)
-    showToast('Datos exportados', 'success')
+  const data = { id: props.user.id, name: props.user.name, email: props.user.email, created_at: props.user.created_at }
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url  = URL.createObjectURL(blob)
+  const link = Object.assign(document.createElement('a'), { href: url, download: `user_${props.user.id}.json` })
+  link.click()
+  URL.revokeObjectURL(url)
+  showToast('Datos exportados', 'success')
 }
 </script>
 
