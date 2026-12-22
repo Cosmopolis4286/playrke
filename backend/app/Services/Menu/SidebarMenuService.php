@@ -421,6 +421,18 @@ class SidebarMenuService
                     'permission' => 'audit.view',
                     'group' => 'Monitoreo',
                 ],
+                'acquisition' => [
+                    'title' => 'Adquisición',
+                    'route' => 'admin.acquisition',
+                    'permission' => 'payments.manage',
+                    'group' => 'Monitoreo',
+                ],
+                'deposit_funnel' => [
+                    'title' => 'Embudo de depósitos',
+                    'route' => 'admin.deposits.funnel.page',
+                    'permission' => 'payments.manage',
+                    'group' => 'Monitoreo',
+                ],
                 'account_security' => [
                     'title' => 'Seguridad de cuentas',
                     'route' => 'admin.security',

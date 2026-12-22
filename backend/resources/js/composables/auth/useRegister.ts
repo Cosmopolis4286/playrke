@@ -2,6 +2,7 @@ import { reactive, computed } from 'vue'
 import backendClient, { getCsrfCookie } from '@js/plugins/axios'
 import { buildRegisterSchema } from './registerSchema'
 import { useValidatedForm } from '@js/composables/form/useValidatedForm'
+import { getAttribution } from '@js/utils/signupAttribution'
 import type { Country } from '@js/types/country'
 
 interface RegisterForm {
@@ -26,12 +27,12 @@ export function useRegisterForm(countries: Country[], initialValues?: Partial<Re
     password_confirmation: '',
     terms: false,
     external_link: '',
-    ...initialValues,
+    ...initialValues
   })
 
   const selectedIso2 = computed<string | null>(() => {
     if (!form.country) return null
-    // eslint-disable-next-line eqeqeq
+
     const match = countries.find(c => c.id == form.country)
     return match?.iso_code_2 ?? null
   })
@@ -61,7 +62,8 @@ export function useRegisterForm(countries: Country[], initialValues?: Partial<Re
         email: form.email.trim(),
         username: form.username.trim(),
         phone: form.phone.trim(),
-        'cf-turnstile-response': turnstileToken,
+        attribution: getAttribution(),
+        'cf-turnstile-response': turnstileToken
       })
       toast.success('¡Cuenta creada! Redirigiendo...')
       window.location.replace('/dashboard')

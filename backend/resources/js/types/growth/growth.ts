@@ -1,0 +1,79 @@
+export interface AcquisitionRow {
+  key: string
+  registrations: number
+  verified: number
+  depositors: number
+  conversion_pct: number
+  deposits_usd: number
+  spend?: number
+  cost_per_registration?: number | null
+  cost_per_depositor?: number | null
+}
+
+export interface AcquisitionCampaignRow extends AcquisitionRow {
+  source: string
+  campaign: string
+  spend: number
+}
+
+export interface AcquisitionOverview {
+  range: { from: string; to: string }
+  totals: { registrations: number; depositors: number; conversion_pct: number; untracked: number; spend: number }
+  by_source: AcquisitionRow[]
+  by_campaign: AcquisitionCampaignRow[]
+  by_device: AcquisitionRow[]
+  by_country: AcquisitionRow[]
+}
+
+export interface AcquisitionCostRow {
+  id: string
+  source: string
+  campaign: string | null
+  spent_on: string
+  amount_usd: number
+  note: string | null
+}
+
+export interface NewAcquisitionCost {
+  source: string
+  campaign?: string
+  spent_on: string
+  amount_usd: number
+  note?: string
+}
+
+export interface DepositFunnel {
+  range: { from: string; to: string }
+  wallet_deposits: {
+    created: number
+    detected: number
+    credited: number
+    expired: number
+    rejected: number
+    manual_review: number
+    amount_usd: number
+    avg_minutes_to_credit: number
+    conversion_pct: number
+    by_day: { day: string; created: number; credited: number }[]
+  }
+  product_orders: {
+    created: number
+    detected: number
+    confirmed: number
+    credited: number
+    expired: number
+    failed: number
+    mismatched: number
+    amount_usd: number
+    conversion_pct: number
+  }
+  first_deposit: {
+    registered: number
+    verified: number
+    deposited: number
+    within_day: number
+    within_week: number
+    avg_hours: number
+    conversion_pct: number
+  }
+}

@@ -106,6 +106,8 @@ class RegisteredUserController extends Controller
 
             $user->assignRole('player');
 
+            app(\App\Services\Acquisition\SignupAttributionService::class)->recordSignup($user, $request);
+
             // Obtener el valor de la moneda para el país del usuario
             $currency = $this->currencies->getValueByCountry($user->country_id, 'id');
 
