@@ -1,0 +1,23 @@
+export interface StopApiResult<T> { ok: boolean; status: number; data: T }
+
+function headers(): Record<string, string> {
+  const csrf = (document.querySelector('meta[name="csrf-token"]') as HTMLMetaElement | null)?.content ?? ''
+  return { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf }
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<StopApiResult<T>> {
+  const res = await fetch(url, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) })
+  const data = await res.json().catch(() => ({ success: false })) as T
+  return { ok: res.ok, status: res.status, data }
+}
+
+type Msg = { success: boolean; message?: string }
+
+export const stopApi = {
+  show: <T>(gameId: string) => call<T>('GET', `/stop/games/${gameId}`),
+  create: (payload: Record<string, unknown>) => call<Msg & { game_id?: string; code?: string }>('POST', '/stop/games', payload),
+  join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
+  start: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/start`),
+  answer: (roundId: string, categoryId: string, text: string) => call<Msg>('PUT', `/stop/rounds/${roundId}/answer`, { category_id: categoryId, text }),
+  stop: (roundId: string) => call<Msg>('POST', `/stop/rounds/${roundId}/stop`)
+}

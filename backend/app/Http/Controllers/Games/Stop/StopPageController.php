@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Games\Stop;
+
+use App\Http\Controllers\Controller;
+use App\Services\Auth\RoleAuthorizationService;
+use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/** Páginas de Stop: entrada (crear/unirse por código) y sala de juego. */
+final class StopPageController extends Controller
+{
+    public function index(RoleAuthorizationService $roles) : Response
+    {
+        return Inertia::render('Games/Stop/Index', [
+            'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
+            'limits' => config('stop.rooms'),
+        ]);
+    }
+
+    /** La página solo pinta; el estado y los permisos los resuelve el endpoint JSON `stop.games.show`. */
+    public function play(string $gameId) : Response
+    {
+        return Inertia::render('Games/Stop/Play', [
+            'gameId' => $gameId,
+            'userId' => (string) Auth::id(),
+        ]);
+    }
+}
