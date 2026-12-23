@@ -286,14 +286,20 @@ final class BingoRoomController extends Controller
             ], 422);
         }
 
-        return $this->handleServiceJson(
-            fn () => $this->generateService->playerBuyFromGameRooms(
-                $room->id,
-                $cardCount,
-                $customNumbers,
-                $request->input('currency_id'),
-                $request->filled('expected_card_price') ? (float) $request->input('expected_card_price') : null,
-                (int) $request->input('special_count', 0),
+        // Con `Idempotency-Key`, reintentar la compra (p. ej. tras un corte de red) devuelve el resultado del primer
+        // intento en vez de cobrar otra vez; sin la cabecera funciona como siempre.
+        return app(\App\Services\Idempotency\IdempotentResponses::class)->handle(
+            $request,
+            'bingo-buy:' . $room->id,
+            fn () => $this->handleServiceJson(
+                fn () => $this->generateService->playerBuyFromGameRooms(
+                    $room->id,
+                    $cardCount,
+                    $customNumbers,
+                    $request->input('currency_id'),
+                    $request->filled('expected_card_price') ? (float) $request->input('expected_card_price') : null,
+                    (int) $request->input('special_count', 0),
+                ),
             ),
         );
     }

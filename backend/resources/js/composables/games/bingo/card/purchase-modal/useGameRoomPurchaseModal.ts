@@ -243,6 +243,8 @@ export function useGameRoomPurchaseModal() {
 
   // ── Estado de compra ─────────────────────────────────────────────────────
   const purchasing = ref(false)
+  // Intento de compra en curso (ver purchase): su clave se conserva si la respuesta nunca llegó.
+  let purchaseAttempt: { signature: string; key: string } | null = null
 
   // ── Computed ─────────────────────────────────────────────────────────────
 
@@ -565,7 +567,17 @@ export function useGameRoomPurchaseModal() {
         : { card_count: cardCount.value, country_id: selectedCountry.value!.id }
 
 
-      const { data } = await backendClient.post<BingoCardPurchaseResponse>(endpoint, payload)
+      // Clave de idempotencia por intento: si la respuesta se pierde (corte de red) y el jugador reintenta la misma
+      // compra, el servidor devuelve el resultado del primer intento en vez de cobrar otra vez.
+      const signature = JSON.stringify([endpoint, payload])
+      if (!purchaseAttempt || purchaseAttempt.signature !== signature) {
+        purchaseAttempt = { signature, key: crypto.randomUUID() }
+      }
+
+      const { data } = await backendClient.post<BingoCardPurchaseResponse>(endpoint, payload, {
+        headers: { 'Idempotency-Key': purchaseAttempt.key }
+      })
+      purchaseAttempt = null
 
       showToast(data.message, data.type)
 
@@ -574,6 +586,9 @@ export function useGameRoomPurchaseModal() {
         close()
       }
     } catch (err: any) {
+      // Con respuesta del servidor el intento terminó (error de negocio): un reintento es una compra nueva.
+      // Sin respuesta (red) se conserva la clave: reintentar es seguro.
+      if (err?.response) purchaseAttempt = null
       showToast(err?.response?.data?.message ?? 'Error al generar los cartones', 'error')
 
       // 409 (precio cambiado o compra repetida): recargar el precio vigente para que

@@ -23,22 +23,6 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_GENERATION_FAILED', 422);
     }
 
-    /**
-     * Las comisiones configuradas (RKE + sala + red + jackpot) suman más que la
-     * venta: el bote de premios quedaría en negativo. Se rechaza la venta en vez
-     * de registrar un bote sin sentido.
-     */
-    public static function prizePoolWouldBeNegative() : self
-    {
-        return new self('BINGO_PRIZE_POOL_NEGATIVE', 422);
-    }
-
-    /** La venta llegó sin tasa de cambio válida: no se puede convertir a USD. */
-    public static function exchangeRateMissing() : self
-    {
-        return new self('BINGO_CARD_EXCHANGE_RATE_MISSING', 422);
-    }
-
     public static function commerceNotFound() : self
     {
         return new self('BINGO_CARD_COMMERCE_NOT_FOUND', 404);
@@ -81,42 +65,6 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
-     * El número de comprobante ya respalda otra venta (pendiente o aprobada)
-     * de la misma red comercial — un mismo pago no puede cubrir dos ventas.
-     */
-    public static function duplicateReceipt() : self
-    {
-        return new self('BINGO_CARD_DUPLICATE_RECEIPT', 409);
-    }
-
-    /**
-     * El vendedor acumula demasiado dinero de ventas aún sin revisar por el
-     * comercio (config bingo.seller_max_unreviewed_usd). 409.
-     */
-    public static function sellerExposureExceeded() : self
-    {
-        return new self('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', 409);
-    }
-
-    /** La sala no vende cartones especiales. 403. */
-    public static function specialCardsNotAllowed() : self
-    {
-        return new self('BINGO_CARD_SPECIAL_NOT_ALLOWED', 403);
-    }
-
-    /** Pidió más cartones especiales que cartones totales. 422. */
-    public static function specialCardsExceedCount() : self
-    {
-        return new self('BINGO_CARD_SPECIAL_EXCEED_COUNT', 422);
-    }
-
-    /** Superaría el máximo de cartones especiales por jugador en la sala. 422. */
-    public static function specialCardsExceedLimit(int $max) : self
-    {
-        return new self('BINGO_CARD_SPECIAL_EXCEED_LIMIT', 422, replacements: ['max' => $max]);
-    }
-
-    /**
      * El jugador envió la misma compra (sala, cantidad, cartones y billetera)
      * hace unos segundos — doble clic o reintento de red. Evita cobrarla dos
      * veces. 409.
@@ -127,12 +75,12 @@ final class BingoCardGenerateException extends DomainException
     }
 
     /**
-     * Otra venta del mismo vendedor se está registrando y no terminó a tiempo
-     * (lock de exposición). Se puede reintentar. 409.
+     * El número de comprobante ya respalda otra venta (pendiente o aprobada)
+     * de la misma red comercial — un mismo pago no puede cubrir dos ventas.
      */
-    public static function sellerBusy() : self
+    public static function duplicateReceipt() : self
     {
-        return new self('BINGO_CARD_SELLER_BUSY', 409);
+        return new self('BINGO_CARD_DUPLICATE_RECEIPT', 409);
     }
 
     /**
@@ -144,6 +92,12 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_DUPLICATE_SUBMISSION', 409);
     }
 
+    /** La venta llegó sin tasa de cambio válida: no se puede convertir a USD. */
+    public static function exchangeRateMissing() : self
+    {
+        return new self('BINGO_CARD_EXCHANGE_RATE_MISSING', 422);
+    }
+
     /**
      * El Seller, su Subsidiary (si aplica) o su Commerce no están ACTIVE —
      * ver Seller::hasActiveHierarchy(). 409: no es "no encontrado" (404),
@@ -152,22 +106,6 @@ final class BingoCardGenerateException extends DomainException
     public static function hierarchyNotActive() : self
     {
         return new self('BINGO_CARD_HIERARCHY_NOT_ACTIVE', 409);
-    }
-
-    /** El jugador está autoexcluido hasta `$until` (Y-m-d). 403. */
-    public static function selfExcluded(string $until) : self
-    {
-        return new self('BINGO_SELF_EXCLUDED', 403, replacements: ['until' => $until]);
-    }
-
-    /** La compra superaría el límite de gasto que el propio jugador se puso. 422. */
-    public static function spendingLimitExceeded(string $period, float $limit, float $spent) : self
-    {
-        return new self('BINGO_SPENDING_LIMIT_EXCEEDED', 422, replacements: [
-            'period' => $period,
-            'limit' => number_format($limit, 2, '.', ''),
-            'spent' => number_format($spent, 2, '.', ''),
-        ]);
     }
 
     public static function insufficientBalance(float $currentBalance, float $requiredAmount) : self
@@ -216,6 +154,24 @@ final class BingoCardGenerateException extends DomainException
         ]);
     }
 
+    /**
+     * Las comisiones configuradas (RKE + sala + red + jackpot) suman más que la
+     * venta: el bote de premios quedaría en negativo. Se rechaza la venta en vez
+     * de registrar un bote sin sentido.
+     */
+    public static function prizePoolWouldBeNegative() : self
+    {
+        return new self('BINGO_PRIZE_POOL_NEGATIVE', 422);
+    }
+
+    /**
+     * Otra compra o inscripción del mismo jugador se está procesando y no terminó a tiempo. Se puede reintentar. 409.
+     */
+    public static function purchaseInProgress() : self
+    {
+        return new self('BINGO_CARD_PURCHASE_IN_PROGRESS', 409);
+    }
+
     public static function roomNotAvailable() : self
     {
         return new self('BINGO_CARD_ROOM_NOT_AVAILABLE', 404);
@@ -243,9 +199,61 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_SALES_CLOSED_ROOM_STARTED', 409);
     }
 
+    /** El jugador está autoexcluido hasta `$until` (Y-m-d). 403. */
+    public static function selfExcluded(string $until) : self
+    {
+        return new self('BINGO_SELF_EXCLUDED', 403, replacements: ['until' => $until]);
+    }
+
+    /**
+     * Otra venta del mismo vendedor se está registrando y no terminó a tiempo
+     * (lock de exposición). Se puede reintentar. 409.
+     */
+    public static function sellerBusy() : self
+    {
+        return new self('BINGO_CARD_SELLER_BUSY', 409);
+    }
+
+    /**
+     * El vendedor acumula demasiado dinero de ventas aún sin revisar por el
+     * comercio (config bingo.seller_max_unreviewed_usd). 409.
+     */
+    public static function sellerExposureExceeded() : self
+    {
+        return new self('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', 409);
+    }
+
     public static function sellerNotFound() : self
     {
         return new self('BINGO_CARD_SELLER_NOT_FOUND', 404);
+    }
+
+    /** Pidió más cartones especiales que cartones totales. 422. */
+    public static function specialCardsExceedCount() : self
+    {
+        return new self('BINGO_CARD_SPECIAL_EXCEED_COUNT', 422);
+    }
+
+    /** Superaría el máximo de cartones especiales por jugador en la sala. 422. */
+    public static function specialCardsExceedLimit(int $max) : self
+    {
+        return new self('BINGO_CARD_SPECIAL_EXCEED_LIMIT', 422, replacements: ['max' => $max]);
+    }
+
+    /** La sala no vende cartones especiales. 403. */
+    public static function specialCardsNotAllowed() : self
+    {
+        return new self('BINGO_CARD_SPECIAL_NOT_ALLOWED', 403);
+    }
+
+    /** La compra superaría el límite de gasto que el propio jugador se puso. 422. */
+    public static function spendingLimitExceeded(string $period, float $limit, float $spent) : self
+    {
+        return new self('BINGO_SPENDING_LIMIT_EXCEEDED', 422, replacements: [
+            'period' => $period,
+            'limit' => number_format($limit, 2, '.', ''),
+            'spent' => number_format($spent, 2, '.', ''),
+        ]);
     }
 
     public static function unauthorized() : self

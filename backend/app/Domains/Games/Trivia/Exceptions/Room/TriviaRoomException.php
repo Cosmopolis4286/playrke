@@ -88,6 +88,12 @@ final class TriviaRoomException extends DomainException
         return new self('El nickname debe tener entre 2 y 30 caracteres', 422);
     }
 
+    /** Otra inscripción o compra del mismo jugador se está procesando; puede reintentar en unos segundos. */
+    public static function joinInProgress() : self
+    {
+        return new self('Tienes otra compra o inscripción en proceso. Espera unos segundos y vuelve a intentarlo.', 409);
+    }
+
     public static function maxPlayersBelowEnrolled(int $enrolled) : self
     {
         return new self("El máximo de jugadores no puede ser menor que los {$enrolled} ya inscritos.", 422);

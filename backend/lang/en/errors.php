@@ -180,6 +180,7 @@ return [
     'BINGO_SELF_EXCLUDED' => 'You are self-excluded from playing until :until. You can review your limits under Responsible gaming.',
     'BINGO_SPENDING_LIMIT_EXCEEDED' => 'This purchase exceeds your spending limit of $:limit USD (you have spent $:spent USD in that period). Adjust your limits under Responsible gaming.',
     'BINGO_CARD_SPECIAL_EXCEED_LIMIT' => 'Maximum :max special cards per player in this room.',
+    'BINGO_CARD_PURCHASE_IN_PROGRESS' => 'You have another purchase or registration in progress. Wait a few seconds and try again.',
     'BINGO_CARD_DUPLICATE_PURCHASE' => 'This same purchase was just submitted. Wait a few seconds and check “My cards” before buying again.',
     'BINGO_CARD_PRICE_CHANGED' => 'The card price changed (was :expected, now :current). Review the new amount before charging.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'You have too many sales waiting for review. Ask your commerce to approve them before registering new ones.',

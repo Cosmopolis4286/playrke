@@ -97,6 +97,28 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function a_purchase_waits_for_the_players_other_spending_and_is_rejected_if_it_does_not_finish()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+
+        // Otro gasto del mismo jugador (otra sala o Trivia) tiene el candado y no termina.
+        $held = \Illuminate\Support\Facades\Cache::lock('responsible-gaming:spend:' . $player->id, 60);
+        $this->assertTrue($held->get());
+
+        // Sin esperar los 10 s reales del bloqueo.
+        config(['bingo.responsible_gaming_lock_wait_seconds' => 0]);
+
+        $this->actingAs($player)->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertStatus(409)->assertJsonPath('error_code', 'BINGO_CARD_PURCHASE_IN_PROGRESS');
+        $this->assertEqualsWithDelta(100.0, (float) $wallet->fresh()->balance, 0.001, 'No se cobró nada.');
+
+        $held->release();
+        $this->actingAs($player)->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])->assertOk();
+    }
+
+    /** @test */
     public function admin_can_filter_rooms_by_status()
     {
         $admin = $this->makeAdmin();
@@ -153,6 +175,61 @@ class BingoTest extends TestCase
         // BingoRoomResource expone 'id' como hashed_id, no el snowflake crudo.
         $response->assertOk()
             ->assertJsonPath('data.id', $room->hashed_id);
+    }
+
+    /** @test */
+    public function an_idempotency_key_cannot_be_reused_for_a_different_purchase()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 100);
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $headers = ['Idempotency-Key' => 'intento-compra-0002'];
+
+        $this->actingAs($player)->postJson($url, ['card_count' => 1], $headers)->assertOk();
+        $this->actingAs($player)->postJson($url, ['card_count' => 3], $headers)->assertStatus(422);
+        $this->actingAs($player)->postJson($url, ['card_count' => 1], ['Idempotency-Key' => 'corta'])->assertStatus(422);
+    }
+
+    /** @test */
+    public function custom_card_surcharge_is_kept_in_lot_sale_amount()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_custom_card' => true, 'custom_card_mode' => 'paid', 'custom_card_price_pct' => 50]);
+        $wallet = $this->makeWallet($player, 100);
+        $matrix = \App\Domains\Games\Bingo\ValueObjects\BingoVariant::generateCardMatrix('BINGO_75');
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'custom_numbers' => [$matrix]])
+            ->assertOk();
+
+        $charged = round(100 - (float) $wallet->fresh()->balance, 2);
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
+        $this->assertEquals($charged, (float) $lot->sale_amount);
+        $this->assertSame(1, (int) $lot->custom_count);
+        $this->assertEquals(round($charged - 10, 2), (float) $lot->custom_surcharge_amount);
+        $this->assertEquals(0.0, (float) $lot->special_surcharge_amount);
+    }
+
+    /** @test */
+    public function custom_stats_report_special_cards_and_surcharges()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/cards/custom-stats")
+            ->assertOk()
+            ->assertJsonPath('special', 2)
+            ->assertJsonPath('special_pct', 100)
+            ->assertJsonPath('special_surcharge_usd', 5)
+            ->assertJsonPath('surcharge_total_usd', 5);
     }
 
     /** @test */
@@ -263,6 +340,21 @@ class BingoTest extends TestCase
         $this->assertSame([42], $response->json('draw'));
     }
 
+    /** @test */
+    public function failed_player_purchase_does_not_block_a_retry()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 5); // insuficiente para 1 cartón (10)
+        Cache::flush();
+
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertStatus(422);
+
+        $wallet->update(['balance' => 100]);
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
+    }
+
     /**
      * Punta a punta: compra con billetera → sorteo → ganador → premio → sala
      * FINISHED. El patrón de la ronda es solo la casilla libre (N3): cualquier
@@ -319,6 +411,37 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function global_player_metrics_are_admin_only_and_aggregate_across_rooms()
+    {
+        $player = $this->makePlayer();
+        $roomA = $this->makeRoom();
+        $roomB = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        foreach ([$roomA, $roomB] as $r) {
+            $this->actingAs($player)
+                ->postJson("/bingo/game-rooms/{$r->hashed_id}/player-buy", ['card_count' => 1])
+                ->assertOk();
+        }
+
+        // Un jugador no ve el reporte global.
+        $this->actingAs($player)->getJson('/bingo/player-metrics-data')->assertForbidden();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('summary.players', 1)
+            ->assertJsonPath('summary.spent_usd', 20)
+            ->assertJsonPath('top_players.0.rooms', 2)
+            ->assertJsonPath('attempts.total', 0);
+
+        // Rango inválido.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data?from=2026-12-10&to=2026-12-01')
+            ->assertStatus(422);
+    }
+
+    /** @test */
     public function guest_is_redirected_when_accessing_bingo_game_endpoints()
     {
         $room = $this->makeRoom();
@@ -351,6 +474,56 @@ class BingoTest extends TestCase
 
         $response = $this->get("/bingo-rooms/{$room->hashed_id}/show");
         $this->assertContains($response->getStatusCode(), [302, 401]);
+    }
+
+    /** @test */
+    public function identical_player_purchase_within_seconds_is_rejected_as_duplicate()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+        Cache::flush();
+
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
+
+        $this->actingAs($player)->postJson($url, ['card_count' => 1])
+            ->assertStatus(409)
+            ->assertJsonPath('error_code', 'BINGO_CARD_DUPLICATE_PURCHASE');
+
+        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
+        $this->assertEquals(1, BingoCard::where('room_id', $room->id)->count());
+    }
+
+    /** @test */
+    public function lobby_visits_feed_the_funnel_and_conversion_is_measured_against_purchases()
+    {
+        $buyer = $this->makePlayer();
+        $browser = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($buyer, 100);
+
+        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=code");
+        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=lobby");
+        $this->actingAs($browser)->get("/bingo/{$room->hashed_id}/lobby?src=cualquiera");
+
+        $visit = \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('room_id', $room->id)->where('user_id', $buyer->id)->first();
+        $this->assertSame('code', $visit->source, 'el origen es el de la primera visita');
+        $this->assertSame(2, (int) $visit->visits_count);
+        $this->assertSame('direct', \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('user_id', $browser->id)->value('source'));
+
+        $this->actingAs($buyer)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
+            ->assertOk()
+            ->assertJsonPath('funnel.visitors', 2)
+            ->assertJsonPath('funnel.buyers', 1)
+            ->assertJsonPath('funnel.not_bought', 1)
+            ->assertJsonPath('funnel.conversion_pct', 50)
+            ->assertJsonPath('funnel.by_source.0.visitors', 1);
     }
 
     // ─── Verificar ganador (por sala, no por cartón) ───────────────────────────
@@ -439,470 +612,6 @@ class BingoTest extends TestCase
         $this->assertEquals(80.0, (float) $response->json('wallet_balance'));
         $this->assertEquals(80.0, (float) $wallet->fresh()->balance);
         $this->assertEquals(2, BingoCard::where('room_id', $room->id)->where('creator_user_id', $player->id)->count());
-    }
-
-    /** @test */
-    public function player_special_cards_are_charged_with_surcharge_and_flagged()
-    {
-        config(['bingo.special_card_surcharge_pct' => 25]);
-        $player = $this->makePlayer();
-        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
-        $wallet = $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 2])
-            ->assertOk();
-
-        // 1 normal (10) + 2 especiales (12.50 c/u) = 35.
-        $this->assertEquals(65.0, (float) $wallet->fresh()->balance);
-        $this->assertEquals(2, BingoCard::where('room_id', $room->id)->where('is_special', true)->count());
-        $this->assertEquals(3, BingoCard::where('room_id', $room->id)->count());
-
-        // El lote guarda el importe realmente cobrado (base del reembolso).
-        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
-        $this->assertEquals(35.0, (float) $lot->sale_amount);
-        // Detalle por lote para métricas.
-        $this->assertSame(2, (int) $lot->special_count);
-        $this->assertEquals(5.0, (float) $lot->special_surcharge_amount);
-        $this->assertSame(0, (int) $lot->custom_count);
-        $this->assertEquals(0.0, (float) $lot->custom_surcharge_amount);
-    }
-
-    /** @test */
-    public function custom_stats_report_special_cards_and_surcharges()
-    {
-        config(['bingo.special_card_surcharge_pct' => 25]);
-        $player = $this->makePlayer();
-        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
-        $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
-            ->assertOk();
-
-        $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/cards/custom-stats")
-            ->assertOk()
-            ->assertJsonPath('special', 2)
-            ->assertJsonPath('special_pct', 100)
-            ->assertJsonPath('special_surcharge_usd', 5)
-            ->assertJsonPath('surcharge_total_usd', 5);
-    }
-
-    /** @test */
-    public function player_purchase_accumulates_ltv_stats_and_reversal_subtracts_them()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
-            ->assertOk();
-
-        $ru = BingoRoomUser::where('room_id', $room->id)->where('user_id', $player->id)->first();
-        $this->assertEquals(20.0, (float) $ru->amount_spent_usd);
-        $this->assertNotNull($ru->first_purchase_at);
-        $this->assertNotNull($ru->last_purchase_at);
-        $this->assertNotNull($player->fresh()->first_purchase_at);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
-            ->assertOk();
-        $this->assertEquals(30.0, (float) $ru->fresh()->amount_spent_usd);
-
-        // Reembolso del primer lote: baja el gasto acumulado.
-        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->orderBy('created_at')->orderBy('id')->first();
-        app(\App\Domains\Games\Bingo\Services\Room\Metrics\BingoLotSaleReversalService::class)->reverse($lot, $room);
-        $this->assertEquals(30.0 - round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3), (float) $ru->fresh()->amount_spent_usd);
-    }
-
-    /** @test */
-    public function player_spending_limits_and_self_exclusion_block_purchases_and_feed_metrics()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $this->makeWallet($player, 500);
-        $buy = fn (int $n) => $this->actingAs($player)->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => $n]);
-
-        // Primer límite: rige de inmediato.
-        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 25])
-            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending', null);
-
-        $buy(2)->assertOk();
-        $this->actingAs($player)->getJson('/bingo/responsible-gaming/data')
-            ->assertOk()->assertJsonPath('spent.daily', 20);
-
-        // 20 + 10 supera el límite de 25 → se rechaza y queda como venta perdida.
-        $buy(1)->assertStatus(422)->assertJsonPath('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED');
-        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED')->count());
-
-        // Subir el límite espera el enfriamiento (sigue bloqueado); bajarlo rige ya.
-        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 100])
-            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending.daily', 100);
-        $buy(1)->assertStatus(422);
-        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 15])
-            ->assertOk()->assertJsonPath('limits.daily', 15)->assertJsonPath('pending', null);
-
-        // Autoexclusión: bloquea y no se puede acortar.
-        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 30])->assertOk();
-        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 1])->assertOk();
-        $until = \App\Models\PlayerGamingLimit::where('user_id', $player->id)->value('self_excluded_until');
-        $this->assertTrue(\Illuminate\Support\Carbon::parse($until)->greaterThan(now()->addDays(29)));
-        $buy(1)->assertStatus(403)->assertJsonPath('error_code', 'BINGO_SELF_EXCLUDED');
-        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 5])->assertStatus(422);
-
-        // Métricas globales.
-        $this->actingAs($this->makeAdmin())->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('responsible_gaming.players_with_limits', 1)
-            ->assertJsonPath('responsible_gaming.with_daily', 1)
-            ->assertJsonPath('responsible_gaming.self_excluded_now', 1)
-            ->assertJsonPath('responsible_gaming.blocked_by_limit', 2)
-            ->assertJsonPath('responsible_gaming.blocked_by_exclusion', 1);
-    }
-
-    /** @test */
-    public function rejected_purchases_are_recorded_as_attempts_without_changing_the_error()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $this->makeWallet($player, 5);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3])
-            ->assertStatus(422)
-            ->assertJsonPath('error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE');
-
-        $attempt = \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('room_id', $room->id)->first();
-        $this->assertNotNull($attempt);
-        $this->assertSame('BINGO_CARD_INSUFFICIENT_BALANCE', $attempt->error_code);
-        $this->assertSame(3, (int) $attempt->card_count);
-        $this->assertEquals(30.0, (float) $attempt->required_amount);
-        $this->assertEquals(5.0, (float) $attempt->wallet_balance);
-        $this->assertEquals(0, BingoCard::where('room_id', $room->id)->count());
-    }
-
-    /** @test */
-    public function room_players_metrics_report_ltv_and_new_vs_returning()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
-            ->assertOk();
-
-        $res = $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/players/metrics")
-            ->assertOk()
-            ->assertJsonPath('summary.players', 1)
-            ->assertJsonPath('summary.new_players', 1)
-            ->assertJsonPath('summary.returning_players', 0)
-            ->assertJsonPath('summary.spent_usd', 20)
-            ->assertJsonPath('summary.net_usd', 20)
-            ->assertJsonPath('top_players.0.cards', 2)
-            ->assertJsonPath('top_players.0.username', $player->username);
-
-        // Nunca se expone contacto del jugador.
-        $this->assertArrayNotHasKey('email', $res->json('top_players.0'));
-        $this->assertArrayNotHasKey('phone_number', $res->json('top_players.0'));
-    }
-
-    /** @test */
-    public function room_purchase_attempts_group_by_reason_and_count_recovered_players()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $wallet = $this->makeWallet($player, 5);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
-            ->assertStatus(422);
-
-        // Recarga y compra: queda como jugador recuperado.
-        $wallet->update(['balance' => 100]);
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
-            ->assertOk();
-
-        $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/purchase-attempts")
-            ->assertOk()
-            ->assertJsonPath('total', 1)
-            ->assertJsonPath('users', 1)
-            ->assertJsonPath('recovered_users', 1)
-            ->assertJsonPath('by_code.0.error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE')
-            ->assertJsonPath('by_code.0.pct', 100);
-    }
-
-    /** @test */
-    public function global_player_metrics_are_admin_only_and_aggregate_across_rooms()
-    {
-        $player = $this->makePlayer();
-        $roomA = $this->makeRoom();
-        $roomB = $this->makeRoom();
-        $this->makeWallet($player, 100);
-
-        foreach ([$roomA, $roomB] as $r) {
-            $this->actingAs($player)
-                ->postJson("/bingo/game-rooms/{$r->hashed_id}/player-buy", ['card_count' => 1])
-                ->assertOk();
-        }
-
-        // Un jugador no ve el reporte global.
-        $this->actingAs($player)->getJson('/bingo/player-metrics-data')->assertForbidden();
-
-        $this->actingAs($this->makeAdmin())
-            ->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('summary.players', 1)
-            ->assertJsonPath('summary.spent_usd', 20)
-            ->assertJsonPath('top_players.0.rooms', 2)
-            ->assertJsonPath('attempts.total', 0);
-
-        // Rango inválido.
-        $this->actingAs($this->makeAdmin())
-            ->getJson('/bingo/player-metrics-data?from=2026-12-10&to=2026-12-01')
-            ->assertStatus(422);
-    }
-
-    /** @test */
-    public function lobby_visits_feed_the_funnel_and_conversion_is_measured_against_purchases()
-    {
-        $buyer = $this->makePlayer();
-        $browser = $this->makePlayer();
-        $room = $this->makeRoom();
-        $this->makeWallet($buyer, 100);
-
-        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=code");
-        $this->actingAs($buyer)->get("/bingo/{$room->hashed_id}/lobby?src=lobby");
-        $this->actingAs($browser)->get("/bingo/{$room->hashed_id}/lobby?src=cualquiera");
-
-        $visit = \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('room_id', $room->id)->where('user_id', $buyer->id)->first();
-        $this->assertSame('code', $visit->source, 'el origen es el de la primera visita');
-        $this->assertSame(2, (int) $visit->visits_count);
-        $this->assertSame('direct', \App\Domains\Games\Bingo\Models\Room\BingoRoomVisit::where('user_id', $browser->id)->value('source'));
-
-        $this->actingAs($buyer)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
-            ->assertOk();
-
-        $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
-            ->assertOk()
-            ->assertJsonPath('funnel.visitors', 2)
-            ->assertJsonPath('funnel.buyers', 1)
-            ->assertJsonPath('funnel.not_bought', 1)
-            ->assertJsonPath('funnel.conversion_pct', 50)
-            ->assertJsonPath('funnel.by_source.0.visitors', 1);
-    }
-
-    /** @test */
-    public function purchases_store_channel_and_ip_and_flag_shared_ips()
-    {
-        $room = $this->makeRoom();
-        $players = [$this->makePlayer(), $this->makePlayer(), $this->makePlayer()];
-
-        foreach ($players as $i => $p) {
-            $this->makeWallet($p, 100);
-            $headers = $i === 0 ? ['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile'] : ['User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64)'];
-            $this->actingAs($p)
-                ->withHeaders($headers)
-                ->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
-                ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
-                ->assertOk();
-        }
-
-        $lots = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->get();
-        $this->assertEqualsCanonicalizing(['mobile', 'web', 'web'], $lots->pluck('channel')->all());
-        $this->assertSame('203.0.113.7', $lots->first()->purchase_ip);
-
-        $res = $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
-            ->assertOk()
-            ->assertJsonPath('channels.shared_ips', 1);
-        $this->assertSame(['mobile', 'web'], collect($res->json('channels.by_channel'))->pluck('channel')->sort()->values()->all());
-        // Por sala no se entrega el detalle de IPs.
-        $this->assertSame([], $res->json('channels.shared_ip_detail'));
-
-        // El reporte global sí lo muestra, enmascarado.
-        $this->actingAs($this->makeAdmin())
-            ->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('channels.shared_ip_detail.0.ip', '203.0.113.x')
-            ->assertJsonPath('channels.shared_ip_detail.0.users', 3);
-    }
-
-    /** @test */
-    public function room_stats_snapshot_includes_sales_metrics()
-    {
-        config(['bingo.special_card_surcharge_pct' => 25]);
-        $player = $this->makePlayer();
-        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2, 'max_cards_to_start' => 10]);
-        $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
-            ->assertOk();
-
-        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
-
-        $this->assertSame(10, (int) $stat->capacity_cards);
-        $this->assertEquals(20.0, (float) $stat->occupancy_pct);
-        $this->assertSame(1, (int) $stat->buyers);
-        $this->assertSame(1, (int) $stat->new_players);
-        $this->assertSame(0, (int) $stat->returning_players);
-        $this->assertEquals(22.5, (float) $stat->avg_ticket_usd);
-        $this->assertEquals(2.5, (float) $stat->surcharge_usd);
-        $this->assertEquals(0.0, (float) $stat->refunded_usd);
-
-        // El endpoint existente /stats lo entrega.
-        $this->actingAs($this->makeAdmin())
-            ->getJson("/bingo-rooms/{$room->hashed_id}/stats")
-            ->assertOk()
-            ->assertJsonPath('buyers', 1)
-            ->assertJsonPath('capacity_cards', 10);
-
-        // Y el reporte global agrega las salas cerradas del rango.
-        $this->actingAs($this->makeAdmin())
-            ->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('rooms.rooms', 1)
-            ->assertJsonPath('rooms.avg_occupancy_pct', 20)
-            ->assertJsonPath('rooms.new_players', 1)
-            ->assertJsonPath('rooms.surcharge_usd', 2.5);
-    }
-
-    /** @test */
-    public function player_special_cards_respect_room_rules()
-    {
-        $player = $this->makePlayer();
-        $this->makeWallet($player, 500);
-
-        $closed = $this->makeRoom();
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$closed->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 1])
-            ->assertStatus(403)
-            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_NOT_ALLOWED');
-
-        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 2])
-            ->assertStatus(422)
-            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_COUNT');
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 3])
-            ->assertStatus(422)
-            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
-
-        // El tope es por jugador y sala: 2 ya comprados + 1 más no entra.
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
-            ->assertOk();
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
-            ->assertStatus(422)
-            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
-    }
-
-    /** @test */
-    public function player_price_info_exposes_special_card_price()
-    {
-        config(['bingo.special_card_surcharge_pct' => 25]);
-        $player = $this->makePlayer();
-        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 3]);
-        $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->getJson("/bingo/game-rooms/{$room->hashed_id}/player-card-price")
-            ->assertOk()
-            ->assertJsonPath('allow_special_card', true)
-            ->assertJsonPath('max_special_cards', 3)
-            ->assertJsonPath('special_card_price', 12.5);
-    }
-
-    /** @test */
-    public function custom_card_surcharge_is_kept_in_lot_sale_amount()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom([], ['allow_custom_card' => true, 'custom_card_mode' => 'paid', 'custom_card_price_pct' => 50]);
-        $wallet = $this->makeWallet($player, 100);
-        $matrix = \App\Domains\Games\Bingo\ValueObjects\BingoVariant::generateCardMatrix('BINGO_75');
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'custom_numbers' => [$matrix]])
-            ->assertOk();
-
-        $charged = round(100 - (float) $wallet->fresh()->balance, 2);
-        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
-        $this->assertEquals($charged, (float) $lot->sale_amount);
-        $this->assertSame(1, (int) $lot->custom_count);
-        $this->assertEquals(round($charged - 10, 2), (float) $lot->custom_surcharge_amount);
-        $this->assertEquals(0.0, (float) $lot->special_surcharge_amount);
-    }
-
-    /** @test */
-    public function player_purchase_is_rejected_when_expected_price_differs()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $wallet = $this->makeWallet($player, 100);
-
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
-                'card_count' => 1,
-                'expected_card_price' => 7.00,
-            ])
-            ->assertStatus(409)
-            ->assertJsonPath('error_code', 'BINGO_CARD_PRICE_CHANGED');
-
-        $this->assertEquals(100.0, (float) $wallet->fresh()->balance);
-
-        // Con el precio vigente la compra procede.
-        $this->actingAs($player)
-            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
-                'card_count' => 1,
-                'expected_card_price' => 10.00,
-            ])
-            ->assertOk();
-        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
-    }
-
-    /** @test */
-    public function identical_player_purchase_within_seconds_is_rejected_as_duplicate()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $wallet = $this->makeWallet($player, 100);
-        Cache::flush();
-
-        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
-        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
-
-        $this->actingAs($player)->postJson($url, ['card_count' => 1])
-            ->assertStatus(409)
-            ->assertJsonPath('error_code', 'BINGO_CARD_DUPLICATE_PURCHASE');
-
-        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
-        $this->assertEquals(1, BingoCard::where('room_id', $room->id)->count());
-    }
-
-    /** @test */
-    public function failed_player_purchase_does_not_block_a_retry()
-    {
-        $player = $this->makePlayer();
-        $room = $this->makeRoom();
-        $wallet = $this->makeWallet($player, 5); // insuficiente para 1 cartón (10)
-        Cache::flush();
-
-        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
-        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertStatus(422);
-
-        $wallet->update(['balance' => 100]);
-        $this->actingAs($player)->postJson($url, ['card_count' => 1])->assertOk();
     }
 
     /**
@@ -1026,6 +735,182 @@ class BingoTest extends TestCase
         $this->assertEquals(100000.0, (float) $vesWallet->fresh()->balance);
     }
 
+    /** @test */
+    public function player_price_info_exposes_special_card_price()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 3]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->getJson("/bingo/game-rooms/{$room->hashed_id}/player-card-price")
+            ->assertOk()
+            ->assertJsonPath('allow_special_card', true)
+            ->assertJsonPath('max_special_cards', 3)
+            ->assertJsonPath('special_card_price', 12.5);
+    }
+
+    /** @test */
+    public function player_purchase_accumulates_ltv_stats_and_reversal_subtracts_them()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $ru = BingoRoomUser::where('room_id', $room->id)->where('user_id', $player->id)->first();
+        $this->assertEquals(20.0, (float) $ru->amount_spent_usd);
+        $this->assertNotNull($ru->first_purchase_at);
+        $this->assertNotNull($ru->last_purchase_at);
+        $this->assertNotNull($player->fresh()->first_purchase_at);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertOk();
+        $this->assertEquals(30.0, (float) $ru->fresh()->amount_spent_usd);
+
+        // Reembolso del primer lote: baja el gasto acumulado.
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->orderBy('created_at')->orderBy('id')->first();
+        app(\App\Domains\Games\Bingo\Services\Room\Metrics\BingoLotSaleReversalService::class)->reverse($lot, $room);
+        $this->assertEquals(30.0 - round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3), (float) $ru->fresh()->amount_spent_usd);
+    }
+
+    /** @test */
+    public function player_purchase_is_rejected_when_expected_price_differs()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
+                'card_count' => 1,
+                'expected_card_price' => 7.00,
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error_code', 'BINGO_CARD_PRICE_CHANGED');
+
+        $this->assertEquals(100.0, (float) $wallet->fresh()->balance);
+
+        // Con el precio vigente la compra procede.
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", [
+                'card_count' => 1,
+                'expected_card_price' => 10.00,
+            ])
+            ->assertOk();
+        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
+    }
+
+    /** @test */
+    public function player_special_cards_are_charged_with_surcharge_and_flagged()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $wallet = $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 2])
+            ->assertOk();
+
+        // 1 normal (10) + 2 especiales (12.50 c/u) = 35.
+        $this->assertEquals(65.0, (float) $wallet->fresh()->balance);
+        $this->assertEquals(2, BingoCard::where('room_id', $room->id)->where('is_special', true)->count());
+        $this->assertEquals(3, BingoCard::where('room_id', $room->id)->count());
+
+        // El lote guarda el importe realmente cobrado (base del reembolso).
+        $lot = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->first();
+        $this->assertEquals(35.0, (float) $lot->sale_amount);
+        // Detalle por lote para métricas.
+        $this->assertSame(2, (int) $lot->special_count);
+        $this->assertEquals(5.0, (float) $lot->special_surcharge_amount);
+        $this->assertSame(0, (int) $lot->custom_count);
+        $this->assertEquals(0.0, (float) $lot->custom_surcharge_amount);
+    }
+
+    /** @test */
+    public function player_special_cards_respect_room_rules()
+    {
+        $player = $this->makePlayer();
+        $this->makeWallet($player, 500);
+
+        $closed = $this->makeRoom();
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$closed->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 1])
+            ->assertStatus(403)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_NOT_ALLOWED');
+
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2]);
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1, 'special_count' => 2])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_COUNT');
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3, 'special_count' => 3])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
+
+        // El tope es por jugador y sala: 2 ya comprados + 1 más no entra.
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 2])
+            ->assertOk();
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_SPECIAL_EXCEED_LIMIT');
+    }
+
+    /** @test */
+    public function player_spending_limits_and_self_exclusion_block_purchases_and_feed_metrics()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 500);
+        $buy = fn (int $n) => $this->actingAs($player)->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => $n]);
+
+        // Primer límite: rige de inmediato.
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 25])
+            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending', null);
+
+        $buy(2)->assertOk();
+        $this->actingAs($player)->getJson('/bingo/responsible-gaming/data')
+            ->assertOk()->assertJsonPath('spent.daily', 20);
+
+        // 20 + 10 supera el límite de 25 → se rechaza y queda como venta perdida.
+        $buy(1)->assertStatus(422)->assertJsonPath('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED');
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('error_code', 'BINGO_SPENDING_LIMIT_EXCEEDED')->count());
+
+        // Subir el límite espera el enfriamiento (sigue bloqueado); bajarlo rige ya.
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 100])
+            ->assertOk()->assertJsonPath('limits.daily', 25)->assertJsonPath('pending.daily', 100);
+        $buy(1)->assertStatus(422);
+        $this->actingAs($player)->putJson('/bingo/responsible-gaming/limits', ['daily' => 15])
+            ->assertOk()->assertJsonPath('limits.daily', 15)->assertJsonPath('pending', null);
+
+        // Autoexclusión: bloquea y no se puede acortar.
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 30])->assertOk();
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 1])->assertOk();
+        $until = \App\Models\PlayerGamingLimit::where('user_id', $player->id)->value('self_excluded_until');
+        $this->assertTrue(\Illuminate\Support\Carbon::parse($until)->greaterThan(now()->addDays(29)));
+        $buy(1)->assertStatus(403)->assertJsonPath('error_code', 'BINGO_SELF_EXCLUDED');
+        $this->actingAs($player)->postJson('/bingo/responsible-gaming/self-exclude', ['days' => 5])->assertStatus(422);
+
+        // Métricas globales.
+        $this->actingAs($this->makeAdmin())->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('responsible_gaming.players_with_limits', 1)
+            ->assertJsonPath('responsible_gaming.with_daily', 1)
+            ->assertJsonPath('responsible_gaming.self_excluded_now', 1)
+            ->assertJsonPath('responsible_gaming.blocked_by_limit', 2)
+            ->assertJsonPath('responsible_gaming.blocked_by_exclusion', 1);
+    }
+
     // ─── Sorteo / números cantados ──────────────────────────────────────────────
 
     /** @test */
@@ -1102,6 +987,180 @@ class BingoTest extends TestCase
         $response->assertStatus(422);
         // Laravel humaniza el nombre del atributo en el mensaje: "card_count" -> "card count".
         $this->assertStringContainsString('card count', $response->json('message') ?? '');
+    }
+
+    /** @test */
+    public function purchases_store_channel_and_ip_and_flag_shared_ips()
+    {
+        $room = $this->makeRoom();
+        $players = [$this->makePlayer(), $this->makePlayer(), $this->makePlayer()];
+
+        foreach ($players as $i => $p) {
+            $this->makeWallet($p, 100);
+            $headers = $i === 0 ? ['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Mobile'] : ['User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64)'];
+            $this->actingAs($p)
+                ->withHeaders($headers)
+                ->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+                ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+                ->assertOk();
+        }
+
+        $lots = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->get();
+        $this->assertEqualsCanonicalizing(['mobile', 'web', 'web'], $lots->pluck('channel')->all());
+        $this->assertSame('203.0.113.7', $lots->first()->purchase_ip);
+
+        $res = $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/funnel")
+            ->assertOk()
+            ->assertJsonPath('channels.shared_ips', 1);
+        $this->assertSame(['mobile', 'web'], collect($res->json('channels.by_channel'))->pluck('channel')->sort()->values()->all());
+        // Por sala no se entrega el detalle de IPs.
+        $this->assertSame([], $res->json('channels.shared_ip_detail'));
+
+        // El reporte global sí lo muestra, enmascarado.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('channels.shared_ip_detail.0.ip', '203.0.113.x')
+            ->assertJsonPath('channels.shared_ip_detail.0.users', 3);
+    }
+
+    /** @test */
+    public function rejected_purchases_are_recorded_as_attempts_without_changing_the_error()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 5);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 3])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE');
+
+        $attempt = \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::where('room_id', $room->id)->first();
+        $this->assertNotNull($attempt);
+        $this->assertSame('BINGO_CARD_INSUFFICIENT_BALANCE', $attempt->error_code);
+        $this->assertSame(3, (int) $attempt->card_count);
+        $this->assertEquals(30.0, (float) $attempt->required_amount);
+        $this->assertEquals(5.0, (float) $attempt->wallet_balance);
+        $this->assertEquals(0, BingoCard::where('room_id', $room->id)->count());
+    }
+
+    /** @test */
+    public function retrying_a_purchase_with_the_same_idempotency_key_returns_the_first_result_without_charging_again()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+        $url = "/bingo/game-rooms/{$room->hashed_id}/player-buy";
+        $headers = ['Idempotency-Key' => 'intento-compra-0001'];
+
+        $first = $this->actingAs($player)->postJson($url, ['card_count' => 2], $headers)->assertOk();
+        $balanceAfter = (float) $wallet->fresh()->balance;
+        $lots = \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->count();
+
+        // Pasada la ventana corta de la huella de compra (5 s), el reintento de una respuesta perdida repite la clave.
+        $this->travel(10)->seconds();
+
+        $retry = $this->actingAs($player)->postJson($url, ['card_count' => 2], $headers);
+        $retry->assertOk();
+        $this->assertSame($balanceAfter, (float) $wallet->fresh()->balance, 'No se cobra de nuevo.');
+        $this->assertSame($lots, \App\Domains\Games\Bingo\Models\Card\BingoCardLot::where('room_id', $room->id)->count());
+        $this->assertSame($first->json('card_count'), $retry->json('card_count'));
+    }
+
+    /** @test */
+    public function room_players_metrics_report_ltv_and_new_vs_returning()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $res = $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/players/metrics")
+            ->assertOk()
+            ->assertJsonPath('summary.players', 1)
+            ->assertJsonPath('summary.new_players', 1)
+            ->assertJsonPath('summary.returning_players', 0)
+            ->assertJsonPath('summary.spent_usd', 20)
+            ->assertJsonPath('summary.net_usd', 20)
+            ->assertJsonPath('top_players.0.cards', 2)
+            ->assertJsonPath('top_players.0.username', $player->username);
+
+        // Nunca se expone contacto del jugador.
+        $this->assertArrayNotHasKey('email', $res->json('top_players.0'));
+        $this->assertArrayNotHasKey('phone_number', $res->json('top_players.0'));
+    }
+
+    /** @test */
+    public function room_purchase_attempts_group_by_reason_and_count_recovered_players()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 5);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertStatus(422);
+
+        // Recarga y compra: queda como jugador recuperado.
+        $wallet->update(['balance' => 100]);
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2])
+            ->assertOk();
+
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/purchase-attempts")
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('users', 1)
+            ->assertJsonPath('recovered_users', 1)
+            ->assertJsonPath('by_code.0.error_code', 'BINGO_CARD_INSUFFICIENT_BALANCE')
+            ->assertJsonPath('by_code.0.pct', 100);
+    }
+
+    /** @test */
+    public function room_stats_snapshot_includes_sales_metrics()
+    {
+        config(['bingo.special_card_surcharge_pct' => 25]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom([], ['allow_special_card' => true, 'max_special_cards' => 2, 'max_cards_to_start' => 10]);
+        $this->makeWallet($player, 100);
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 2, 'special_count' => 1])
+            ->assertOk();
+
+        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
+
+        $this->assertSame(10, (int) $stat->capacity_cards);
+        $this->assertEquals(20.0, (float) $stat->occupancy_pct);
+        $this->assertSame(1, (int) $stat->buyers);
+        $this->assertSame(1, (int) $stat->new_players);
+        $this->assertSame(0, (int) $stat->returning_players);
+        $this->assertEquals(22.5, (float) $stat->avg_ticket_usd);
+        $this->assertEquals(2.5, (float) $stat->surcharge_usd);
+        $this->assertEquals(0.0, (float) $stat->refunded_usd);
+
+        // El endpoint existente /stats lo entrega.
+        $this->actingAs($this->makeAdmin())
+            ->getJson("/bingo-rooms/{$room->hashed_id}/stats")
+            ->assertOk()
+            ->assertJsonPath('buyers', 1)
+            ->assertJsonPath('capacity_cards', 10);
+
+        // Y el reporte global agrega las salas cerradas del rango.
+        $this->actingAs($this->makeAdmin())
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('rooms.rooms', 1)
+            ->assertJsonPath('rooms.avg_occupancy_pct', 20)
+            ->assertJsonPath('rooms.new_players', 1)
+            ->assertJsonPath('rooms.surcharge_usd', 2.5);
     }
 
     public function test_only_superadmin_can_void_a_started_draw() : void
