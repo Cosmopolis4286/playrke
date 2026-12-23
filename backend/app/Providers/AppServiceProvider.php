@@ -83,6 +83,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(40)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
         });
 
+        // Stop: se guarda cada categoría mientras se escribe; 90/min por jugador y
+        // ronda cubre escritura rápida con 8 categorías sin dejar pasar el spam.
+        RateLimiter::for('stop-answer', function(Request $request) {
+            return Limit::perMinute(90)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('roundId'));
+        });
+
         RateLimiter::for('trivia-power-up', function(Request $request) {
             return Limit::perMinute(20)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
         });

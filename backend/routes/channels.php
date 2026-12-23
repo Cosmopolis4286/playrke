@@ -76,6 +76,15 @@ Broadcast::channel('trivia.game.{gameId}', function($user, $gameId) {
     return app(\App\Domains\Games\Trivia\Services\TriviaRoomAccess::class)->canAccessGame($user, (string) $gameId);
 });
 
+// Stop en vivo: solo los jugadores de la partida y su anfitrión (las respuestas
+// de todos viajan por aquí al cerrar cada ronda).
+Broadcast::channel('stop.game.{gameId}', function($user, $gameId) {
+    return \App\Domains\Games\Stop\Models\StopPlayer::query()->where(['game_id' => $gameId, 'user_id' => $user->id])->exists()
+        || \App\Domains\Games\Stop\Models\StopRoom::query()
+            ->whereIn('id', \App\Domains\Games\Stop\Models\StopGame::query()->where('id', $gameId)->select('room_id'))
+            ->where('host_id', $user->id)->exists();
+});
+
 // Canal privado de resultados individuales de Trivia (solo el propio jugador)
 Broadcast::channel('trivia.player.{userId}', function($user, $userId) {
     return (string) $user->id === (string) $userId;

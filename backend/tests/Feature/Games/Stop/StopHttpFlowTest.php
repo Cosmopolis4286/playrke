@@ -1,0 +1,189 @@
+<?php
+
+namespace Tests\Feature\Games\Stop;
+
+use App\Domains\Games\Stop\Models\StopCategory;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopRound;
+use App\Domains\Games\Stop\Models\StopWord;
+use App\Domains\Games\Stop\Services\StopGameRunner;
+use App\Domains\Games\Stop\Services\StopWordNormalizer;
+use App\Events\Games\Stop\StopGameFinished;
+use App\Events\Games\Stop\StopRoundClosed;
+use App\Events\Games\Stop\StopRoundStarted;
+use App\Events\Games\Stop\StopStopPressed;
+use App\Http\Middleware\RoleMiddleware;
+use App\Jobs\Games\Stop\AdvanceStopGame;
+use App\Jobs\Games\Stop\CloseStopRound;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/** Flujo HTTP + tiempo real + jobs de Stop con reloj controlado (travelTo). */
+class StopHttpFlowTest extends TestCase
+{
+    use RefreshDatabase;
+    private string $code;
+    private string $gameId;
+    private User $guest;
+
+    private User $host;
+
+    protected function setUp() : void
+    {
+        parent::setUp();
+        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending']);
+        Queue::fake();
+        Event::fake([StopRoundStarted::class, StopStopPressed::class, StopRoundClosed::class, StopGameFinished::class]);
+        $this->withoutMiddleware(RoleMiddleware::class);
+
+        foreach (['Nombre', 'Animal', 'Ciudad'] as $name) {
+            StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
+        }
+        $this->host = User::factory()->create();
+        $this->guest = User::factory()->create();
+    }
+
+    #[Test]
+    public function a_game_runs_from_the_lobby_to_the_final_ranking() : void
+    {
+        $this->lobby(rounds: 2);
+        $this->actingAs($this->guest)->postJson(route('stop.games.start', $this->gameId))->assertForbidden();
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+
+        Event::assertDispatched(StopRoundStarted::class, fn ($e) => $e->payload['round']['number'] === 1 && count($e->payload['round']['categories']) === 3);
+        Queue::assertPushed(CloseStopRound::class, 1);
+
+        for ($n = 1; $n <= 2; $n++) {
+            $round = StopRound::where('game_id', $this->gameId)->where('number', $n)->firstOrFail();
+            $this->travelTo($round->started_at->addSeconds(5));
+            $this->fillAnswers($round, $this->host, 'ala');
+            $this->fillAnswers($round, $this->guest, 'ola');
+
+            $this->actingAs($this->host)->postJson(route('stop.rounds.stop', $round->id))->assertOk();
+            $this->actingAs($this->guest)->postJson(route('stop.rounds.stop', $round->id))->assertStatus(409);
+            Event::assertDispatched(StopStopPressed::class);
+
+            $this->travelTo($round->refresh()->grace_ends_at->addSeconds(2));
+            app(StopGameRunner::class)->closeRound($round->id);
+            app(StopGameRunner::class)->closeRound($round->id); // duplicado: no repite el aviso
+
+            Queue::assertPushed(AdvanceStopGame::class, fn ($job) => $job->afterRound === $n);
+            app(StopGameRunner::class)->advance($this->gameId, $n);
+            app(StopGameRunner::class)->advance($this->gameId, $n); // duplicado: ignorado
+        }
+
+        Event::assertDispatchedTimes(StopRoundClosed::class, 2);
+        Event::assertDispatchedTimes(StopRoundStarted::class, 2);
+        Event::assertDispatchedTimes(StopGameFinished::class, 1);
+        Event::assertDispatched(StopRoundClosed::class, function(StopRoundClosed $e) {
+            $texts = collect($e->payload['answers'])->pluck('text')->all();
+
+            return $e->payload['stopper_id'] === (string) $this->host->id && count($texts) === 6;
+        });
+        $this->assertSame('finished', StopGame::find($this->gameId)->status);
+    }
+
+    #[Test]
+    public function other_players_answers_stay_hidden_until_the_round_closes() : void
+    {
+        $this->lobby(rounds: 1);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+        $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
+        $this->travelTo($round->started_at->addSeconds(5));
+        $this->fillAnswers($round, $this->guest, 'ola');
+        $this->fillAnswers($round, $this->host, 'ala');
+
+        $open = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->assertOk()->json();
+        $this->assertCount(3, (array) $open['my_answers']);
+        $this->assertNull($open['reveal']);
+        $this->assertStringNotContainsString('ola', json_encode($open));
+
+        $this->travelTo($round->ends_at->addSeconds(2));
+        app(StopGameRunner::class)->closeRound($round->id);
+
+        $closed = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->json();
+        $this->assertCount(6, $closed['reveal']['answers']);
+    }
+
+    #[Test]
+    public function outsiders_cannot_read_a_game_or_answer_and_bad_codes_are_404() : void
+    {
+        $this->lobby(rounds: 1);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+        $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
+        $this->travelTo($round->started_at->addSeconds(5));
+        $outsider = User::factory()->create();
+
+        $this->actingAs($outsider)->getJson(route('stop.games.show', $this->gameId))->assertForbidden();
+        $this->actingAs($outsider)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => $round->category_ids[0], 'text' => 'x'])
+            ->assertStatus(403)->assertJson(['success' => false]);
+        $this->actingAs($outsider)->postJson(route('stop.games.join'), ['code' => 'NOEXISTE'])->assertNotFound();
+        $this->actingAs($this->host)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => 'otra', 'text' => 'x'])->assertStatus(422);
+    }
+
+    #[Test]
+    public function the_queued_jobs_are_safe_to_run_early_twice_or_out_of_order() : void
+    {
+        $this->lobby(rounds: 2);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+        $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
+        $runner = app(StopGameRunner::class);
+
+        // Antes del plazo: no cierra ni rompe.
+        $this->travelTo($round->started_at->addSeconds(5));
+        (new CloseStopRound((string) $round->id))->handle($runner);
+        $this->assertSame('open', $round->refresh()->status);
+
+        // Vencido: cierra una sola vez aunque el job corra dos veces.
+        $this->travelTo($round->ends_at->addSeconds(2));
+        (new CloseStopRound((string) $round->id))->handle($runner);
+        (new CloseStopRound((string) $round->id))->handle($runner);
+        Event::assertDispatchedTimes(StopRoundClosed::class, 1);
+
+        // Avance duplicado o de una ronda ya superada: una sola ronda nueva.
+        (new AdvanceStopGame($this->gameId, 1))->handle($runner);
+        (new AdvanceStopGame($this->gameId, 1))->handle($runner);
+        $this->assertSame(2, StopRound::where('game_id', $this->gameId)->count());
+    }
+
+    #[Test]
+    public function the_routes_do_not_exist_while_stop_is_disabled() : void
+    {
+        config(['stop.enabled' => false]);
+
+        $this->actingAs($this->host)->postJson(route('stop.games.join'), ['code' => 'ABC'])->assertNotFound();
+    }
+
+    /** Escribe una palabra distinta por categoría ("{letra}{sufijo}") y la aprueba en el diccionario. */
+    private function fillAnswers(StopRound $round, User $user, string $suffix) : void
+    {
+        foreach ($round->category_ids as $categoryId) {
+            $word = $round->letter . $suffix;
+            StopWord::firstOrCreate(
+                ['category_id' => $categoryId, 'word' => StopWordNormalizer::normalize($word)],
+                ['letter' => $round->letter, 'status' => 'approved'],
+            );
+            $this->actingAs($user)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => (string) $categoryId, 'text' => $word])->assertOk();
+        }
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    private function lobby(int $rounds) : void
+    {
+        $created = $this->actingAs($this->host)->postJson(route('stop.games.store'), [
+            'title' => 'Stop de prueba', 'rounds_count' => $rounds, 'categories_per_round' => 3, 'round_seconds' => 30,
+        ])->assertCreated()->json();
+        $this->gameId = $created['game_id'];
+        $this->code = $created['code'];
+
+        foreach ([$this->host, $this->guest] as $user) {
+            $this->actingAs($user)->postJson(route('stop.games.join'), ['code' => strtolower($this->code)])->assertOk();
+        }
+    }
+}

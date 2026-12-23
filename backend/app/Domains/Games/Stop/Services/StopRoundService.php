@@ -38,7 +38,7 @@ final class StopRoundService
      * Valida y puntúa la ronda una vez vencido su plazo (reloj o margen tras
      * STOP). Idempotente: una segunda llamada devuelve el mismo resumen.
      *
-     * @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int}
+     * @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int, already_closed: bool}
      */
     public function closeRound(string $roundId, ?CarbonInterface $now = null) : array
     {
@@ -100,7 +100,7 @@ final class StopRoundService
                 'stop_adjustment' => $scored['stop_adjustment'],
             ]);
 
-            return ['round_id' => (string) $round->id, 'totals' => $scored['totals'], 'stopper_id' => $stopper, 'stop_adjustment' => $scored['stop_adjustment']];
+            return ['round_id' => (string) $round->id, 'totals' => $scored['totals'], 'stopper_id' => $stopper, 'stop_adjustment' => $scored['stop_adjustment'], 'already_closed' => false];
         });
     }
 
@@ -240,7 +240,7 @@ final class StopRoundService
         };
     }
 
-    /** @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int} */
+    /** @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int, already_closed: bool} */
     private function summary(StopRound $round) : array
     {
         $totals = StopPlayer::query()->where('game_id', $round->game_id)->pluck('user_id')->mapWithKeys(fn ($id) => [(string) $id => 0])->all();
@@ -253,6 +253,6 @@ final class StopRoundService
             $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
         }
 
-        return ['round_id' => (string) $round->id, 'totals' => $totals, 'stopper_id' => $stopper, 'stop_adjustment' => (int) $round->stop_adjustment];
+        return ['round_id' => (string) $round->id, 'totals' => $totals, 'stopper_id' => $stopper, 'stop_adjustment' => (int) $round->stop_adjustment, 'already_closed' => true];
     }
 }

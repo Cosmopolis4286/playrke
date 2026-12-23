@@ -44,6 +44,7 @@ require __DIR__ . '/modules/external-players.php';
 require __DIR__ . '/modules/games.php';
 require __DIR__ . '/modules/games/bingo.php';
 // module:<key> — apagado desde el panel de módulos, bloquea también las rutas.
+Route::middleware(\App\Http\Middleware\EnsureStopEnabled::class)->group(__DIR__ . '/modules/games/stop.php');
 Route::middleware('module:games_trivia')->group(__DIR__ . '/modules/games/trivia.php');
 require __DIR__ . '/modules/app-parameters.php';
 require __DIR__ . '/modules/exchange-rate.php';

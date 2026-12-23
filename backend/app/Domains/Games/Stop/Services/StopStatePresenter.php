@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Enums\StopRoundStatus;
+use App\Domains\Games\Stop\Models\StopAnswer;
+use App\Domains\Games\Stop\Models\StopCategory;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRound;
+use App\Models\User;
+use Carbon\CarbonInterface;
+
+/**
+ * Datos de Stop para el cliente (HTTP y tiempo real). Regla de privacidad:
+ * mientras la ronda no cierra, un jugador solo ve sus propias respuestas; la
+ * revisión con las de todos sale únicamente con la ronda cerrada.
+ */
+final class StopStatePresenter
+{
+    /**
+     * Revisión de una ronda cerrada: respuestas de todos con su resultado y puntos.
+     *
+     * @param array<string, int> $roundTotals
+     *
+     * @return array<string, mixed>
+     */
+    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment) : array
+    {
+        $names = $this->playerNames((string) $round->game_id);
+
+        return [
+            'round' => $this->round($round),
+            'stopper_id' => $stopperId,
+            'stop_adjustment' => $stopAdjustment,
+            'round_totals' => $roundTotals,
+            'standings' => $this->standings((string) $round->game_id),
+            'answers' => StopAnswer::query()->where('round_id', $round->id)->get()->map(fn (StopAnswer $a) => [
+                'user_id' => (string) $a->user_id,
+                'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
+                'category_id' => (string) $a->category_id,
+                'text' => $a->raw,
+                'status' => $a->status,
+                'points' => $a->points,
+            ])->all(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function round(StopRound $round) : array
+    {
+        $names = StopCategory::query()->whereIn('id', $round->category_ids)->pluck('name', 'id');
+
+        return [
+            'id' => (string) $round->id,
+            'number' => $round->number,
+            'letter' => $round->letter,
+            'status' => $round->status,
+            'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => $names[$id] ?? ''], $round->category_ids),
+            'started_at_ms' => $this->ms($round->started_at),
+            'ends_at_ms' => $this->ms($round->ends_at),
+            'grace_ends_at_ms' => $round->grace_ends_at ? $this->ms($round->grace_ends_at) : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function snapshot(StopGame $game, string $userId, CarbonInterface $now) : array
+    {
+        $round = StopRound::query()->where('game_id', $game->id)->orderByDesc('number')->first();
+
+        $snapshot = [
+            'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round],
+            'standings' => $this->standings((string) $game->id),
+            'server_now_ms' => $this->ms($now),
+            'round' => $round ? $this->round($round) : null,
+            'my_answers' => (object) [],
+            'reveal' => null,
+        ];
+
+        if ($round) {
+            $snapshot['my_answers'] = (object) StopAnswer::query()
+                ->where(['round_id' => $round->id, 'user_id' => $userId])->pluck('raw', 'category_id')->all();
+
+            if ($round->status === StopRoundStatus::CLOSED->value) {
+                $totals = StopAnswer::query()->where('round_id', $round->id)->selectRaw('user_id, SUM(points) as pts')->groupBy('user_id')->pluck('pts', 'user_id')
+                    ->map(fn ($v) => (int) $v)->all();
+                if ($round->stopped_by_user_id) {
+                    $stopper = (string) $round->stopped_by_user_id;
+                    $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
+                }
+                $snapshot['reveal'] = $this->reveal($round, $totals, $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null, (int) $round->stop_adjustment);
+            }
+        }
+
+        return $snapshot;
+    }
+
+    /** @return list<array{user_id: string, name: string, total_score: int, position: ?int}> */
+    public function standings(string $gameId) : array
+    {
+        $names = $this->playerNames($gameId);
+
+        return StopPlayer::query()->where('game_id', $gameId)->orderByDesc('total_score')->get()
+            ->map(fn (StopPlayer $p) => [
+                'user_id' => (string) $p->user_id,
+                'name' => $names[(string) $p->user_id] ?? 'Jugador',
+                'total_score' => $p->total_score,
+                'position' => $p->position,
+            ])->all();
+    }
+
+    private function ms(CarbonInterface $time) : int
+    {
+        return (int) round($time->getPreciseTimestamp(3));
+    }
+
+    /** @return array<string, string> */
+    private function playerNames(string $gameId) : array
+    {
+        $ids = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->all();
+
+        return User::query()->whereIn('id', $ids)->get()->mapWithKeys(fn (User $u) => [
+            (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
+        ])->all();
+    }
+}
