@@ -845,6 +845,8 @@ final class TriviaGameController extends Controller
                 'hostId' => $roomDto->hostId,
                 'status' => $roomDto->status,
                 'maxPlayers' => $roomDto->maxPlayers,
+                // Jugadores necesarios para iniciar (sin contar al anfitrión); 1 si no hay mínimo especial.
+                'minPlayers' => app(\App\Domains\Games\Trivia\Services\TriviaRoomRules::class)->minPlayers($room),
                 'currentPlayers' => count($initialPlayers),
                 'questionCount' => $room->question_count,
                 'timePerQuestion' => $room->time_per_question,

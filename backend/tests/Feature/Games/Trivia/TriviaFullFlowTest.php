@@ -45,6 +45,10 @@ class TriviaFullFlowTest extends TestCase
 
     public function test_players_pay_entry_play_and_the_winner_gets_the_prize() : void
     {
+        // Este test cubre el flujo de dinero con dos jugadores; el mínimo de jugadores con premio
+        // tiene sus propias pruebas (TriviaMinPlayersTest).
+        config(['trivia.game.min_players_with_prize' => 2]);
+
         $currency = Currency::firstOrCreate(['iso_code' => 'USD'], ['name' => 'Dollar', 'type' => 'FIAT']);
         [$winner, $winnerWallet] = $this->playerWithWallet($currency, 100.0);
         [$loser, $loserWallet] = $this->playerWithWallet($currency, 100.0);

@@ -150,6 +150,14 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 
 ---
 
+## Mínimo de jugadores y anfitrión
+
+- **Mínimo para iniciar** (`TriviaRoomRules::minPlayers`, sin contar al anfitrión): 1 en salas sin premio (`trivia.game.min_players`) y 3 en salas con premio garantizado, de sponsor o pozo (`trivia.game.min_players_with_prize`, env `TRIVIA_MIN_PLAYERS_WITH_PRIZE`). Evita que un jugador (o dos cuentas de la misma persona) cobre un premio en solitario.
+- **Inicio manual:** `StartGameAction` responde 422 («Se necesitan al menos N jugadores…») y la sala sigue en espera.
+- **Inicio programado:** `trivia:start-scheduled-rooms` deja la sala en espera mientras no llegue al mínimo; si se completa arranca sola, y si no, `trivia:cancel-stale-rooms` la cancela y reembolsa a los 30 min.
+- **El anfitrión no puede jugar su propia sala** (`JoinRoomAction` responde 403 antes de cobrar nada). Un admin que no sea el anfitrión sí puede inscribirse.
+- La sala de espera muestra el mínimo (`room.minPlayers`) cuando es mayor que 1.
+
 ## Reglas de no-filtración de respuestas
 
 - El detalle de una partida (`GET /trivia/games/{id}`) solo muestra las preguntas ya **cerradas** mientras la partida sigue en curso; con la pregunta abierta no aparece ni su texto ni `correct_option_index`. Al terminar (`finished`/`cancelled`) se ve el detalle completo. La regla vale también para admin (el anfitrión puede ser jugador de su sala).

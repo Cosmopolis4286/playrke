@@ -14,6 +14,8 @@ return [
         'default_question_count' => 10,
         'default_time_per_question' => 15, // segundos
         'min_players' => 1,
+        // Salas con premio (garantizado, de sponsor o pozo): mínimo de jugadores (sin contar al anfitrión) para iniciar.
+        'min_players_with_prize' => (int) env('TRIVIA_MIN_PLAYERS_WITH_PRIZE', 3),
         'max_players' => 1000,
         'max_response_time' => 30, // segundos
 

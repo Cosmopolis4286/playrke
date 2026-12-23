@@ -39,6 +39,14 @@ final class TriviaRoomException extends DomainException
         return new self('Las salas Battle son gratuitas: no pueden tener cuota de entrada, premio ni aporte de sponsor.', 422);
     }
 
+    /**
+     * El anfitrión de una sala no puede jugarla: organiza el concurso y podría quedarse con el premio.
+     */
+    public static function hostCannotPlay() : self
+    {
+        return new self('El anfitrión de la sala no puede participar como jugador.', 403);
+    }
+
     public static function insufficientBalance(string $symbol, float $chargeAmount) : self
     {
         return new self("Saldo insuficiente. Se requieren {$symbol} {$chargeAmount}.", 422);
@@ -71,9 +79,6 @@ final class TriviaRoomException extends DomainException
         return new self('No tienes una billetera activa para pagar la entrada de esta sala.', 422);
     }
 
-    /**
-     * No hay jugadores registrados en la sala al intentar iniciar el juego.
-     */
     public static function noPlayersRegistered() : self
     {
         return new self('No hay jugadores registrados en la sala.', 422);
@@ -86,6 +91,17 @@ final class TriviaRoomException extends DomainException
     public static function notEditableWhileActive() : self
     {
         return new self('No se puede modificar una sala activa', 409);
+    }
+
+    /**
+     * No hay jugadores registrados en la sala al intentar iniciar el juego.
+     */
+    /**
+     * La sala no alcanza el mínimo de jugadores para iniciar.
+     */
+    public static function notEnoughPlayers(int $required, int $current) : self
+    {
+        return new self("Se necesitan al menos {$required} jugadores para iniciar esta sala (hay {$current}).", 422);
     }
 
     /**

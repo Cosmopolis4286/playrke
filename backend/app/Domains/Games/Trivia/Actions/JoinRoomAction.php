@@ -94,6 +94,11 @@ class JoinRoomAction
                 throw TriviaRoomException::notJoinable();
             }
 
+            // El anfitrión organiza el concurso: no puede jugarlo (antes de cobrar nada).
+            if ((string) $room->host_id === $playerId) {
+                throw TriviaRoomException::hostCannotPlay();
+            }
+
             if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
                 $alreadyJoinedInRace = true;
 
