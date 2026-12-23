@@ -23,6 +23,8 @@ use App\Http\Controllers\Roles\RoleController;
 use App\Http\Controllers\Roles\SidebarMenuVisibilityController;
 use App\Http\Controllers\Growth\AcquisitionController;
 use App\Http\Controllers\Growth\DepositFunnelController;
+use App\Http\Controllers\Growth\ReferralConversionController;
+use App\Http\Controllers\Growth\RetentionController;
 use App\Http\Controllers\Growth\ReviewSlaController;
 use App\Http\Controllers\Growth\WalletLiabilityController;
 use App\Http\Controllers\Security\SecurityEventsController;
@@ -600,5 +602,17 @@ Route::middleware('auth')->group(function() {
     Route::middleware('multiPermission:kyc.view,wallet.movements.manage')->group(function() {
         Route::get('admin/review-sla-page', [ReviewSlaController::class, 'page'])->name('admin.review-sla.page');
         Route::get('admin/review-sla', [ReviewSlaController::class, 'overview'])->name('admin.review-sla');
+    });
+
+    /*
+     * =========================================================
+     * RETENCIÓN y CONVERSIÓN DE REFERIDOS (users.view)
+     * =========================================================
+     */
+    Route::middleware('multiPermission:users.view')->group(function() {
+        Route::get('admin/retention-page', [RetentionController::class, 'page'])->name('admin.retention.page');
+        Route::get('admin/retention', [RetentionController::class, 'overview'])->name('admin.retention');
+        Route::get('admin/referrals-page', [ReferralConversionController::class, 'page'])->name('admin.referrals.page');
+        Route::get('admin/referrals/overview', [ReferralConversionController::class, 'overview'])->name('admin.referrals.overview');
     });
 });

@@ -421,6 +421,18 @@ class SidebarMenuService
                     'permission' => 'audit.view',
                     'group' => 'Monitoreo',
                 ],
+                'retention' => [
+                    'title' => 'Retención',
+                    'route' => 'admin.retention.page',
+                    'permission' => 'users.view',
+                    'group' => 'Monitoreo',
+                ],
+                'referral_conversion' => [
+                    'title' => 'Referidos',
+                    'route' => 'admin.referrals.page',
+                    'permission' => 'users.view',
+                    'group' => 'Monitoreo',
+                ],
                 'wallet_liability' => [
                     'title' => 'Pasivo de billeteras',
                     'route' => 'admin.wallets.liability.page',
