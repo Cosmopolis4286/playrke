@@ -166,3 +166,19 @@ export interface TriviaPeakHoursMetrics {
   /** [día de la semana 0=domingo][hora 0-23] = inscripciones */
   heatmap: number[][]
 }
+
+export interface TriviaResponsibleGamingMetrics {
+  range: TriviaRange
+  players_with_limits: number
+  self_excluded_now: number
+  blocked: {
+    total: number
+    users: number
+    by_reason: { self_excluded: number; limit_exceeded: number }
+    by_period: { daily: number; weekly: number; monthly: number }
+    amount_usd: number
+  }
+  paid_joins: number
+  /** Inscripciones frenadas sobre (frenadas + de pago), en %. */
+  blocked_pct: number | null
+}

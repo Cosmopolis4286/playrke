@@ -206,6 +206,8 @@ export interface ResponsibleGamingSummary {
 export interface ResponsibleGamingState {
   limits: Record<'daily' | 'weekly' | 'monthly', number | null>
   spent: Record<'daily' | 'weekly' | 'monthly', number>
+  /** Desglose del gasto por juego (Bingo + Trivia). */
+  spent_by_game?: Record<'daily' | 'weekly' | 'monthly', { bingo: number; trivia: number }>
   pending: Partial<Record<'daily' | 'weekly' | 'monthly', number | null>> | null
   pending_effective_at: string | null
   self_excluded_until: string | null

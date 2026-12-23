@@ -8,9 +8,9 @@ import { useResponsibleGaming } from '@js/composables/games/bingo/player/useResp
 import { fmt } from '@js/composables/games/bingo/room/useBingoRoomFormatters'
 import { RG_PERIOD_LABELS } from '@js/types/games/bingo/report/player-metrics'
 
-defineProps<{ title?: string }>()
+const props = defineProps<{ title?: string; basePath?: string }>()
 
-const { state, loading, saving, error, message, load, setLimit, selfExclude } = useResponsibleGaming()
+const { state, loading, saving, error, message, load, setLimit, selfExclude } = useResponsibleGaming(props.basePath)
 const periods = ['daily', 'weekly', 'monthly'] as const
 const draft = reactive<Record<'daily' | 'weekly' | 'monthly', string>>({ daily: '', weekly: '', monthly: '' })
 
@@ -36,7 +36,7 @@ function day(value: string | null): string {
       Juego responsable
     </h4>
     <p class="text-muted">
-      Pon un tope a lo que gastas comprando cartones. Bajar un límite se aplica de inmediato; subirlo o quitarlo se aplica a las 24 h.
+      Pon un tope a lo que gastas comprando cartones de Bingo y entrando a salas de pago de Trivia (el tope es uno solo para ambos juegos). Bajar un límite se aplica de inmediato; subirlo o quitarlo se aplica a las 24 h.
     </p>
 
     <div v-if="loading" class="text-muted">
@@ -44,7 +44,7 @@ function day(value: string | null): string {
     </div>
     <template v-else-if="state">
       <div v-if="state.self_excluded_until" class="alert alert-warning">
-        Estás autoexcluido: no puedes comprar cartones hasta el {{ day(state.self_excluded_until) }}.
+        Estás autoexcluido: no puedes comprar cartones ni entrar a salas de pago de Trivia hasta el {{ day(state.self_excluded_until) }}.
       </div>
       <div v-if="message" class="alert alert-success py-2">
         {{ message }}
@@ -65,6 +65,9 @@ function day(value: string | null): string {
               <strong>{{ RG_PERIOD_LABELS[p] }}</strong>
               <div class="small text-muted">
                 Llevas {{ fmt.currency(state.spent[p]) }}
+              </div>
+              <div v-if="state.spent_by_game?.[p]" class="small text-muted">
+                Bingo {{ fmt.currency(state.spent_by_game[p].bingo) }} · Trivia {{ fmt.currency(state.spent_by_game[p].trivia) }}
               </div>
             </div>
             <div class="col-8 col-md-5">
@@ -103,7 +106,7 @@ function day(value: string | null): string {
         </div>
         <div class="card-body">
           <p class="text-muted">
-            Bloquea tus compras de cartones durante un tiempo. No se puede acortar una vez activada.
+            Bloquea tus compras de cartones y tus inscripciones a salas de pago de Trivia durante un tiempo. No se puede acortar una vez activada.
           </p>
           <button
             v-for="d in state.exclusion_days"

@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import backendClient from '@js/plugins/axios'
 import type {
   TriviaAntiCheatMetrics, TriviaDifficultyMetrics, TriviaDisputesMetrics, TriviaEconomyMetrics, TriviaFunnelMetrics,
-  TriviaLatencyMetrics, TriviaPeakHoursMetrics, TriviaPowerUpsMetrics, TriviaQuestionsMetrics, TriviaRetentionMetrics
+  TriviaLatencyMetrics, TriviaPeakHoursMetrics, TriviaPowerUpsMetrics, TriviaQuestionsMetrics, TriviaResponsibleGamingMetrics, TriviaRetentionMetrics
 } from '@js/types/games/trivia/metrics'
 
 /** Métricas de Trivia: cada bloque se carga por separado y falla sin ocultar a los demás. */
@@ -17,10 +17,11 @@ export function useTriviaMetrics() {
   const difficulty = ref<TriviaDifficultyMetrics | null>(null)
   const latency = ref<TriviaLatencyMetrics | null>(null)
   const peakHours = ref<TriviaPeakHoursMetrics | null>(null)
+  const responsibleGaming = ref<TriviaResponsibleGamingMetrics | null>(null)
   const loading = ref(false)
   const errors = ref<Record<string, string | null>>({
     questions: null, funnel: null, economy: null, disputes: null,
-    powerups: null, retention: null, anticheat: null, difficulty: null, latency: null, 'peak-hours': null
+    powerups: null, retention: null, anticheat: null, difficulty: null, latency: null, 'peak-hours': null, 'responsible-gaming': null
   })
 
   async function fetchOne<T>(name: string, target: { value: T | null }, from: string, to: string): Promise<void> {
@@ -45,10 +46,11 @@ export function useTriviaMetrics() {
       fetchOne('anticheat', anticheat, from, to),
       fetchOne('difficulty', difficulty, from, to),
       fetchOne('latency', latency, from, to),
-      fetchOne('peak-hours', peakHours, from, to)
+      fetchOne('peak-hours', peakHours, from, to),
+      fetchOne('responsible-gaming', responsibleGaming, from, to)
     ])
     loading.value = false
   }
 
-  return { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, latency, peakHours, loading, errors, load }
+  return { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, latency, peakHours, responsibleGaming, loading, errors, load }
 }

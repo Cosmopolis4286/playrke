@@ -17,6 +17,8 @@ Vista: Trivia → **Métricas** (`/trivia/metrics`), con rango de fechas (últim
 | Dificultad declarada vs. real por categoría | `trivia_questions.difficulty/category` + `trivia_answers` | `GET /trivia/metrics/difficulty` | Dificultad declarada vs. real |
 | Dispositivo, tipo de conexión y retraso de cada respuesta | `trivia_answers.device/network_type/client_response_ms/net_delay_ms` (nuevas) | `GET /trivia/metrics/latency` | Latencia por dispositivo y conexión |
 | Inscripciones y partidas por hora y día de la semana, ocupación media por hora | `trivia_participants.created_at`, `trivia_games.started_at/player_count`, `trivia_rooms` | `GET /trivia/metrics/peak-hours` | Horarios pico |
+| Inscripciones frenadas por límite de gasto o autoexclusión, jugadores con límites y autoexcluidos | `trivia_blocked_joins`, `player_gaming_limits` | `GET /trivia/metrics/responsible-gaming` | Juego responsable |
+| Gasto del jugador por periodo y juego (Bingo + Trivia), límites y autoexclusión | `trivia_participants.paid_amount_usd`, `bingo_card_lots`, `player_gaming_limits` | `GET /trivia/responsible-gaming/data` (jugador) | Menú Trivia → **Juego responsable** (jugador) |
 
 ## Cómo se calcula
 
@@ -39,3 +41,11 @@ El registro de preguntas enviadas/cerradas es *best-effort*: un fallo se deja en
 
 - **Latencia:** cada respuesta guarda `device` (mobile / tablet / desktop / other, según el user-agent), `network_type` (`navigator.connection.effectiveType`: slow-2g, 2g, 3g, 4g; solo Chrome y Android lo exponen, el resto queda «desconocido»), el tiempo que reportó el cliente y `net_delay_ms` = tiempo del servidor − tiempo del cliente (mínimo 0). Es una cota del retraso con que llega la respuesta, no un ping exacto. El bloque compara por dispositivo y conexión el retraso medio y p95, el % de respuestas tardías y el acierto, y muestra cómo crecen las tardías con el retraso. Solo cuenta respuestas posteriores a esta función. Sirve para decidir si hay que dar más margen de tiempo a conexiones lentas.
 - **Horarios pico:** mapa de calor de inscripciones (día × hora) en la zona horaria de la aplicación, hora pico, partidas y jugadores por día y hora, y ocupación media de las salas cerradas por hora de inicio. Sirve para programar las salas cuando hay más gente.
+
+## Juego responsable
+
+- Los **límites de gasto** (diario/semanal/mensual, USD) y la **autoexclusión** son los mismos de Bingo (`player_gaming_limits`, `ResponsibleGamingService`): un solo tope por jugador para ambos juegos. Bajar un límite rige ya; subirlo o quitarlo espera 24 h; la autoexclusión solo se amplía.
+- **Control:** `JoinRoomAction` valida antes de cobrar (`gasto del periodo + esta entrada ≤ límite`). Si no cabe responde 422 («supera tu límite de gasto…») y, si está autoexcluido, 403; no se cobra ni se inscribe. Las salas gratuitas no se frenan.
+- **Gasto de Trivia:** suma `trivia_participants.paid_amount_usd` (lo pagado convertido a USD con la tasa del momento; antes la columna no se llenaba, así que las inscripciones anteriores cuentan 0) de inscripciones vigentes: no abandonadas, no reembolsadas ni de salas canceladas. Salir del lobby devuelve la entrada y libera el gasto. No incluye el bono por separado: cuenta lo pagado.
+- **Métrica:** cada inscripción frenada queda en `trivia_blocked_joins` (motivo, periodo, importe en USD). El reporte muestra solo conteos (jugadores con límites, autoexcluidos ahora, frenadas, % sobre los intentos de pago, por motivo y periodo, importe no gastado); nunca los montos de límite de un jugador concreto.
+- **Jugador:** `/trivia/responsible-gaming` (mismas pantalla y acciones que `/bingo/responsible-gaming`, con el desglose de gasto Bingo/Trivia) y un aviso en la sala de espera de las salas de pago.

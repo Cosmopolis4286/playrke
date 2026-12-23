@@ -178,7 +178,7 @@ class TriviaRoomRefundService
 
             DB::connection('pgsql_trivia')->table('trivia_participants')
                 ->where('id', $participant->id)
-                ->update(['paid_amount' => 0, 'updated_at' => now()]);
+                ->update(['paid_amount' => 0, 'paid_amount_usd' => 0, 'updated_at' => now()]);
 
             if ($movement->wasRecentlyCreated) {
                 $this->notificationService->create(

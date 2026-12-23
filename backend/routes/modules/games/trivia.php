@@ -8,6 +8,7 @@
 | Organizadas por responsabilidades siguiendo el patrón de Bingo
 */
 
+use App\Http\Controllers\Games\Bingo\Player\ResponsibleGamingController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaAnswerController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaBattleAbilityController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGameController;
@@ -100,6 +101,13 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'role:player,admin
     Route::get('/room/{code}/state', [TriviaGameController::class, 'roomState'])->middleware('throttle:120,1')->name('room.state');
     // "Tengo un código": resuelve el código a su sala (los fallos se bloquean por usuario).
     Route::post('/join-code', [TriviaGameController::class, 'joinByCode'])->middleware('throttle:20,1')->name('join-code');
+
+    // Juego responsable: mismos límites y autoexclusión que en Bingo (un solo `player_gaming_limits` por jugador),
+    // accesibles también para quien solo juega Trivia.
+    Route::get('/responsible-gaming', [ResponsibleGamingController::class, 'page'])->name('responsible-gaming');
+    Route::get('/responsible-gaming/data', [ResponsibleGamingController::class, 'show'])->name('responsible-gaming.data');
+    Route::put('/responsible-gaming/limits', [ResponsibleGamingController::class, 'update'])->name('responsible-gaming.limits');
+    Route::post('/responsible-gaming/self-exclude', [ResponsibleGamingController::class, 'selfExclude'])->name('responsible-gaming.self-exclude');
 });
 
 // ── Todos los usuarios autenticados: alias de compatibilidad con el sidebar ────
@@ -143,6 +151,7 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:g
     Route::get('/metrics/difficulty', [TriviaMetricsController::class, 'difficulty'])->name('metrics.difficulty');
     Route::get('/metrics/latency', [TriviaMetricsController::class, 'latency'])->name('metrics.latency');
     Route::get('/metrics/peak-hours', [TriviaMetricsController::class, 'peakHours'])->name('metrics.peak-hours');
+    Route::get('/metrics/responsible-gaming', [TriviaMetricsController::class, 'responsibleGaming'])->name('metrics.responsible-gaming');
 });
 
 // ── Partidas — historial y detalle: solo player/admin/superadmin (no

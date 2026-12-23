@@ -174,6 +174,12 @@ class SidebarMenuService
                     'route' => 'trivia.stats',
                     'permission' => 'games.trivia.stats.view',
                 ],
+                // Juego responsable: los mismos límites y autoexclusión que en Bingo.
+                'responsible_gaming' => [
+                    'title' => 'Juego responsable',
+                    'route' => 'trivia.responsible-gaming',
+                    'permission' => 'games.trivia.play',
+                ],
                 // Métricas: calidad de preguntas, embudo, economía y disputas
                 'metrics' => [
                     'title' => 'Métricas',

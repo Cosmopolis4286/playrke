@@ -8,7 +8,7 @@ type Period = 'daily' | 'weekly' | 'monthly'
  * Juego responsable del jugador: límites de gasto propios y autoexclusión.
  * Bajar un límite rige ya; subirlo o quitarlo espera el enfriamiento (24 h).
  */
-export function useResponsibleGaming() {
+export function useResponsibleGaming(basePath = '/bingo/responsible-gaming') {
   const state = ref<ResponsibleGamingState | null>(null)
   const loading = ref(false)
   const saving = ref(false)
@@ -25,7 +25,7 @@ export function useResponsibleGaming() {
     loading.value = true
     error.value = null
     try {
-      state.value = (await backendClient.get<ResponsibleGamingState>('/bingo/responsible-gaming/data')).data
+      state.value = (await backendClient.get<ResponsibleGamingState>(`${basePath}/data`)).data
     } catch (e) {
       error.value = failure(e, 'No se pudo cargar tu configuración.')
     } finally {
@@ -39,7 +39,7 @@ export function useResponsibleGaming() {
     error.value = null
     message.value = null
     try {
-      const res = await backendClient.put<ResponsibleGamingState>('/bingo/responsible-gaming/limits', { [period]: value })
+      const res = await backendClient.put<ResponsibleGamingState>(`${basePath}/limits`, { [period]: value })
       state.value = res.data
       message.value = res.data.pending && period in res.data.pending
         ? `Para subir o quitar un límite hay que esperar ${res.data.cooldown_hours} h; se aplicará solo.`
@@ -56,8 +56,8 @@ export function useResponsibleGaming() {
     error.value = null
     message.value = null
     try {
-      state.value = (await backendClient.post<ResponsibleGamingState>('/bingo/responsible-gaming/self-exclude', { days })).data
-      message.value = 'Autoexclusión activada. No podrás comprar cartones hasta que termine.'
+      state.value = (await backendClient.post<ResponsibleGamingState>(`${basePath}/self-exclude`, { days })).data
+      message.value = 'Autoexclusión activada. No podrás comprar cartones ni entrar a salas de pago hasta que termine.'
     } catch (e) {
       error.value = failure(e, 'No se pudo activar la autoexclusión.')
     } finally {
