@@ -32,6 +32,11 @@ final class SecurityEventRecorder
                 $isNewIp = $history->exists() && ! (clone $history)->where('ip_address', $ip)->exists();
             }
 
+            if ($event === UserSecurityEvent::LOGIN_SUCCESS && $userId !== null) {
+                // Día de actividad para retención/cohortes (idempotente por usuario y día).
+                \Illuminate\Support\Facades\DB::table('user_activity_days')->insertOrIgnore(['user_id' => $userId, 'activity_date' => now()->toDateString()]);
+            }
+
             UserSecurityEvent::create([
                 'user_id' => $userId,
                 'event' => $event,

@@ -124,3 +124,49 @@ export interface ReviewSla {
     rejection_codes: { code: string; label: string; count: number }[]
   })[]
 }
+
+export interface RetentionPoint {
+  eligible: number
+  retained: number
+  pct: number | null
+}
+
+export interface RetentionCohort {
+  week_start: string
+  size: number
+  d1: RetentionPoint
+  d7: RetentionPoint
+  d30: RetentionPoint
+}
+
+export interface RetentionOverview {
+  range: { from: string; to: string }
+  totals: { d1: number | null; d7: number | null; d30: number | null }
+  cohorts: RetentionCohort[]
+  activity: {
+    dau: number
+    wau: number
+    mau: number
+    stickiness_pct: number | null
+    first_day: string | null
+    by_day: { day: string; users: number }[]
+  }
+}
+
+export interface ReferralStats {
+  referred: number
+  verified: number
+  depositors: number
+  rewarded: number
+  revoked: number
+  same_ip: number
+  xp: number
+  verified_pct: number
+  deposit_pct: number
+}
+
+export interface ReferralOverview {
+  range: { from: string; to: string }
+  totals: ReferralStats & { share_of_registrations_pct: number }
+  referrers: (ReferralStats & { username: string; suspicious: boolean })[]
+}
