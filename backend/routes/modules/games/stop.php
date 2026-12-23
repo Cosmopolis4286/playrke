@@ -9,10 +9,15 @@
 */
 
 use App\Http\Controllers\Games\Stop\StopGameController;
+use App\Http\Controllers\Games\Stop\StopPageController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
+    // Páginas (Inertia)
+    Route::get('/', [StopPageController::class, 'index'])->name('index');
+    Route::get('/play/{gameId}', [StopPageController::class, 'play'])->name('play');
+
     // Crear sala: solo admin/superadmin, como en Trivia.
     Route::post('/games', [StopGameController::class, 'store'])->middleware('role:admin,superadmin')->name('games.store');
     Route::post('/join', [StopGameController::class, 'join'])->name('games.join');

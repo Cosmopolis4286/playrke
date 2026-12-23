@@ -127,6 +127,17 @@ class StopHttpFlowTest extends TestCase
     }
 
     #[Test]
+    public function the_pages_render_for_logged_in_users_only() : void
+    {
+        $this->get(route('stop.index'))->assertRedirect();
+
+        $this->actingAs($this->guest)->get(route('stop.index'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Games/Stop/Index')->where('canCreate', false));
+        $this->actingAs($this->guest)->get(route('stop.play', '123'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Games/Stop/Play')->where('gameId', '123'));
+    }
+
+    #[Test]
     public function the_queued_jobs_are_safe_to_run_early_twice_or_out_of_order() : void
     {
         $this->lobby(rounds: 2);
