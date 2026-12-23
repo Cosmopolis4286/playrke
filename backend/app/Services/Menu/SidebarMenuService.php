@@ -421,6 +421,18 @@ class SidebarMenuService
                     'permission' => 'audit.view',
                     'group' => 'Monitoreo',
                 ],
+                'wallet_liability' => [
+                    'title' => 'Pasivo de billeteras',
+                    'route' => 'admin.wallets.liability.page',
+                    'permission' => 'wallet.movements.manage',
+                    'group' => 'Monitoreo',
+                ],
+                'review_sla' => [
+                    'title' => 'SLA de revisiones',
+                    'route' => 'admin.review-sla.page',
+                    'permission' => 'kyc.view',
+                    'group' => 'Monitoreo',
+                ],
                 'acquisition' => [
                     'title' => 'Adquisición',
                     'route' => 'admin.acquisition',

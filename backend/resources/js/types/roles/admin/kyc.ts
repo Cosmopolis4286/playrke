@@ -63,3 +63,13 @@ export interface KycPageProps {
     documents: KycTableData
     stats: KycStats
 }
+
+/** Motivos de rechazo para métricas (mismos códigos que KycDocument::REJECTION_CODES). */
+export const KYC_REJECTION_CODES: Record<string, string> = {
+  blurry: 'Imagen borrosa o ilegible',
+  expired: 'Documento vencido',
+  mismatch: 'Datos no coinciden',
+  incomplete: 'Documento incompleto',
+  suspected_fraud: 'Sospecha de fraude',
+  other: 'Otro'
+}

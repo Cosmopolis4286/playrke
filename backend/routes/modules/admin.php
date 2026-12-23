@@ -23,6 +23,8 @@ use App\Http\Controllers\Roles\RoleController;
 use App\Http\Controllers\Roles\SidebarMenuVisibilityController;
 use App\Http\Controllers\Growth\AcquisitionController;
 use App\Http\Controllers\Growth\DepositFunnelController;
+use App\Http\Controllers\Growth\ReviewSlaController;
+use App\Http\Controllers\Growth\WalletLiabilityController;
 use App\Http\Controllers\Security\SecurityEventsController;
 use App\Http\Controllers\System\JobsCenterController;
 use Illuminate\Support\Facades\Route;
@@ -584,5 +586,19 @@ Route::middleware('auth')->group(function() {
         Route::delete('admin/acquisition/costs/{cost}', [AcquisitionController::class, 'destroyCost'])->middleware('throttle:30,1')->name('admin.acquisition.costs.destroy');
         Route::get('admin/deposits/funnel-page', [DepositFunnelController::class, 'page'])->name('admin.deposits.funnel.page');
         Route::get('admin/deposits/funnel', [DepositFunnelController::class, 'funnel'])->name('admin.deposits.funnel');
+    });
+
+    /*
+     * =========================================================
+     * PASIVO DE BILLETERAS y SLA DE REVISIONES
+     * =========================================================
+     */
+    Route::middleware('multiPermission:wallet.movements.manage')->group(function() {
+        Route::get('admin/wallets/liability-page', [WalletLiabilityController::class, 'page'])->name('admin.wallets.liability.page');
+        Route::get('admin/wallets/liability', [WalletLiabilityController::class, 'overview'])->name('admin.wallets.liability');
+    });
+    Route::middleware('multiPermission:kyc.view,wallet.movements.manage')->group(function() {
+        Route::get('admin/review-sla-page', [ReviewSlaController::class, 'page'])->name('admin.review-sla.page');
+        Route::get('admin/review-sla', [ReviewSlaController::class, 'overview'])->name('admin.review-sla');
     });
 });

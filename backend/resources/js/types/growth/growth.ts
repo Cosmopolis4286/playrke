@@ -77,3 +77,45 @@ export interface DepositFunnel {
     conversion_pct: number
   }
 }
+
+export interface WalletLiabilityCurrency {
+  currency: string
+  latest: {
+    date: string
+    wallets: number
+    wallets_with_balance: number
+    balance: number
+    bonus: number
+    pending_debt: number
+    held: number
+  }
+  change: number
+  change_pct: number | null
+  days: { date: string; balance: number; bonus: number; held: number; wallets_with_balance: number }[]
+}
+
+export interface WalletLiability {
+  range: { from: string; to: string }
+  series: WalletLiabilityCurrency[]
+}
+
+export interface SlaStats {
+  avg_hours: number | null
+  median_hours: number | null
+  p90_hours: number | null
+  within_sla_pct: number | null
+  pending_now: number
+  oldest_pending_hours: number | null
+  rejected: number
+}
+
+export interface ReviewSla {
+  range: { from: string; to: string }
+  sla_hours: number
+  kyc: SlaStats & {
+    submitted: number
+    approved: number
+    rejection_codes: { code: string; label: string; count: number }[]
+  }
+  movements: (SlaStats & { type: string; label: string; resolved: number })[]
+}
