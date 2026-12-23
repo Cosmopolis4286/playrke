@@ -150,6 +150,11 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 
 ---
 
+## Reglas de no-filtración de respuestas
+
+- El detalle de una partida (`GET /trivia/games/{id}`) solo muestra las preguntas ya **cerradas** mientras la partida sigue en curso; con la pregunta abierta no aparece ni su texto ni `correct_option_index`. Al terminar (`finished`/`cancelled`) se ve el detalle completo. La regla vale también para admin (el anfitrión puede ser jugador de su sala).
+- Cualquier dato nuevo que incluya la clave de una pregunta debe revelarse solo después de cerrarla (ver también `play()` y `TriviaAnswerResult`). Test: `test_game_detail_does_not_leak_the_correct_answer_while_the_question_is_open`.
+
 ## Comandos de mantenimiento (cron)
 
 | Comando | Frecuencia | Función |

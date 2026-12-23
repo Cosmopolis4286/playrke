@@ -176,6 +176,12 @@ final class TriviaGamesController extends Controller
         $participated = $scores->contains('player_id', (string) Auth::id());
         abort_unless($isElevated || $participated, 403, 'No participaste en esta partida.');
 
+        // Mientras la partida sigue en curso solo se muestran las preguntas ya CERRADAS
+        // (su respuesta ya se anunció a la sala). Con la pregunta abierta, este detalle
+        // le daría la respuesta correcta a quien ya respondió algo y tiene puntaje.
+        // Vale también para admin: el anfitrión puede ser jugador de su propia sala.
+        $gameFinished = in_array((string) $game->status, ['finished', 'cancelled'], true);
+
         $playerIds = $scores->pluck('player_id')->unique()->all();
         $users = DB::table('users')
             ->whereIn('id', $playerIds)
@@ -202,6 +208,7 @@ final class TriviaGamesController extends Controller
             ->join('trivia_questions as q', 'q.id', '=', 'gq.question_id')
             ->whereNull('gq.deleted_at')
             ->where('gq.game_id', $id)
+            ->when(! $gameFinished, fn ($query) => $query->where('gq.is_closed', true))
             ->orderBy('gq.order_index')
             ->select(
                 'gq.order_index',

@@ -86,45 +86,6 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertNotSame($questionId, (string) $this->currentQuestion()['question_id']);
     }
 
-    public function test_question_lifecycle_is_recorded_for_metrics() : void
-    {
-        $questionId = (string) $this->currentQuestion()['question_id'];
-        $pg = \Illuminate\Support\Facades\DB::connection('pgsql_trivia');
-
-        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
-        $this->assertNotNull($row, 'La pregunta enviada queda en trivia_game_questions');
-        $this->assertSame(2, (int) $row->players_count);
-        $this->assertFalse((bool) $row->is_closed);
-        $this->assertSame(1, (int) $pg->table('trivia_questions')->where('id', $questionId)->value('times_used'));
-
-        usleep(350_000);
-        $this->answer($this->players[0], $questionId, 2)->assertOk();
-        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
-
-        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
-        $this->assertTrue((bool) $row->is_closed);
-        $this->assertSame(1, (int) $row->answered_count);
-        $this->assertSame(1, (int) $row->correct_count);
-        $this->assertNotNull($row->question_duration_ms);
-    }
-
-    public function test_power_up_use_is_recorded_for_metrics() : void
-    {
-        $questionId = (string) $this->currentQuestion()['question_id'];
-        \App\Models\Games\Trivia\TriviaParticipant::where('room_id', $this->room->id)->where('user_id', (string) $this->players[0]->id)
-            ->update(['power_ups' => ['fifty_fifty' => 1], 'power_ups_used' => []]);
-
-        $this->actingAs($this->players[0])
-            ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])->assertOk();
-
-        $use = \Illuminate\Support\Facades\DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->where('game_id', $this->gameId)->first();
-        $this->assertNotNull($use);
-        $this->assertSame('fifty_fifty', $use->type);
-        $this->assertSame('free', $use->source);
-        $this->assertSame($questionId, (string) $use->question_id);
-        $this->assertSame((string) $this->players[0]->id, (string) $use->user_id);
-    }
-
     public function test_answer_records_device_and_network_for_metrics() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];
@@ -215,6 +176,30 @@ class TriviaQuestionLifecycleTest extends TestCase
             && ! $e->isCorrect && $e->pointsEarned === 0);
     }
 
+    public function test_game_detail_does_not_leak_the_correct_answer_while_the_question_is_open() : void
+    {
+        $question = $this->currentQuestion();
+        $questionId = (string) $question['question_id'];
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 0)->assertOk();
+
+        // Pregunta abierta: quien ya respondió (y tiene puntaje) no ve ni la pregunta ni su clave.
+        $res = $this->actingAs($this->players[0])->get('/trivia/games/' . $this->gameId)->assertOk();
+        $this->assertSame([], $res->viewData('page')['props']['questions']);
+
+        // Partida terminada: el detalle completo vuelve a estar disponible.
+        \App\Domains\Games\Trivia\Models\TriviaGame::whereKey($this->gameId)->update(['status' => 'finished']);
+        $res = $this->actingAs($this->players[0])->get('/trivia/games/' . $this->gameId)->assertOk();
+        $this->assertCount(1, $res->viewData('page')['props']['questions']);
+        \App\Domains\Games\Trivia\Models\TriviaGame::whereKey($this->gameId)->update(['status' => 'playing']);
+
+        // Cerrada: ya se reveló a la sala, así que sí aparece con su clave.
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+        $questions = $this->actingAs($this->players[0])->get('/trivia/games/' . $this->gameId)->viewData('page')['props']['questions'];
+        $this->assertCount(1, $questions);
+        $this->assertArrayHasKey('correct_option_index', $questions[0]);
+    }
+
     public function test_last_answer_closes_question_with_reveal_instead_of_jumping_to_next() : void
     {
         Event::fake([TriviaQuestionClosed::class]);
@@ -302,6 +287,45 @@ class TriviaQuestionLifecycleTest extends TestCase
                 ->where('reveal.correct_option_index', 2)
                 ->where('reveal.distribution', [0, 0, 1, 0])
                 ->where('score', fn ($score) => $score > 0));
+    }
+
+    public function test_power_up_use_is_recorded_for_metrics() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        \App\Models\Games\Trivia\TriviaParticipant::where('room_id', $this->room->id)->where('user_id', (string) $this->players[0]->id)
+            ->update(['power_ups' => ['fifty_fifty' => 1], 'power_ups_used' => []]);
+
+        $this->actingAs($this->players[0])
+            ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])->assertOk();
+
+        $use = \Illuminate\Support\Facades\DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->where('game_id', $this->gameId)->first();
+        $this->assertNotNull($use);
+        $this->assertSame('fifty_fifty', $use->type);
+        $this->assertSame('free', $use->source);
+        $this->assertSame($questionId, (string) $use->question_id);
+        $this->assertSame((string) $this->players[0]->id, (string) $use->user_id);
+    }
+
+    public function test_question_lifecycle_is_recorded_for_metrics() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        $pg = \Illuminate\Support\Facades\DB::connection('pgsql_trivia');
+
+        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
+        $this->assertNotNull($row, 'La pregunta enviada queda en trivia_game_questions');
+        $this->assertSame(2, (int) $row->players_count);
+        $this->assertFalse((bool) $row->is_closed);
+        $this->assertSame(1, (int) $pg->table('trivia_questions')->where('id', $questionId)->value('times_used'));
+
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+
+        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
+        $this->assertTrue((bool) $row->is_closed);
+        $this->assertSame(1, (int) $row->answered_count);
+        $this->assertSame(1, (int) $row->correct_count);
+        $this->assertNotNull($row->question_duration_ms);
     }
 
     public function test_results_page_tells_free_rooms_apart_from_rooms_with_a_prize() : void
