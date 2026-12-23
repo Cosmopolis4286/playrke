@@ -57,6 +57,14 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($key);
         });
 
+        // Rate-limit: venta del punto de venta (generar cartones para un comprador externo) — 60 por minuto por
+        // (vendedor + sala). Un vendedor atendiendo fila no se acerca; un script o un cliente desbocado sí.
+        RateLimiter::for('bingo-pos-sale', function(Request $request) {
+            $key = ($request->user()?->id ?? $request->ip()) . '|' . $request->route('room');
+
+            return Limit::perMinute(60)->by($key);
+        });
+
         // Rate-limit: verificación de bingo — 10 intentos por minuto por (usuario + sala).
         // Protege contra multi-tab o clics rápidos que salten el guard claimingBingo del cliente.
         // Lecturas de la partida (estado del sorteo, cartones, jugadores): las
