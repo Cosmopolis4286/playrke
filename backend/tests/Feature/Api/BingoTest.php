@@ -960,6 +960,21 @@ class BingoTest extends TestCase
     }
 
     /** @test */
+    public function pos_sales_are_rate_limited_per_user_and_room()
+    {
+        $user = $this->makePlayer();
+        $room = $this->makeRoom();
+        $url = "/bingo-card/{$room->hashed_id}/generate";
+
+        // Cuerpo vacío: la petición se rechaza igual (validación o permisos), pero el límite cuenta cada una.
+        for ($i = 0; $i < 60; $i++) {
+            $this->assertNotSame(429, $this->actingAs($user)->postJson($url, [])->getStatusCode());
+        }
+
+        $this->actingAs($user)->postJson($url, [])->assertStatus(429);
+    }
+
+    /** @test */
     public function purchase_quantity_must_be_between_1_and_40()
     {
         $player = $this->makePlayer();
