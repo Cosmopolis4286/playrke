@@ -50,6 +50,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     # Healthcheck FastCGI para que Nginx espere a que PHP-FPM acepte conexiones.
@@ -121,11 +123,81 @@ services:
       - playrke_network
     restart: unless-stopped
 
+  # ─── PostgreSQL — Trivia (conexión pgsql_trivia) ───────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: playrke_postgres
+    environment:
+      POSTGRES_DB: ${DB_TRIVIA_DATABASE}
+      POSTGRES_USER: ${DB_TRIVIA_USERNAME}
+      POSTGRES_PASSWORD: ${DB_TRIVIA_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_TRIVIA_USERNAME} -d ${DB_TRIVIA_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - playrke_network
+    restart: unless-stopped
+
+  # ─── Respaldos (MySQL + PostgreSQL) ────────────────────────────────────────
+  # Una copia comprimida de cada base cada BACKUP_INTERVAL_HOURS (24 por defecto) en el volumen `backups`
+  # (o en BACKUP_HOST_DIR si se define), conservando BACKUP_RETENTION_DAYS días. La copia fuera del
+  # servidor es otro paso: ver docs/operations/RESPALDOS_Y_ALERTAS.md.
+  backup-mysql:
+    image: mysql:8.0
+    container_name: playrke_backup_mysql
+    entrypoint: ["/bin/bash", "/backup/backup.sh"]
+    environment:
+      BACKUP_KIND: mysql
+      BACKUP_HOST: mysql
+      BACKUP_DATABASE: ${DB_DATABASE}
+      BACKUP_USER: root
+      BACKUP_PASSWORD: ${DB_ROOT_PASSWORD}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./docker/backup/backup.sh:/backup/backup.sh:ro
+      - ${BACKUP_HOST_DIR:-backups}:/backups
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - playrke_network
+    restart: unless-stopped
+
+  backup-postgres:
+    image: postgres:16-alpine
+    container_name: playrke_backup_postgres
+    entrypoint: ["/bin/sh", "/backup/backup.sh"]
+    environment:
+      BACKUP_KIND: postgres
+      BACKUP_HOST: postgres
+      BACKUP_DATABASE: ${DB_TRIVIA_DATABASE}
+      BACKUP_USER: ${DB_TRIVIA_USERNAME}
+      BACKUP_PASSWORD: ${DB_TRIVIA_PASSWORD}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./docker/backup/backup.sh:/backup/backup.sh:ro
+      - ${BACKUP_HOST_DIR:-backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - playrke_network
+    restart: unless-stopped
+
   # ─── Redis ─────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: playrke_redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    # appendonly: sobrevive a reinicios (colas, locks y estado de Trivia). noeviction: Redis nunca borra jobs
+    # para hacer espacio; si se llena, falla la escritura (se nota) en vez de perder trabajo en silencio.
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
@@ -163,6 +235,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     networks:
@@ -185,6 +259,8 @@ services:
       - storage_public:/workspace/backend/storage/app/public
     depends_on:
       mysql:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -211,6 +287,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     networks:
@@ -230,6 +308,8 @@ services:
       - storage_public:/workspace/backend/storage/app/public
     depends_on:
       mysql:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -251,6 +331,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     networks:
@@ -258,6 +340,10 @@ services:
     restart: unless-stopped
 
 volumes:
+  postgres_data:
+    driver: local
+  backups:
+    driver: local
   mysql_data:
     driver: local
   redis_data:

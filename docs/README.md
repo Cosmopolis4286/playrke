@@ -36,6 +36,7 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 ## Operación
 
 - [Despliegue Docker](operations/DEPLOYMENT_DOCKER.md)
+- [Respaldos, alertas y configuración de producción](operations/RESPALDOS_Y_ALERTAS.md)
 - [Laravel IDE Helper](operations/IDE_HELPER.md)
 - [Estado del ecosistema](operations/ESTADO_ECOSISTEMA.md)
 

@@ -86,6 +86,10 @@ return Application::configure(
         ]);
     })
     ->withExceptions(function(Exceptions $exceptions) {
+        // Sentry (opcional): sin SENTRY_LARAVEL_DSN no envía nada. Reporta las excepciones no capturadas
+        // junto al log de Laravel; no envía datos personales (send_default_pii queda en false).
+        \Sentry\Laravel\Integration::handles($exceptions);
+
         /*
          * Manejo global de excepciones.
          *
