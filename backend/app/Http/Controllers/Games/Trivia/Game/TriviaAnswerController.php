@@ -8,6 +8,7 @@ use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
+use App\Domains\Games\Trivia\Services\TriviaClientContext;
 use App\Domains\Games\Trivia\Services\TriviaBattleService;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
@@ -52,6 +53,7 @@ final class TriviaAnswerController extends Controller
             'selected_option_index' => ['required', 'integer', 'min:-1', 'max:3'],
             'response_time_ms' => ['required', 'integer', 'min:0'],
             'client_id' => ['nullable', 'string', 'max:64'],
+            'network_type' => ['nullable', 'string', 'max:10'],
         ]);
 
         $pgsql = DB::connection('pgsql_trivia');
@@ -226,6 +228,7 @@ final class TriviaAnswerController extends Controller
                 $points,
                 $responseTimeMs,
                 $request,
+                $timing,
             ) : void {
                 // Serialize answer/score writes for the same player. Locking the
                 // participant row also covers the first score insert, when no
@@ -249,6 +252,10 @@ final class TriviaAnswerController extends Controller
                     'response_time_ms' => $responseTimeMs,
                     'is_late' => $isLate,
                     'client_id' => $request->input('client_id'),
+                    'device' => TriviaClientContext::device($request->userAgent()),
+                    'network_type' => TriviaClientContext::networkType($request->input('network_type')),
+                    'client_response_ms' => (int) $request->input('response_time_ms'),
+                    'net_delay_ms' => TriviaClientContext::netDelayMs((int) $timing['elapsed_ms'], (int) $request->input('response_time_ms')),
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);

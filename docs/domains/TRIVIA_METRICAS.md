@@ -15,6 +15,8 @@ Vista: Trivia → **Métricas** (`/trivia/metrics`), con rango de fechas (últim
 | Jugadores nuevos de Trivia, pago de la primera sala, regreso en 7 y 30 días | `trivia_participants` (primera y segunda inscripción) + `users.created_at` | `GET /trivia/metrics/retention` | Jugadores nuevos y retención |
 | Señales anti-trampa de Trivia, suspensiones y falsos positivos; jugadores rápidos y casi perfectos | `anti_cheat_flags` (`game_slug = trivia`), `user_suspensions.outcome`, `trivia_answers` | `GET /trivia/metrics/anticheat` | Anti-trampa en Trivia |
 | Dificultad declarada vs. real por categoría | `trivia_questions.difficulty/category` + `trivia_answers` | `GET /trivia/metrics/difficulty` | Dificultad declarada vs. real |
+| Dispositivo, tipo de conexión y retraso de cada respuesta | `trivia_answers.device/network_type/client_response_ms/net_delay_ms` (nuevas) | `GET /trivia/metrics/latency` | Latencia por dispositivo y conexión |
+| Inscripciones y partidas por hora y día de la semana, ocupación media por hora | `trivia_participants.created_at`, `trivia_games.started_at/player_count`, `trivia_rooms` | `GET /trivia/metrics/peak-hours` | Horarios pico |
 
 ## Cómo se calcula
 
@@ -32,3 +34,8 @@ El registro de preguntas enviadas/cerradas es *best-effort*: un fallo se deja en
 - **Retención:** jugador nuevo = primera inscripción (sin contar las abandonadas en el lobby). «Volvió» = segunda inscripción dentro de 7 / 30 días; solo se evalúa a quienes ya cumplieron ese plazo. También muestra cuánto tardan en jugar su primera sala tras registrarse (mismo día / primera semana / después).
 - **Anti-trampa:** señales por tipo y por cada 1000 respuestas, salas con más señales, suspensiones originadas por señales de Trivia y su tasa de falsos positivos (el resultado se elige al resolverlas). La lista de «rápidos y casi perfectos» (≥ 20 respuestas, media bajo `anticheat.trivia.suspicious_avg_ms` = 1200 ms, ≥ 90 % de acierto) es solo una pista para revisar; muestra `username`.
 - **Dificultad:** real = fácil si el acierto es ≥ 75 %, difícil si < 40 %, media en medio. Se listan las preguntas con ≥ 30 respuestas cuya dificultad real no coincide con la declarada, para recalibrar `difficulty`.
+
+## Latencia y horarios pico
+
+- **Latencia:** cada respuesta guarda `device` (mobile / tablet / desktop / other, según el user-agent), `network_type` (`navigator.connection.effectiveType`: slow-2g, 2g, 3g, 4g; solo Chrome y Android lo exponen, el resto queda «desconocido»), el tiempo que reportó el cliente y `net_delay_ms` = tiempo del servidor − tiempo del cliente (mínimo 0). Es una cota del retraso con que llega la respuesta, no un ping exacto. El bloque compara por dispositivo y conexión el retraso medio y p95, el % de respuestas tardías y el acierto, y muestra cómo crecen las tardías con el retraso. Solo cuenta respuestas posteriores a esta función. Sirve para decidir si hay que dar más margen de tiempo a conexiones lentas.
+- **Horarios pico:** mapa de calor de inscripciones (día × hora) en la zona horaria de la aplicación, hora pico, partidas y jugadores por día y hora, y ocupación media de las salas cerradas por hora de inicio. Sirve para programar las salas cuando hay más gente.

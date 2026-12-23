@@ -368,6 +368,82 @@ final class TriviaMetricsController extends Controller
         ]);
     }
 
+    /** GET /trivia/metrics/latency?from=&to= — retraso y respuestas tardías por dispositivo y tipo de conexión. */
+    public function latency(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $base = fn () => $this->pg()->table('trivia_answers')->whereNull('deleted_at')->whereBetween('created_at', [$from, $to])->whereNotNull('net_delay_ms');
+        $group = function(string $column) use ($base) {
+            return $base()->groupBy(DB::raw("COALESCE({$column}, 'desconocido')"))->orderByDesc(DB::raw('COUNT(*)'))->get([
+                DB::raw("COALESCE({$column}, 'desconocido') as key"), DB::raw('COUNT(*) as answers'),
+                DB::raw('AVG(net_delay_ms) as avg_delay'), DB::raw('percentile_cont(0.95) WITHIN GROUP (ORDER BY net_delay_ms) as p95_delay'),
+                DB::raw('SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late'),
+                DB::raw('SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) as correct'),
+            ])->map(fn ($r) => [
+                'key' => $r->key, 'answers' => (int) $r->answers, 'avg_delay_ms' => (int) round((float) $r->avg_delay), 'p95_delay_ms' => (int) round((float) $r->p95_delay),
+                'late_pct' => round($r->late / max(1, $r->answers) * 100, 1), 'correct_pct' => round($r->correct / max(1, $r->answers) * 100, 1),
+            ])->all();
+        };
+
+        $total = (int) $base()->count();
+        $buckets = $base()->selectRaw("CASE WHEN net_delay_ms < 100 THEN '0-100' WHEN net_delay_ms < 300 THEN '100-300' WHEN net_delay_ms < 1000 THEN '300-1000' ELSE '1000+' END as b, "
+            . 'COUNT(*) as n, SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late')->groupBy('b')->get()->keyBy('b');
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'answers' => $total,
+            'network_known_pct' => $total > 0 ? round((int) $base()->whereNotNull('network_type')->count() / $total * 100, 1) : null,
+            'by_device' => $group('device'),
+            'by_network' => $group('network_type'),
+            'by_delay' => collect(['0-100', '100-300', '300-1000', '1000+'])->map(fn ($b) => [
+                'bucket' => $b, 'answers' => (int) ($buckets[$b]->n ?? 0),
+                'late_pct' => ($buckets[$b]->n ?? 0) > 0 ? round($buckets[$b]->late / $buckets[$b]->n * 100, 1) : null,
+            ])->all(),
+            'note' => 'Retraso = tiempo medido por el servidor − tiempo que reporta el cliente (cota de lo que tardó la respuesta en llegar). El tipo de conexión solo existe en navegadores que lo exponen (Chrome/Android); Safari y Firefox quedan como «desconocido». Solo respuestas posteriores a esta función.',
+        ]);
+    }
+
+    /** GET /trivia/metrics/peak-hours?from=&to= — cuándo se inscribe y juega la gente (hora de la aplicación). */
+    public function peakHours(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $regs = $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('status', '!=', 'abandoned')->whereBetween('created_at', [$from, $to])
+            ->selectRaw('EXTRACT(DOW FROM created_at)::int as dow, EXTRACT(HOUR FROM created_at)::int as hour, COUNT(*) as n')->groupBy('dow', 'hour')->get();
+        $games = $this->pg()->table('trivia_games')->whereNull('deleted_at')->whereNotNull('started_at')->whereBetween('started_at', [$from, $to])
+            ->selectRaw('EXTRACT(DOW FROM started_at)::int as dow, EXTRACT(HOUR FROM started_at)::int as hour, COUNT(*) as games, COALESCE(SUM(player_count), 0) as players')->groupBy('dow', 'hour')->get();
+        $fill = $this->pg()->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'closed')->whereNotNull('started_at')->where('max_players', '>', 0)->whereBetween('started_at', [$from, $to])
+            ->selectRaw('EXTRACT(HOUR FROM started_at)::int as hour, AVG(current_players * 100.0 / max_players) as occ')->groupBy('hour')->pluck('occ', 'hour');
+
+        $heat = array_fill(0, 7, array_fill(0, 24, 0));
+        foreach ($regs as $r) {
+            $heat[(int) $r->dow][(int) $r->hour] = (int) $r->n;
+        }
+        $hours = [];
+        for ($h = 0; $h < 24; $h++) {
+            $g = $games->where('hour', $h);
+            $hours[] = [
+                'hour' => $h, 'registrations' => array_sum(array_column($heat, $h)),
+                'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players'),
+                'avg_occupancy_pct' => isset($fill[$h]) ? round((float) $fill[$h], 1) : null,
+            ];
+        }
+        $days = [];
+        foreach (['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'] as $d => $label) {
+            $g = $games->where('dow', $d);
+            $days[] = ['dow' => $d, 'label' => $label, 'registrations' => array_sum($heat[$d]), 'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players')];
+        }
+        $peak = collect($hours)->sortByDesc('registrations')->first();
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'timezone' => config('app.timezone'),
+            'peak_hour' => ($peak && $peak['registrations'] > 0) ? $peak['hour'] : null,
+            'by_hour' => $hours,
+            'by_weekday' => $days,
+            'heatmap' => $heat,
+        ]);
+    }
+
     /** GET /trivia/metrics/questions?from=&to= */
     public function questions(Request $request) : JsonResponse
     {

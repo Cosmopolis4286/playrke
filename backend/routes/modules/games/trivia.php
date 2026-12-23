@@ -141,6 +141,8 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:g
     Route::get('/metrics/retention', [TriviaMetricsController::class, 'retention'])->name('metrics.retention');
     Route::get('/metrics/anticheat', [TriviaMetricsController::class, 'anticheat'])->name('metrics.anticheat');
     Route::get('/metrics/difficulty', [TriviaMetricsController::class, 'difficulty'])->name('metrics.difficulty');
+    Route::get('/metrics/latency', [TriviaMetricsController::class, 'latency'])->name('metrics.latency');
+    Route::get('/metrics/peak-hours', [TriviaMetricsController::class, 'peakHours'])->name('metrics.peak-hours');
 });
 
 // ── Partidas — historial y detalle: solo player/admin/superadmin (no

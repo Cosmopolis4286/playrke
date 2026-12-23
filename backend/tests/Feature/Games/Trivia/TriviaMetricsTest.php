@@ -236,11 +236,62 @@ class TriviaMetricsTest extends TestCase
         $this->assertSame('Ciencia', $res->json('matrix.0.category'));
     }
 
+
+    #[Test]
+    public function la_latencia_agrupa_por_dispositivo_y_red_con_porcentaje_de_tardias() : void
+    {
+        $q = TriviaQuestion::create(['question_text' => 'Q', 'options' => ['A', 'B'], 'correct_option_index' => 0, 'is_active' => true]);
+        $room = $this->room(['status' => 'playing']);
+        $mkGame = fn (int $i) => (string) TriviaGame::create(['room_id' => $room->id, 'game_code' => 'LT' . $i . strtoupper(substr(uniqid(), -4)), 'status' => 'finished', 'total_questions' => 1, 'time_per_question' => 15, 'player_count' => 1])->id;
+        $rows = [];
+        foreach ([['mobile', '3g', 800, true], ['mobile', '3g', 600, false], ['desktop', '4g', 40, false], ['desktop', null, 60, false]] as $i => [$device, $net, $delay, $late]) {
+            $rows[] = [
+                'id' => TriviaGame::generateSnowflakeId(), 'game_id' => $mkGame($i), 'player_id' => 'P' . $i, 'question_id' => $q->id,
+                'selected_option_index' => $late ? -1 : 0, 'is_correct' => ! $late, 'points_earned' => 0, 'response_time_ms' => 2000, 'is_late' => $late,
+                'device' => $device, 'network_type' => $net, 'client_response_ms' => 1800, 'net_delay_ms' => $delay, 'created_at' => now(), 'updated_at' => now(),
+            ];
+        }
+        DB::connection('pgsql_trivia')->table('trivia_answers')->insert($rows);
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/latency')->assertOk();
+        $this->assertSame(4, $res->json('answers'));
+        $this->assertEquals(75.0, $res->json('network_known_pct'));
+        $devices = collect($res->json('by_device'))->keyBy('key');
+        $this->assertEquals(50.0, $devices['mobile']['late_pct']);
+        $this->assertSame(700, $devices['mobile']['avg_delay_ms']);
+        $this->assertEquals(0.0, $devices['desktop']['late_pct']);
+        $nets = collect($res->json('by_network'))->keyBy('key');
+        $this->assertTrue(isset($nets['3g'], $nets['4g'], $nets['desconocido']));
+        $this->assertSame(1, collect($res->json('by_delay'))->firstWhere('bucket', '300-1000')['answers'] - 1);
+    }
+
+    #[Test]
+    public function las_horas_pico_cuentan_inscripciones_por_hora_y_dia() : void
+    {
+        $room = $this->room();
+        $at = now()->startOfWeek()->setTime(20, 15);   // lunes 20:15 (Carbon: la semana empieza en lunes)
+        foreach (['1', '2', '3'] as $uid) {
+            $p = TriviaParticipant::create(['room_id' => $room->id, 'user_id' => $uid, 'status' => 'confirmed']);
+            DB::connection('pgsql_trivia')->table('trivia_participants')->where('id', $p->id)->update(['created_at' => $at]);
+        }
+        TriviaGame::create(['room_id' => $room->id, 'game_code' => 'PK' . strtoupper(substr(uniqid(), -4)), 'status' => 'finished', 'total_questions' => 1,
+            'time_per_question' => 15, 'player_count' => 3, 'started_at' => $at]);
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/peak-hours?from=' . now()->subDays(14)->toDateString())->assertOk();
+        $this->assertSame(20, $res->json('peak_hour'));
+        $this->assertSame(3, $res->json('by_hour.20.registrations'));
+        $this->assertSame(1, $res->json('by_hour.20.games'));
+        $this->assertSame(3, $res->json('by_hour.20.players'));
+        $this->assertSame('Lunes', $res->json('by_weekday.1.label'));
+        $this->assertSame(3, $res->json('by_weekday.1.registrations'));
+        $this->assertSame(3, $res->json('heatmap.1.20'));
+    }
+
     #[Test]
     public function los_jugadores_no_acceden_a_las_metricas_de_gestion() : void
     {
         $player = User::factory()->create();
-        foreach (['questions', 'funnel', 'economy', 'disputes', 'powerups', 'retention', 'anticheat', 'difficulty'] as $ep) {
+        foreach (['questions', 'funnel', 'economy', 'disputes', 'powerups', 'retention', 'anticheat', 'difficulty', 'latency', 'peak-hours'] as $ep) {
             $this->actingAs($player)->getJson("/trivia/metrics/{$ep}")->assertStatus(403);
         }
     }
