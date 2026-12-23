@@ -11,6 +11,7 @@ use App\Domains\Marketplace\Inventory\Services\AssetConsumptionService;
 use App\Models\Games\Trivia\TriviaParticipant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
+use Throwable;
 
 /**
  * Consume power-ups de un participante y aplica su efecto para la pregunta
@@ -52,33 +53,6 @@ class TriviaPowerUpService
     public function __construct(
         private readonly AssetConsumptionService $assetConsumption,
     ) {
-    }
-
-    public function lastSource() : string
-    {
-        return $this->lastSource;
-    }
-
-    /**
-     * Métrica: deja constancia del uso (tipo, pregunta, origen). Best-effort: un fallo
-     * se registra en el log y nunca debe impedir el power-up.
-     */
-    public function recordUse(string $gameId, string $roomId, string $userId, string $questionId, TriviaPowerUpType $type) : void
-    {
-        try {
-            DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->insert([
-                'id' => TriviaParticipant::generateSnowflakeId(),
-                'game_id' => $gameId,
-                'room_id' => $roomId,
-                'user_id' => $userId,
-                'question_id' => $questionId,
-                'type' => $type->value,
-                'source' => $this->lastSource,
-                'created_at' => now(),
-            ]);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('[TriviaPowerUp] No se pudo registrar el uso: ' . $e->getMessage());
-        }
     }
 
     /**
@@ -193,17 +167,39 @@ class TriviaPowerUpService
         return Redis::get($this->key($gameId, $userId, $questionId, 'double_points')) === '1';
     }
 
+    public function lastSource() : string
+    {
+        return $this->lastSource;
+    }
+
+    /**
+     * Métrica: deja constancia del uso (tipo, pregunta, origen). Best-effort: un fallo
+     * se registra en el log y nunca debe impedir el power-up.
+     */
+    public function recordUse(string $gameId, string $roomId, string $userId, string $questionId, TriviaPowerUpType $type) : void
+    {
+        try {
+            DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->insert([
+                'id' => TriviaParticipant::generateSnowflakeId(),
+                'game_id' => $gameId,
+                'room_id' => $roomId,
+                'user_id' => $userId,
+                'question_id' => $questionId,
+                'type' => $type->value,
+                'source' => $this->lastSource,
+                'created_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[TriviaPowerUp] No se pudo registrar el uso: ' . $e->getMessage());
+        }
+    }
+
     /** Libera una reserva si el consumo del power-up no pudo completarse. */
     public function releaseActivation(string $gameId, string $userId, string $questionId, string $type) : void
     {
         Redis::del($this->key($gameId, $userId, $questionId, $type));
     }
 
-    /**
-     * Reserva atómicamente la activación de un power-up que deja un flag
-     * por pregunta. Evita que requests repetidos consuman varios usos para
-     * un único efecto. El valor pending no concede el efecto al jugador.
-     */
     public function reserveActivation(string $gameId, string $userId, string $questionId, string $type) : bool
     {
         $key = $this->key($gameId, $userId, $questionId, $type);
@@ -235,6 +231,40 @@ class TriviaPowerUpService
         shuffle($incorrectIndexes);
 
         return array_slice($incorrectIndexes, 0, min(2, count($incorrectIndexes)));
+    }
+
+    /**
+     * Opciones ocultas del 50/50 ya usado en esta pregunta; null si no se usó o aún se está resolviendo.
+     *
+     * @return int[]|null
+     */
+    public function storedFiftyFifty(string $gameId, string $userId, string $questionId) : ?array
+    {
+        $value = Redis::get($this->key($gameId, $userId, $questionId, 'fifty_fifty'));
+
+        if (! is_string($value) || ! str_starts_with($value, 'hidden:')) {
+            return null;
+        }
+
+        $list = substr($value, 7);
+
+        return $list === '' ? [] : array_map('intval', explode(',', $list));
+    }
+
+    /**
+     * Reserva atómicamente la activación de un power-up que deja un flag
+     * por pregunta. Evita que requests repetidos consuman varios usos para
+     * un único efecto. El valor pending no concede el efecto al jugador.
+     */
+    /**
+     * Guarda las opciones que ocultó el 50/50 de esta pregunta. Se sortea una sola vez: si se pudiera pedir de
+     * nuevo, cada sorteo ocultaría otras opciones y cruzando dos se deduciría la correcta.
+     *
+     * @param int[] $hiddenIndexes
+     */
+    public function storeFiftyFifty(string $gameId, string $userId, string $questionId, array $hiddenIndexes) : void
+    {
+        Redis::setex($this->key($gameId, $userId, $questionId, 'fifty_fifty'), self::REDIS_TTL_SECONDS, 'hidden:' . implode(',', $hiddenIndexes));
     }
 
     private function key(string $gameId, string $userId, string $questionId, string $type) : string

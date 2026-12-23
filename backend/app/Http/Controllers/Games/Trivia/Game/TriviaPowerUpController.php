@@ -98,11 +98,21 @@ final class TriviaPowerUpController extends Controller
         // double_points y extra_time conceden un solo efecto por pregunta.
         // Reservar la clave con SET NX evita gastar usos en requests repetidos
         // que lleguen antes de que el jugador responda.
-        $reservedType = in_array($type, [TriviaPowerUpType::DOUBLE_POINTS, TriviaPowerUpType::EXTRA_TIME], true)
+        // 50/50: una sola vez por pregunta. Repetirlo devuelve las mismas opciones ocultas sin gastar otro uso
+        // ni otro ticket (antes cada llamada volvía a sortear: con dos se deducía la respuesta correcta).
+        if ($type === TriviaPowerUpType::FIFTY_FIFTY && ! $this->powerUps->reserveActivation($gameId, $userId, $questionId, $type->value)) {
+            $hidden = $this->powerUps->storedFiftyFifty($gameId, $userId, $questionId);
+
+            return $hidden === null
+                ? response()->json(['success' => false, 'message' => 'El 50/50 ya se está aplicando en esta pregunta.'], 409)
+                : response()->json(['success' => true, 'type' => $type->value, 'hidden_indexes' => $hidden, 'repeated' => true]);
+        }
+
+        $reservedType = in_array($type, [TriviaPowerUpType::DOUBLE_POINTS, TriviaPowerUpType::EXTRA_TIME, TriviaPowerUpType::FIFTY_FIFTY], true)
             ? $type->value
             : null;
 
-        if ($reservedType !== null && ! $this->powerUps->reserveActivation($gameId, $userId, $questionId, $reservedType)) {
+        if ($reservedType !== null && $type !== TriviaPowerUpType::FIFTY_FIFTY && ! $this->powerUps->reserveActivation($gameId, $userId, $questionId, $reservedType)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Este potenciador ya está activado para la pregunta actual.',
@@ -128,7 +138,7 @@ final class TriviaPowerUpController extends Controller
         $this->powerUps->recordUse($gameId, $gameState->roomId, $userId, $questionId, $type);
 
         return match ($type) {
-            TriviaPowerUpType::FIFTY_FIFTY => $this->handleFiftyFifty($questionData),
+            TriviaPowerUpType::FIFTY_FIFTY => $this->handleFiftyFifty($gameId, $userId, $questionId, $questionData),
             TriviaPowerUpType::DOUBLE_POINTS => $this->handleDoublePoints($gameId, $userId, $questionId),
             TriviaPowerUpType::EXTRA_TIME => $this->handleExtraTime($gameId, $userId, $questionId),
             TriviaPowerUpType::SKIP => $this->handleSkip($gameId, $gameState->roomId, $userId, $questionId, $gameState->playerIds),
@@ -156,7 +166,7 @@ final class TriviaPowerUpController extends Controller
         ]);
     }
 
-    private function handleFiftyFifty(array $questionData) : JsonResponse
+    private function handleFiftyFifty(string $gameId, string $userId, string $questionId, array $questionData) : JsonResponse
     {
         $options = $questionData['options'] ?? [];
         if (is_string($options)) {
@@ -165,6 +175,7 @@ final class TriviaPowerUpController extends Controller
 
         $correctIndex = (int) ($questionData['correct_answer'] ?? $questionData['correct_option_index'] ?? 0);
         $hiddenIndexes = $this->powerUps->resolveFiftyFifty($correctIndex, count($options));
+        $this->powerUps->storeFiftyFifty($gameId, $userId, $questionId, $hiddenIndexes);
 
         return response()->json([
             'success' => true,

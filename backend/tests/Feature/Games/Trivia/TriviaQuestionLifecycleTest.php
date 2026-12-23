@@ -181,6 +181,27 @@ class TriviaQuestionLifecycleTest extends TestCase
             && ! $e->isCorrect && $e->pointsEarned === 0);
     }
 
+    public function test_fifty_fifty_is_applied_once_per_question_and_repeating_it_costs_nothing() : void
+    {
+        $participant = fn () => \App\Models\Games\Trivia\TriviaParticipant::where('room_id', $this->room->id)->where('user_id', (string) $this->players[0]->id);
+        $participant()->update(['power_ups' => ['fifty_fifty' => 2], 'power_ups_used' => []]);
+
+        $first = $this->actingAs($this->players[0])
+            ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])->assertOk()->json('hidden_indexes');
+
+        // Repetirlo (doble clic o intento de ver otro sorteo) devuelve las mismas opciones, sin gastar otro uso.
+        for ($i = 0; $i < 5; $i++) {
+            $again = $this->actingAs($this->players[0])
+                ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])
+                ->assertOk()->assertJsonPath('repeated', true);
+            $this->assertSame($first, $again->json('hidden_indexes'));
+        }
+
+        $this->assertCount(2, $first);
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->where('game_id', $this->gameId)->count());
+        $this->assertSame(1, (int) ($participant()->first()->power_ups_used['fifty_fifty'] ?? 0));
+    }
+
     public function test_game_detail_does_not_leak_the_correct_answer_while_the_question_is_open() : void
     {
         $question = $this->currentQuestion();
