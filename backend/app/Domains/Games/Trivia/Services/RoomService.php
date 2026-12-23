@@ -431,7 +431,7 @@ class RoomService implements RoomServiceInterface
             $names = $userIds
                 ? DB::table('users')
                     ->whereIn('id', $userIds)
-                    ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+                    ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
                     ->get()->pluck('display_name', 'id')->all()
                 : [];
 

@@ -160,6 +160,7 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 - **El anfitrión no puede jugar su propia sala** (`JoinRoomAction` responde 403 antes de cobrar nada). Un admin que no sea el anfitrión sí puede inscribirse.
 - La sala de espera muestra el mínimo (`room.minPlayers`) cuando es mayor que 1.
 
+- **Nombres ante otros jugadores: solo `username`.** Sala de espera, `roomState`/eventos en tiempo real, marcador, resultados, historial de partidas y rivales de Battle usan `TriviaPlayerName` (`forUser()` / `sql()`), con «Jugador» si no hay username. Nunca se expone nombre y apellido a otros jugadores (un test vigila que esos archivos no lean `first_name`/`last_name`). Las vistas de administración (salas, reportes, ganadores en WinEvent) conservan el nombre completo.
 - **Salir del lobby devuelve la entrada.** `RoomService::leaveRoom` (sala en espera) llama a `TriviaRoomRefundService::refundLeavingParticipant`: reembolso idempotente por cobro (`trivia_join_refund:{movimiento}`, respeta el bono), `paid_amount` queda en 0 y se avisa al jugador. Si vuelve a entrar se le cobra de nuevo. Durante la partida no se toca la inscripción. Si el reembolso falla se registra un log `critical`.
 - **Código retirado:** `SubmitAnswerAction` (ruta de respuestas antigua que nadie llamaba) y sus tres excepciones propias. La ruta real es `TriviaAnswerController`. Siguen `GameEngineService::submitAnswer` y los eventos `AnswerSubmitted`/`ScoreUpdated`, solo usados por tests unitarios del motor.
 

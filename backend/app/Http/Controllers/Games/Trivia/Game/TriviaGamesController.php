@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Games\Trivia\Game;
 
+use App\Domains\Games\Trivia\Services\TriviaPlayerName;
 use App\Http\Controllers\Controller;
 use App\Services\Auth\RoleAuthorizationService;
 use Illuminate\Http\Request;
@@ -90,7 +91,7 @@ final class TriviaGamesController extends Controller
         if (! empty($winnerIds)) {
             $winners = DB::table('users')
                 ->whereIn('id', $winnerIds)
-                ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
                 ->get()->pluck('display_name', 'id')->all();
         }
 
@@ -185,7 +186,7 @@ final class TriviaGamesController extends Controller
         $playerIds = $scores->pluck('player_id')->unique()->all();
         $users = DB::table('users')
             ->whereIn('id', $playerIds)
-            ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+            ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
             ->get()->pluck('display_name', 'id')->all();
 
         $scoreboard = $scores->map(function($s) use ($users) {
@@ -239,7 +240,7 @@ final class TriviaGamesController extends Controller
         if ($game->winner_user_id) {
             $winnerName = $users[$game->winner_user_id]
                 ?? DB::table('users')->where('id', $game->winner_user_id)
-                    ->selectRaw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name")
+                    ->selectRaw(TriviaPlayerName::sql() . ' as display_name')
                     ->value('display_name')
                 ?? 'Usuario #' . substr($game->winner_user_id, 0, 6);
         }

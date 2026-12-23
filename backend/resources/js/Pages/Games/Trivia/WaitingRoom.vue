@@ -26,8 +26,8 @@ const page = usePage()
 const authName = computed<string>(() => {
   const auth = (page.props as any).auth?.user
   if (!auth) return 'Jugador'
-  const full = `${auth.first_name ?? ''} ${auth.last_name ?? ''}`.trim()
-  return full || auth.name || auth.username || 'Jugador'
+  // Ante otros jugadores solo se muestra el nombre de usuario, nunca nombre y apellido.
+  return auth.username || 'Jugador'
 })
 
 interface Props {
