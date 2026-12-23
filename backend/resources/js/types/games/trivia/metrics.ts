@@ -137,3 +137,32 @@ export interface TriviaDifficultyMetrics {
   mismatch_count: number
   mismatches: { question_id: string; text: string; category: string | null; declared: string; real: string; correct_pct: number; answers: number }[]
 }
+
+export interface TriviaLatencyGroup {
+  key: string
+  answers: number
+  avg_delay_ms: number
+  p95_delay_ms: number
+  late_pct: number
+  correct_pct: number
+}
+
+export interface TriviaLatencyMetrics {
+  range: TriviaRange
+  answers: number
+  network_known_pct: number | null
+  by_device: TriviaLatencyGroup[]
+  by_network: TriviaLatencyGroup[]
+  by_delay: { bucket: string; answers: number; late_pct: number | null }[]
+  note: string
+}
+
+export interface TriviaPeakHoursMetrics {
+  range: TriviaRange
+  timezone: string
+  peak_hour: number | null
+  by_hour: { hour: number; registrations: number; games: number; players: number; avg_occupancy_pct: number | null }[]
+  by_weekday: { dow: number; label: string; registrations: number; games: number; players: number }[]
+  /** [día de la semana 0=domingo][hora 0-23] = inscripciones */
+  heatmap: number[][]
+}

@@ -27,6 +27,12 @@ async function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
   return { ok: res.ok, status: res.status, data }
 }
 
+/** navigator.connection.effectiveType ('slow-2g' | '2g' | '3g' | '4g'), o undefined si el navegador no lo expone. */
+export function connectionType(): string | undefined {
+  const nav = (typeof navigator === 'undefined' ? undefined : navigator) as (Navigator & { connection?: { effectiveType?: string } }) | undefined
+  return nav?.connection?.effectiveType
+}
+
 /** Confirmación de respuesta: el resultado llega por el canal privado al cerrar la pregunta. */
 export interface AnswerAccepted {
   success: boolean
@@ -43,7 +49,9 @@ export const triviaPlayApi = {
       question_id: questionId,
       selected_option_index: optionIndex,
       // Informativo: el servidor mide el tiempo real con su propio reloj.
-      response_time_ms: Math.max(0, Math.round(responseTimeMs))
+      response_time_ms: Math.max(0, Math.round(responseTimeMs)),
+      // Tipo de conexión que expone el navegador (no todos lo hacen); el servidor solo guarda valores conocidos.
+      network_type: connectionType()
     })
   },
 
