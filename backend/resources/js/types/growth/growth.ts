@@ -170,3 +170,60 @@ export interface ReferralOverview {
   totals: ReferralStats & { share_of_registrations_pct: number }
   referrers: (ReferralStats & { username: string; suspicious: boolean })[]
 }
+
+export interface NotificationStats {
+  sent: number
+  read: number
+  unread: number
+  read_pct: number | null
+  avg_minutes_to_read: number | null
+}
+
+export interface NotificationOverview {
+  range: { from: string; to: string }
+  totals: NotificationStats
+  by_type: (NotificationStats & { type: string })[]
+  by_day: { day: string; sent: number; read: number }[]
+  first_day: string | null
+}
+
+export interface MarketplaceOutcomes {
+  range: { from: string; to: string }
+  listings: {
+    created: number
+    by_status: Record<string, number>
+    sold_pct: number | null
+    expired_pct: number | null
+    avg_hours_to_sell: number | null
+  }
+  orders: { total: number; by_status: Record<string, number> }
+  trades: { currency: string; trades: number; volume: number; fees: number }[]
+  escrows: {
+    total: number
+    by_status: Record<string, number>
+    disputed: number
+    dispute_pct: number | null
+    resolutions: Record<string, number>
+    avg_hours_to_resolve: number | null
+  }
+}
+
+export interface AntiCheatOutcomes {
+  range: { from: string; to: string }
+  flags: {
+    total: number
+    users: number
+    triggered_suspension: number
+    by_signal: { signal: string; label: string; flags: number; users: number; suspensions: number }[]
+    by_game: { game: string; flags: number; users: number }[]
+  }
+  suspensions: {
+    created: number
+    active_now: number
+    by_origin: Record<string, number>
+    resolved: number
+    avg_hours_to_resolve: number | null
+    outcomes: { code: string; label: string; count: number }[]
+    false_positive_pct: number | null
+  }
+}

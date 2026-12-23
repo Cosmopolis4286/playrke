@@ -58,10 +58,13 @@ final class AntiCheatAdminController extends Controller
      */
     public function resolveSuspension(UserSuspension $suspension, Request $request) : JsonResponse
     {
-        $request->validate(['notes' => 'required|string|max:500']);
+        $request->validate([
+            'notes' => 'required|string|max:500',
+            'outcome' => 'nullable|string|in:' . implode(',', array_keys(UserSuspension::OUTCOMES)),
+        ]);
 
         return $this->handleServiceJson(function() use ($suspension, $request) {
-            $suspension->resolve(Auth::user(), $request->input('notes'));
+            $suspension->resolve(Auth::user(), $request->input('notes'), $request->input('outcome'));
 
             return ['message' => 'Suspensión resuelta. El jugador vuelve a estar activo.'];
         });

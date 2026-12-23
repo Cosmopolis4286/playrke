@@ -421,6 +421,18 @@ class SidebarMenuService
                     'permission' => 'audit.view',
                     'group' => 'Monitoreo',
                 ],
+                'notification_stats' => [
+                    'title' => 'Notificaciones',
+                    'route' => 'admin.notifications-stats.page',
+                    'permission' => 'users.view',
+                    'group' => 'Monitoreo',
+                ],
+                'outcomes' => [
+                    'title' => 'Marketplace y anti-trampa',
+                    'route' => 'admin.outcomes.page',
+                    'permission' => 'marketplace.manage',
+                    'group' => 'Monitoreo',
+                ],
                 'retention' => [
                     'title' => 'Retención',
                     'route' => 'admin.retention.page',

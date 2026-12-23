@@ -23,6 +23,9 @@ use App\Http\Controllers\Roles\RoleController;
 use App\Http\Controllers\Roles\SidebarMenuVisibilityController;
 use App\Http\Controllers\Growth\AcquisitionController;
 use App\Http\Controllers\Growth\DepositFunnelController;
+use App\Http\Controllers\Growth\AntiCheatOutcomesController;
+use App\Http\Controllers\Growth\MarketplaceOutcomesController;
+use App\Http\Controllers\Growth\NotificationDeliveryController;
 use App\Http\Controllers\Growth\ReferralConversionController;
 use App\Http\Controllers\Growth\RetentionController;
 use App\Http\Controllers\Growth\ReviewSlaController;
@@ -615,4 +618,20 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/referrals-page', [ReferralConversionController::class, 'page'])->name('admin.referrals.page');
         Route::get('admin/referrals/overview', [ReferralConversionController::class, 'overview'])->name('admin.referrals.overview');
     });
+
+    /*
+     * =========================================================
+     * NOTIFICACIONES, MARKETPLACE y ANTI-TRAMPA — resultados
+     * =========================================================
+     */
+    Route::middleware('multiPermission:users.view')->group(function() {
+        Route::get('admin/notifications-stats-page', [NotificationDeliveryController::class, 'page'])->name('admin.notifications-stats.page');
+        Route::get('admin/notifications/stats', [NotificationDeliveryController::class, 'overview'])->name('admin.notifications-stats');
+    });
+    Route::get('admin/outcomes-page', [MarketplaceOutcomesController::class, 'page'])
+        ->middleware('multiPermission:marketplace.manage,anticheat.view')->name('admin.outcomes.page');
+    Route::get('admin/marketplace/outcomes', [MarketplaceOutcomesController::class, 'overview'])
+        ->middleware('multiPermission:marketplace.manage')->name('admin.marketplace.outcomes');
+    Route::get('admin/anticheat/outcomes', [AntiCheatOutcomesController::class, 'overview'])
+        ->middleware('multiPermission:anticheat.view,anticheat.manage')->name('admin.anticheat.outcomes');
 });
