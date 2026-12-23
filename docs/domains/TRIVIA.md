@@ -234,6 +234,9 @@ construido (WebSocket nativo, endpoints `/api/trivia/*`, componentes
 `routes/trivia.php`, `Game.vue`/`Results.vue`) fue código muerto — nada lo
 renderizaba y llamaba rutas inexistentes — y se eliminó el 2026-08-31.
 
+## Editar una sala con jugadores inscritos
+
+`RoomService::updateRoomConfig` bloquea la fila de la sala mientras edita (una inscripción o inicio simultáneos esperan) y, si ya hay inscritos (no abandonados), **fija la economía**: cuota y moneda de entrada, cuotas por moneda, tipo y modelo de premio, moneda del premio, reparto, equipos y reglas (clásico/battle). Solo se aceptan cambios que no perjudican a quienes ya pagaron: **subir** el premio o el aporte del sponsor, **bajar** la comisión de la plataforma, ampliar el máximo de jugadores, cambiar título/descripción/horario/visibilidad. `max_players` tampoco puede quedar por debajo de los inscritos. El rechazo es un 409/422 con mensaje; para cualquier otro cambio hay que cerrar la sala (se reembolsa a todos) y crear otra. La pantalla de edición muestra un aviso con el número de inscritos (`enrolledPlayers`). Antes se podía subir la comisión o bajar el premio después de que los jugadores pagaran.
 ## Comodín 50/50: una vez por pregunta
 
 El 50/50 se sortea **una sola vez** por jugador y pregunta y el resultado queda en Redis (`trivia:powerup:{partida}:{jugador}:{pregunta}:fifty_fifty`, 120 s). Repetir la petición (doble clic, reintento, o intentar ver otro sorteo) devuelve las mismas opciones ocultas con `repeated: true`, sin gastar otro uso gratis ni otro `TRIVIA_HINT_TICKET`. Antes cada llamada volvía a sortear y, cruzando dos resultados, se deducía la respuesta correcta. Si dos peticiones llegan a la vez, la segunda recibe 409 mientras la primera termina.

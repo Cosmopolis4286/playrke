@@ -40,6 +40,24 @@ final class TriviaRoomException extends DomainException
     }
 
     /**
+     * Solo se puede modificar la configuración de una sala mientras está
+     * en estado 'waiting' — evita reconstruir una partida ya iniciada.
+     */
+    /**
+     * Hay jugadores inscritos y la edición cambiaría lo que aceptaron al pagar.
+     *
+     * @param string[] $changed
+     */
+    public static function economyLockedWithPlayers(int $enrolled, array $changed) : self
+    {
+        return new self(sprintf(
+            'Ya hay %d jugador(es) inscrito(s): no se puede cambiar %s. Para cambiarlo, cierra la sala (se reembolsa a todos) y crea otra.',
+            $enrolled,
+            implode(', ', $changed),
+        ), 409);
+    }
+
+    /**
      * El anfitrión de una sala no puede jugarla: organiza el concurso y podría quedarse con el premio.
      */
     public static function hostCannotPlay() : self
@@ -70,6 +88,11 @@ final class TriviaRoomException extends DomainException
         return new self('El nickname debe tener entre 2 y 30 caracteres', 422);
     }
 
+    public static function maxPlayersBelowEnrolled(int $enrolled) : self
+    {
+        return new self("El máximo de jugadores no puede ser menor que los {$enrolled} ya inscritos.", 422);
+    }
+
     /**
      * El jugador no tiene ninguna wallet activa para pagar la entrada de
      * una sala sin moneda específica configurada (requiere conversión).
@@ -84,10 +107,6 @@ final class TriviaRoomException extends DomainException
         return new self('No hay jugadores registrados en la sala.', 422);
     }
 
-    /**
-     * Solo se puede modificar la configuración de una sala mientras está
-     * en estado 'waiting' — evita reconstruir una partida ya iniciada.
-     */
     public static function notEditableWhileActive() : self
     {
         return new self('No se puede modificar una sala activa', 409);
