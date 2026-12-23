@@ -97,6 +97,34 @@ class TriviaRoomEditWithPlayersTest extends TestCase
     }
 
     #[Test]
+    public function the_admin_form_accepts_fee_by_currency_for_active_numeric_currency_ids() : void
+    {
+        $this->withoutMiddleware(RoleMiddleware::class);
+        $role = new Role(['name' => 'admin', 'guard_name' => 'web', 'prefix' => 'ADMIN', 'type' => 'web', 'status' => true]);
+        $role->id = '500000000000000002';
+        $role->save();
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $usd = Currency::updateOrCreate(['iso_code' => 'USD'], ['name' => 'Dollar', 'type' => 'FIAT', 'status' => 'ACTIVE']);
+        $room = $this->room(['entry_fee' => 5, 'entry_currency_id' => (string) $usd->id]);
+
+        // La clave numérica llega al servidor como entero (PHP convierte "5" en 5): debe validarse igual.
+        $this->actingAs($admin)->put(route('trivia-rooms-admin.update', $room->id), [
+            'title' => 'Con cuota por moneda', 'max_players' => 10,
+            'fee_by_currency' => [(string) $usd->id => 7.5],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Con cuota por moneda', $room->fresh()->title);
+
+        // Una moneda inexistente sigue rechazándose.
+        $this->actingAs($admin)->put(route('trivia-rooms-admin.update', $room->id), [
+            'title' => 'Otra', 'max_players' => 10,
+            'fee_by_currency' => ['999999999999' => 3],
+        ])->assertSessionHasErrors('fee_by_currency');
+    }
+
+    #[Test]
     public function the_admin_form_with_players_is_rejected_with_a_message_and_the_edit_page_warns() : void
     {
         $this->withoutMiddleware(RoleMiddleware::class);
