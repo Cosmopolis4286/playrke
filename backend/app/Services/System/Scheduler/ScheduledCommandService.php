@@ -41,6 +41,7 @@ final class ScheduledCommandService
         'handle:exchange-rates' => '0 * * * *',
         'exchange-rates:alerts' => '*/15 * * * *',
         'trivia:start-scheduled-rooms' => '* * * * *',
+        'trivia:recover-stuck-games' => '* * * * *',
         'trivia:auto-finish-stale-games' => '* * * * *',
         'trivia:retry-failed-prize-payouts' => '*/5 * * * *',
         'audit:prune' => '0 0 * * *',

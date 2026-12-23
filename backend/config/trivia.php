@@ -23,6 +23,10 @@ return [
         // Al cerrarse se anuncia a toda la sala la respuesta correcta y cuántos
         // eligieron cada opción; la siguiente pregunta llega tras reveal_seconds.
         'reveal_seconds' => (int) env('TRIVIA_REVEAL_SECONDS', 4),
+        // Cola de los jobs del ciclo de pregunta (cierre por tiempo, avance, resultados). Vacío = cola por defecto.
+        // Una cola propia evita que un atraso de otros jobs retrase las preguntas; el worker debe atenderla
+        // (`queue:work --queue=trivia,default`).
+        'queue' => env('TRIVIA_QUEUE') ?: null,
         // Margen tras el vencimiento antes de cerrar por tiempo: absorbe la
         // latencia de las respuestas enviadas justo en el último segundo.
         'close_grace_seconds' => (int) env('TRIVIA_CLOSE_GRACE_SECONDS', 1),
