@@ -7,6 +7,7 @@ namespace App\Domains\Games\Trivia\Services;
 use App\Domains\Games\Trivia\Exceptions\Prize\TriviaPrizeException;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Platform\WinEvent\Services\WinEventService;
+use App\Domains\Wallet\Models\WalletMovement;
 use App\Models\ExchangeRate;
 use App\Models\Games\Trivia\TriviaParticipant;
 use App\Services\Games\GamePrizeService;
@@ -221,6 +222,56 @@ final class PrizeDistributionService
         );
     }
 
+    // ── Modelo pool ──────────────────────────────────────────────────────────
+
+    /**
+     * Dinero realmente cobrado en entradas, en la moneda del premio.
+     *
+     * Se suma lo que cada participante PAGÓ (trivia_participants.paid_amount), no la cuota nominal por
+     * jugador que respondió: una sala multidivisa (fee_by_currency) tiene entry_fee vacío y una entrada
+     * pagada con bono no es dinero retirable, así que la porción de bono no entra al pozo. Las entradas
+     * en otra moneda distinta a la del premio no se pueden sumar sin convertir y se dejan fuera (se
+     * registra un aviso).
+     */
+    private function collectedEntries(TriviaRoom $room) : float
+    {
+        $participants = TriviaParticipant::where('room_id', $room->id)
+            ->where('paid_amount', '>', 0)
+            ->whereNotIn('status', ['abandoned'])
+            ->get(['user_id', 'paid_amount', 'paid_currency_id']);
+
+        $prizeCurrency = (string) ($room->prize_currency_id ?? '');
+        $total = 0.0;
+        $skipped = 0;
+
+        foreach ($participants as $participant) {
+            if ($prizeCurrency !== '' && (string) $participant->paid_currency_id !== $prizeCurrency) {
+                $skipped++;
+
+                continue;
+            }
+
+            $entry = WalletMovement::where('user_id', $participant->user_id)
+                ->where('type', WalletMovement::TYPE_TRIVIA_ENTRY)
+                ->where('metadata->room_id', (string) $room->id)
+                ->latest('created_at')
+                ->first();
+            $bonus = (float) ($entry?->metadata['bonus_amount'] ?? 0);
+
+            $total += max(0.0, (float) $participant->paid_amount - $bonus);
+        }
+
+        if ($skipped > 0) {
+            Log::warning('[PrizeDistribution] Entradas en otra moneda quedan fuera del pozo', [
+                'room_id' => $room->id,
+                'skipped' => $skipped,
+                'prize_currency_id' => $prizeCurrency,
+            ]);
+        }
+
+        return round($total, 8);
+    }
+
     /**
      * Convierte un monto en moneda local a USD usando la tasa de cambio activa
      * de esa moneda. Si no hay tasa o la moneda ya es USD, devuelve el mismo monto.
@@ -321,15 +372,12 @@ final class PrizeDistributionService
         ], $split);
     }
 
-    // ── Modelo pool ──────────────────────────────────────────────────────────
-
     private function payoutsPool(TriviaRoom $room, array $split, int $playerCount) : array
     {
-        $entryFee = (float) ($room->entry_fee ?? 0);
         $sponsor = (float) ($room->sponsor_prize ?? 0);
         $rake = min((float) ($room->platform_rake_percent ?? 0), self::MAX_RAKE_PERCENT);
 
-        $grossPool = ($entryFee * $playerCount) + $sponsor;
+        $grossPool = $this->collectedEntries($room) + $sponsor;
         $netPool = $grossPool * (1 - $rake / 100);
 
         if ($netPool <= 0) {

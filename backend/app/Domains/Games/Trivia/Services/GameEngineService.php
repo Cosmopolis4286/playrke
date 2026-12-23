@@ -620,7 +620,13 @@ class GameEngineService implements GameEngineInterface
             ];
         })->all();
 
+        // El ranking sigue la puntuación que el jugador ve en pantalla (aciertos, rapidez, rachas y
+        // habilidades); aciertos, tiempo medio y racha solo desempatan. Ordenar por aciertos dejaba al
+        // primero del marcador en vivo sin el premio.
         usort($ranked, function($a, $b) {
+            if ($b['totalScore'] !== $a['totalScore']) {
+                return $b['totalScore'] <=> $a['totalScore'];
+            }
             if ($b['correctAnswers'] !== $a['correctAnswers']) {
                 return $b['correctAnswers'] <=> $a['correctAnswers'];
             }

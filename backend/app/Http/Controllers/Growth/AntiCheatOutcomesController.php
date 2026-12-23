@@ -23,13 +23,13 @@ final class AntiCheatOutcomesController extends Controller
         $flags = fn () => DB::table('anti_cheat_flags')->whereBetween('created_at', [$from, $to]);
         $labels = collect(AntiCheatSignalType::cases())->mapWithKeys(fn ($c) => [$c->value => $c->label()]);
 
-        $byType = $flags()->groupBy('signal_type')->orderByDesc(DB::raw('COUNT(*)'))
+        $byType = $flags()->groupBy('signal_type')->orderByDesc(DB::raw('COUNT(*)'))->orderBy('signal_type')
             ->get(['signal_type', DB::raw('COUNT(*) as flags'), DB::raw('COUNT(DISTINCT user_id) as users'), DB::raw('COALESCE(SUM(triggered_suspension), 0) as suspensions')])
             ->map(fn ($r) => [
                 'signal' => $r->signal_type, 'label' => $labels[$r->signal_type] ?? $r->signal_type,
                 'flags' => (int) $r->flags, 'users' => (int) $r->users, 'suspensions' => (int) $r->suspensions,
             ])->all();
-        $byGame = $flags()->groupBy('game_slug')->orderByDesc(DB::raw('COUNT(*)'))
+        $byGame = $flags()->groupBy('game_slug')->orderByDesc(DB::raw('COUNT(*)'))->orderBy('game_slug')
             ->get(['game_slug', DB::raw('COUNT(*) as flags'), DB::raw('COUNT(DISTINCT user_id) as users')])
             ->map(fn ($r) => ['game' => $r->game_slug, 'flags' => (int) $r->flags, 'users' => (int) $r->users])->all();
 
