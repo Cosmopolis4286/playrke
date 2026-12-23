@@ -7,6 +7,7 @@ import { useTriviaFeeByCurrency } from '@js/composables/games/trivia/admin/useTr
 import { useTriviaPrizePayouts, type PrizePayout } from '@js/composables/games/trivia/admin/useTriviaPrizePayouts'
 import { useTriviaPrizeRules } from '@js/composables/games/trivia/admin/useTriviaPrizeRules'
 import GameModeSection from '@js/Components/games/Trivia/Admin/RoomForm/GameModeSection.vue'
+import RulesetField from '@js/Components/games/Trivia/Admin/RoomForm/RulesetField.vue'
 import RoomVisibilityField from '@js/Components/games/Trivia/Admin/RoomForm/RoomVisibilityField.vue'
 import GameSettingsSection from '@js/Components/games/Trivia/Admin/RoomForm/GameSettingsSection.vue'
 import FeeByCurrencyEditor from '@js/Components/games/Trivia/Admin/RoomForm/FeeByCurrencyEditor.vue'
@@ -22,7 +23,8 @@ const props = defineProps({
   gameModes: { type: Array as () => GameMode[], default: () => [] },
   categories: Array as () => string[],
   currencies: { type: Array as () => Currency[], default: () => [] },
-  errors: Object,
+  battleEnabled: { type: Boolean, default: false },
+  errors: Object
 })
 
 const { feeByCurrency, toggleCurrency, getCurrencyById, setFee } = useTriviaFeeByCurrency(() => props.currencies)
@@ -30,6 +32,7 @@ const { prizePayouts, addPrizePayout, removePrizePayout } = useTriviaPrizePayout
 
 const form = useForm({
   visibility: 'public' as 'public' | 'private',
+  ruleset: 'classic' as 'classic' | 'battle',
   title: '',
   description: '',
   category: '',
@@ -38,7 +41,7 @@ const form = useForm({
     team_count: 2,
     team_size: null as number | null,
     duel_type: '2vs2' as '2vs2' | '1vsX',
-    team_names: ['', ''] as string[],
+    team_names: ['', ''] as string[]
   },
   max_players: props.defaultSettings?.max_players || 100,
   question_count: props.defaultSettings?.question_count || 10,
@@ -56,10 +59,21 @@ const form = useForm({
     allow_late_join: false,
     show_leaderboard: true,
     allow_powerups: false,
-    pause_disconnect_threshold_percent: 0,
+    pause_disconnect_threshold_percent: 0
   },
   fee_by_currency: {} as Record<string, number>,
-  prize_payouts: null as PrizePayout[] | null,
+  prize_payouts: null as PrizePayout[] | null
+})
+
+// Battle es siempre gratuita: al elegirla se limpian entrada, premio y patrocinio.
+watch(() => form.ruleset, (ruleset) => {
+  if (ruleset !== 'battle') return
+  form.entry_fee = 0
+  form.prize_amount = 0
+  form.sponsor_prize = 0
+  form.platform_rake_percent = 0
+  form.prize_model = 'guaranteed'
+  feeByCurrency.value = {}
 })
 
 const { minScheduledAt, scheduledAtError, sponsorPrizeError, platformRakeError, prizePayoutsError } =
@@ -105,14 +119,14 @@ const submit = () => {
     ...data,
     scheduled_at: localInputToUtc(data.scheduled_at),
     fee_by_currency: feeByCurrency.value,
-    prize_payouts: data.prize_model === 'pool' ? prizePayouts.value : null,
+    prize_payouts: data.prize_model === 'pool' ? prizePayouts.value : null
   }))
 
   form.post(getRoute('roomsStore'), {
     onSuccess: () => {
       form.reset()
       feeByCurrency.value = {}
-    },
+    }
   })
 }
 </script>
@@ -139,7 +153,7 @@ const submit = () => {
       </div>
 
       <!-- Form -->
-      <form @submit.prevent="submit" class="rc-card shadow-sm rounded-lg overflow-hidden">
+      <form class="rc-card shadow-sm rounded-lg overflow-hidden" @submit.prevent="submit">
         <div class="p-6 space-y-6">
           <!-- Título -->
           <div>
@@ -154,8 +168,10 @@ const submit = () => {
               maxlength="255"
               class="rc-input mt-1 block w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
               placeholder="Ej: Trivia de Ciencias"
-            />
-            <p v-if="form.errors.title" class="mt-1 text-sm text-red-600">{{ form.errors.title }}</p>
+            >
+            <p v-if="form.errors.title" class="mt-1 text-sm text-red-600">
+              {{ form.errors.title }}
+            </p>
           </div>
 
           <!-- Descripción -->
@@ -171,7 +187,9 @@ const submit = () => {
               class="rc-input mt-1 block w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
               placeholder="Describe el tema o reglas de la sala..."
             />
-            <p class="mt-1 text-xs rc-text-muted">Máximo 1000 caracteres</p>
+            <p class="mt-1 text-xs rc-text-muted">
+              Máximo 1000 caracteres
+            </p>
           </div>
 
           <!-- Categoría -->
@@ -187,14 +205,18 @@ const submit = () => {
               maxlength="50"
               class="rc-input mt-1 block w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
               placeholder="Ej: Ciencias, Historia, Deportes..."
-            />
+            >
             <datalist id="category-list">
               <option v-for="cat in categories" :key="cat" :value="cat" />
             </datalist>
-            <p class="mt-1 text-xs rc-text-muted">Opcional. Escribe o elige una categoría existente.</p>
+            <p class="mt-1 text-xs rc-text-muted">
+              Opcional. Escribe o elige una categoría existente.
+            </p>
           </div>
 
           <RoomVisibilityField v-model="form.visibility" />
+
+          <RulesetField v-model="form.ruleset" :battle-available="battleEnabled" :error="form.errors.ruleset" />
 
           <GameModeSection
             :game-modes="gameModes"
@@ -214,79 +236,94 @@ const submit = () => {
             @update:time-per-question="form.time_per_question = $event"
           />
 
-          <!-- Entrada y Premio -->
-          <div class="rc-border-t pt-6">
-            <h3 class="text-lg font-medium rc-text mb-1">
-              💳 Entrada y Premio
-            </h3>
-            <p class="text-xs rc-text-muted mb-4">
-              Selecciona las monedas aceptadas y el precio en cada una. Sin selección = sala gratuita.
-            </p>
+          <!-- Battle es gratuita: sin entrada, premio ni patrocinio -->
+          <template v-if="form.ruleset !== 'battle'">
+            <!-- Entrada y Premio -->
+            <div class="rc-border-t pt-6">
+              <h3 class="text-lg font-medium rc-text mb-1">
+                💳 Entrada y Premio
+              </h3>
+              <p class="text-xs rc-text-muted mb-4">
+                Selecciona las monedas aceptadas y el precio en cada una. Sin selección = sala gratuita.
+              </p>
 
-            <div class="space-y-4">
-              <FeeByCurrencyEditor
-                :currencies="currencies"
-                :fee-by-currency="feeByCurrency"
-                :get-currency-by-id="getCurrencyById"
-                @toggle="toggleCurrency"
-                @update:fee="setFee"
-              />
+              <div class="space-y-4">
+                <FeeByCurrencyEditor
+                  :currencies="currencies"
+                  :fee-by-currency="feeByCurrency"
+                  :get-currency-by-id="getCurrencyById"
+                  @toggle="toggleCurrency"
+                  @update:fee="setFee"
+                />
 
-              <!-- Premio -->
-              <div class="pt-2">
-                <label class="block text-sm font-medium rc-text-secondary mb-1">
-                  Premio
-                </label>
-                <div class="flex gap-2">
-                  <input
-                    v-model.number="form.prize_amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    class="rc-input block w-28 rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
-                    placeholder="0"
-                  />
-                  <select
-                    v-model="form.prize_currency_id"
-                    class="rc-input block flex-1 rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
-                  >
-                    <option value="">— Sin moneda —</option>
-                    <option v-for="c in currencies" :key="c.id" :value="c.id">
-                      {{ c.symbol }} — {{ c.name }}
-                    </option>
-                  </select>
-                </div>
-                <div class="mt-2 flex gap-4 text-sm">
-                  <label class="flex items-center gap-1.5 cursor-pointer">
-                    <input v-model="form.prize_type" type="radio" value="accumulated" class="text-indigo-600" />
-                    <span class="rc-text-secondary">Acumulado</span>
+                <!-- Premio -->
+                <div class="pt-2">
+                  <label class="block text-sm font-medium rc-text-secondary mb-1">
+                    Premio
                   </label>
-                  <label class="flex items-center gap-1.5 cursor-pointer">
-                    <input v-model="form.prize_type" type="radio" value="fixed" class="text-indigo-600" />
-                    <span class="rc-text-secondary">Fijo</span>
-                  </label>
+                  <div class="flex gap-2">
+                    <input
+                      v-model.number="form.prize_amount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      class="rc-input block w-28 rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
+                      placeholder="0"
+                    >
+                    <select
+                      v-model="form.prize_currency_id"
+                      class="rc-input block flex-1 rounded-md focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
+                    >
+                      <option value="">
+                        — Sin moneda —
+                      </option>
+                      <option v-for="c in currencies" :key="c.id" :value="c.id">
+                        {{ c.symbol }} — {{ c.name }}
+                      </option>
+                    </select>
+                  </div>
+                  <div class="mt-2 flex gap-4 text-sm">
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        v-model="form.prize_type"
+                        type="radio"
+                        value="accumulated"
+                        class="text-indigo-600"
+                      >
+                      <span class="rc-text-secondary">Acumulado</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        v-model="form.prize_type"
+                        type="radio"
+                        value="fixed"
+                        class="text-indigo-600"
+                      >
+                      <span class="rc-text-secondary">Fijo</span>
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <PrizeConfigSection
-            :prize-model="form.prize_model"
-            :sponsor-prize="form.sponsor_prize"
-            :platform-rake-percent="form.platform_rake_percent"
-            :prize-payouts="prizePayouts"
-            :sponsor-prize-error="sponsorPrizeError"
-            :sponsor-prize-server-error="form.errors.sponsor_prize"
-            :platform-rake-error="platformRakeError"
-            :platform-rake-server-error="form.errors.platform_rake_percent"
-            :prize-payouts-error="prizePayoutsError"
-            :prize-payouts-server-error="form.errors.prize_payouts"
-            @update:prize-model="form.prize_model = $event"
-            @update:sponsor-prize="form.sponsor_prize = $event"
-            @update:platform-rake-percent="form.platform_rake_percent = $event"
-            @add-payout="addPrizePayout"
-            @remove-payout="removePrizePayout"
-          />
+            <PrizeConfigSection
+              :prize-model="form.prize_model"
+              :sponsor-prize="form.sponsor_prize"
+              :platform-rake-percent="form.platform_rake_percent"
+              :prize-payouts="prizePayouts"
+              :sponsor-prize-error="sponsorPrizeError"
+              :sponsor-prize-server-error="form.errors.sponsor_prize"
+              :platform-rake-error="platformRakeError"
+              :platform-rake-server-error="form.errors.platform_rake_percent"
+              :prize-payouts-error="prizePayoutsError"
+              :prize-payouts-server-error="form.errors.prize_payouts"
+              @update:prize-model="form.prize_model = $event"
+              @update:sponsor-prize="form.sponsor_prize = $event"
+              @update:platform-rake-percent="form.platform_rake_percent = $event"
+              @add-payout="addPrizePayout"
+              @remove-payout="removePrizePayout"
+            />
+          </template>
 
           <ScheduledAtField
             :model-value="form.scheduled_at"

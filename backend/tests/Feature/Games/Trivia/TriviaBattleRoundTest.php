@@ -187,6 +187,28 @@ class TriviaBattleRoundTest extends TestCase
     }
 
     #[Test]
+    public function the_admin_room_forms_know_whether_battle_is_available() : void
+    {
+        \Illuminate\Support\Facades\Gate::before(fn () => true);
+        $admin = User::factory()->create();
+
+        config(['trivia.battle.enabled' => false]);
+        $this->actingAs($admin)->get(route('trivia-rooms-admin.create'))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('battleEnabled', false));
+
+        config(['trivia.battle.enabled' => true]);
+        $this->actingAs($admin)->get(route('trivia-rooms-admin.create'))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('battleEnabled', true));
+
+        $room = TriviaRoom::create([
+            'code' => 'ED' . strtoupper(Str::random(4)), 'title' => 'Editable', 'host_id' => (string) $admin->id,
+            'status' => 'waiting', 'ruleset' => 'battle', 'max_players' => 10, 'question_count' => 3, 'time_per_question' => 30,
+        ]);
+        $this->actingAs($admin)->get(route('trivia-rooms-admin.edit', $room->id))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('battleEnabled', true)->where('room.ruleset', 'battle'));
+    }
+
+    #[Test]
     public function the_balance_alerts_flag_dominant_weak_and_overpowered_abilities() : void
     {
         $abilities = [];

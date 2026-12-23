@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm, Link } from '@inertiajs/vue3'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { utcToLocalInput, localInputToUtc } from '@js/composables/useTimezone'
 import { useTriviaFeeByCurrency, initFeeByCurrencyFromRoom } from '@js/composables/games/trivia/admin/useTriviaFeeByCurrency'
@@ -9,6 +9,7 @@ import { useTriviaPrizeRules } from '@js/composables/games/trivia/admin/useTrivi
 import { useTriviaRoomEditValidation } from '@js/composables/games/trivia/admin/useTriviaRoomEditValidation'
 import FeeByCurrencyEditor from '@js/Components/games/Trivia/Admin/RoomForm/FeeByCurrencyEditor.vue'
 import PrizeConfigSection from '@js/Components/games/Trivia/Admin/RoomForm/PrizeConfigSection.vue'
+import RulesetField from '@js/Components/games/Trivia/Admin/RoomForm/RulesetField.vue'
 import RoomVisibilityField from '@js/Components/games/Trivia/Admin/RoomForm/RoomVisibilityField.vue'
 import ScheduledAtField from '@js/Components/games/Trivia/Admin/RoomForm/ScheduledAtField.vue'
 
@@ -18,7 +19,8 @@ const props = defineProps({
   room: Object,
   categories: Array as () => string[],
   currencies: { type: Array as () => Currency[], default: () => [] },
-  errors: Object,
+  battleEnabled: { type: Boolean, default: false },
+  errors: Object
 })
 
 const { feeByCurrency, toggleCurrency, getCurrencyById, setFee } =
@@ -32,6 +34,7 @@ const wasPrivate = (props.room as Record<string, any>).visibility === 'private'
 
 const form = useForm({
   visibility: (wasPrivate ? 'private' : 'public') as 'public' | 'private',
+  ruleset: ((props.room as Record<string, any>).ruleset ?? 'classic') as 'classic' | 'battle',
   title: props.room.title,
   description: props.room.description || '',
   category: props.room.category || '',
@@ -47,7 +50,18 @@ const form = useForm({
   scheduled_at: utcToLocalInput(props.room.scheduled_at),
   settings: props.room.settings || {},
   fee_by_currency: {} as Record<string, number>,
-  prize_payouts: null as PrizePayout[] | null,
+  prize_payouts: null as PrizePayout[] | null
+})
+
+// Battle es siempre gratuita: al elegirla se limpian entrada, premio y patrocinio.
+watch(() => form.ruleset, (ruleset) => {
+  if (ruleset !== 'battle') return
+  form.entry_fee = 0
+  form.prize_amount = 0
+  form.sponsor_prize = 0
+  form.platform_rake_percent = 0
+  form.prize_model = 'guaranteed'
+  feeByCurrency.value = {}
 })
 
 const isEditable = computed(() => props.room.status === 'waiting')
@@ -61,15 +75,15 @@ const { titleError, descriptionError, maxPlayersError, feeByCurrencyError, prize
 const hasClientErrors = computed(() =>
   Boolean(
     titleError.value ||
-    descriptionError.value ||
-    maxPlayersError.value ||
-    scheduledAtError.value ||
-    feeByCurrencyError.value ||
-    prizeCurrencyError.value ||
-    prizeAmountError.value ||
-    sponsorPrizeError.value ||
-    platformRakeError.value ||
-    prizePayoutsError.value
+      descriptionError.value ||
+      maxPlayersError.value ||
+      scheduledAtError.value ||
+      feeByCurrencyError.value ||
+      prizeCurrencyError.value ||
+      prizeAmountError.value ||
+      sponsorPrizeError.value ||
+      platformRakeError.value ||
+      prizePayoutsError.value
   )
 )
 
@@ -80,11 +94,11 @@ const submit = () => {
     ...data,
     scheduled_at: localInputToUtc(data.scheduled_at),
     fee_by_currency: feeByCurrency.value,
-    prize_payouts: data.prize_model === 'pool' ? prizePayouts.value : null,
+    prize_payouts: data.prize_model === 'pool' ? prizePayouts.value : null
   }))
 
   form.put(getRoute('roomsUpdate', { id: props.room.id }), {
-    preserveScroll: true,
+    preserveScroll: true
   })
 }
 </script>
@@ -130,224 +144,267 @@ const submit = () => {
           Revisa los siguientes campos antes de guardar:
         </p>
         <ul class="list-disc list-inside text-sm text-red-700 dark:text-red-400 space-y-0.5">
-          <li v-for="(message, field) in form.errors" :key="field">{{ message }}</li>
+          <li v-for="(message, field) in form.errors" :key="field">
+            {{ message }}
+          </li>
         </ul>
       </div>
 
       <!-- Form -->
-      <form @submit.prevent="submit" class="re-card shadow-sm rounded-lg overflow-hidden">
+      <form class="re-card shadow-sm rounded-lg overflow-hidden" @submit.prevent="submit">
         <fieldset :disabled="!isEditable" class="contents">
-        <div class="p-6 space-y-6">
-          <!-- Título -->
-          <div>
-            <label class="block text-sm font-medium re-text-secondary">
-              Título <span class="text-red-500">*</span>
-            </label>
-            <input
-              v-model="form.title"
-              type="text"
-              required
-              maxlength="255"
-              :aria-invalid="Boolean(titleError || form.errors.title)"
-              class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              :class="(titleError || form.errors.title) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-            />
-            <p v-if="titleError" class="mt-1 text-sm text-red-600">{{ titleError }}</p>
-            <p v-else-if="form.errors.title" class="mt-1 text-sm text-red-600">{{ form.errors.title }}</p>
-          </div>
-
-          <!-- Descripción -->
-          <div>
-            <label class="block text-sm font-medium re-text-secondary">
-              Descripción
-            </label>
-            <textarea
-              v-model="form.description"
-              rows="3"
-              maxlength="1000"
-              :aria-invalid="Boolean(descriptionError || form.errors.description)"
-              class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              :class="(descriptionError || form.errors.description) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-            />
-            <div class="mt-1 flex items-center justify-between">
-              <p v-if="descriptionError" class="text-sm text-red-600">{{ descriptionError }}</p>
-              <p v-else-if="form.errors.description" class="text-sm text-red-600">{{ form.errors.description }}</p>
-              <span v-else></span>
-              <span class="text-xs re-text-faint">{{ (form.description || '').length }}/1000</span>
+          <div class="p-6 space-y-6">
+            <!-- Título -->
+            <div>
+              <label class="block text-sm font-medium re-text-secondary">
+                Título <span class="text-red-500">*</span>
+              </label>
+              <input
+                v-model="form.title"
+                type="text"
+                required
+                maxlength="255"
+                :aria-invalid="Boolean(titleError || form.errors.title)"
+                class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                :class="(titleError || form.errors.title) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
+              >
+              <p v-if="titleError" class="mt-1 text-sm text-red-600">
+                {{ titleError }}
+              </p>
+              <p v-else-if="form.errors.title" class="mt-1 text-sm text-red-600">
+                {{ form.errors.title }}
+              </p>
             </div>
-          </div>
 
-          <!-- Categoría -->
-          <div>
-            <label class="block text-sm font-medium re-text-secondary">
-              Categoría
-            </label>
-            <input
-              v-model="form.category"
-              type="text"
-              list="category-list-edit"
-              maxlength="50"
-              :aria-invalid="Boolean(form.errors.category)"
-              class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              :class="form.errors.category ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-              placeholder="Ej: Ciencias, Historia, Deportes..."
-            />
-            <datalist id="category-list-edit">
-              <option v-for="cat in categories" :key="cat" :value="cat" />
-            </datalist>
-            <p v-if="form.errors.category" class="mt-1 text-sm text-red-600">{{ form.errors.category }}</p>
-          </div>
-
-          <RoomVisibilityField v-model="form.visibility" :changes-code="!wasPrivate" />
-
-          <!-- Max Players -->
-          <div>
-            <label class="block text-sm font-medium re-text-secondary">
-              Máximo de Jugadores <span class="text-red-500">*</span>
-            </label>
-            <input
-              v-model.number="form.max_players"
-              type="number"
-              required
-              min="2"
-              max="500"
-              step="1"
-              :aria-invalid="Boolean(maxPlayersError || form.errors.max_players)"
-              class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              :class="(maxPlayersError || form.errors.max_players) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-            />
-            <p v-if="maxPlayersError" class="mt-1 text-sm text-red-600">{{ maxPlayersError }}</p>
-            <p v-else-if="form.errors.max_players" class="mt-1 text-sm text-red-600">{{ form.errors.max_players }}</p>
-            <p v-else class="mt-1 text-xs re-text-faint">Entre 2 y 500 jugadores. Jugadores actuales: {{ room.current_players ?? 0 }}.</p>
-          </div>
-
-          <!-- Entrada y Premio -->
-          <div class="re-border-t pt-6">
-            <h3 class="text-lg font-medium re-text mb-1">
-              💳 Entrada y Premio
-            </h3>
-            <p class="text-xs re-text-muted mb-4">
-              Selecciona las monedas aceptadas y el precio de entrada en cada una. Deja vacío para sala gratuita.
-            </p>
-
-            <div class="space-y-4">
-              <FeeByCurrencyEditor
-                :currencies="currencies"
-                :fee-by-currency="feeByCurrency"
-                :get-currency-by-id="getCurrencyById"
-                :error="feeByCurrencyError || form.errors.fee_by_currency"
-                :disabled="!isEditable"
-                @toggle="toggleCurrency"
-                @update:fee="setFee"
+            <!-- Descripción -->
+            <div>
+              <label class="block text-sm font-medium re-text-secondary">
+                Descripción
+              </label>
+              <textarea
+                v-model="form.description"
+                rows="3"
+                maxlength="1000"
+                :aria-invalid="Boolean(descriptionError || form.errors.description)"
+                class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                :class="(descriptionError || form.errors.description) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
               />
-
-              <!-- Premio -->
-              <div class="pt-2">
-                <label class="block text-sm font-medium re-text-secondary mb-1">
-                  Premio
-                </label>
-                <div class="flex gap-2">
-                  <input
-                    v-model.number="form.prize_amount"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    :aria-invalid="Boolean(prizeAmountError || form.errors.prize_amount)"
-                    class="re-input block w-28 rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                    :class="(prizeAmountError || form.errors.prize_amount) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-                    placeholder="0"
-                  />
-                  <select
-                    v-model="form.prize_currency_id"
-                    :aria-invalid="Boolean(prizeCurrencyError || form.errors.prize_currency_id)"
-                    class="re-input block flex-1 rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                    :class="(prizeCurrencyError || form.errors.prize_currency_id) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
-                  >
-                    <option value="">— Sin moneda —</option>
-                    <option v-for="c in currencies" :key="c.id" :value="c.id">
-                      {{ c.symbol }} — {{ c.name }}
-                    </option>
-                  </select>
-                </div>
-                <p v-if="prizeAmountError" class="mt-1 text-sm text-red-600">{{ prizeAmountError }}</p>
-                <p v-else-if="form.errors.prize_amount" class="mt-1 text-sm text-red-600">{{ form.errors.prize_amount }}</p>
-                <p v-if="prizeCurrencyError" class="mt-1 text-sm text-red-600">{{ prizeCurrencyError }}</p>
-                <p v-else-if="form.errors.prize_currency_id" class="mt-1 text-sm text-red-600">{{ form.errors.prize_currency_id }}</p>
-                <div class="mt-2 flex gap-4 text-sm">
-                  <label class="flex items-center gap-1.5 cursor-pointer">
-                    <input v-model="form.prize_type" type="radio" value="accumulated" class="text-indigo-600" />
-                    <span class="re-text-secondary">Acumulado</span>
-                  </label>
-                  <label class="flex items-center gap-1.5 cursor-pointer">
-                    <input v-model="form.prize_type" type="radio" value="fixed" class="text-indigo-600" />
-                    <span class="re-text-secondary">Fijo</span>
-                  </label>
-                </div>
-                <p class="mt-1.5 text-xs re-text-faint">
-                  <strong>Acumulado:</strong> el premio crece con las entradas pagadas. <strong>Fijo:</strong> se reparte un monto fijo definido aquí.
+              <div class="mt-1 flex items-center justify-between">
+                <p v-if="descriptionError" class="text-sm text-red-600">
+                  {{ descriptionError }}
                 </p>
+                <p v-else-if="form.errors.description" class="text-sm text-red-600">
+                  {{ form.errors.description }}
+                </p>
+                <span v-else />
+                <span class="text-xs re-text-faint">{{ (form.description || '').length }}/1000</span>
+              </div>
+            </div>
+
+            <!-- Categoría -->
+            <div>
+              <label class="block text-sm font-medium re-text-secondary">
+                Categoría
+              </label>
+              <input
+                v-model="form.category"
+                type="text"
+                list="category-list-edit"
+                maxlength="50"
+                :aria-invalid="Boolean(form.errors.category)"
+                class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                :class="form.errors.category ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
+                placeholder="Ej: Ciencias, Historia, Deportes..."
+              >
+              <datalist id="category-list-edit">
+                <option v-for="cat in categories" :key="cat" :value="cat" />
+              </datalist>
+              <p v-if="form.errors.category" class="mt-1 text-sm text-red-600">
+                {{ form.errors.category }}
+              </p>
+            </div>
+
+            <RoomVisibilityField v-model="form.visibility" :changes-code="!wasPrivate" />
+
+            <RulesetField v-model="form.ruleset" :battle-available="battleEnabled || form.ruleset === 'battle'" :error="form.errors.ruleset" />
+
+            <!-- Max Players -->
+            <div>
+              <label class="block text-sm font-medium re-text-secondary">
+                Máximo de Jugadores <span class="text-red-500">*</span>
+              </label>
+              <input
+                v-model.number="form.max_players"
+                type="number"
+                required
+                min="2"
+                max="500"
+                step="1"
+                :aria-invalid="Boolean(maxPlayersError || form.errors.max_players)"
+                class="re-input mt-1 block w-full rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                :class="(maxPlayersError || form.errors.max_players) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
+              >
+              <p v-if="maxPlayersError" class="mt-1 text-sm text-red-600">
+                {{ maxPlayersError }}
+              </p>
+              <p v-else-if="form.errors.max_players" class="mt-1 text-sm text-red-600">
+                {{ form.errors.max_players }}
+              </p>
+              <p v-else class="mt-1 text-xs re-text-faint">
+                Entre 2 y 500 jugadores. Jugadores actuales: {{ room.current_players ?? 0 }}.
+              </p>
+            </div>
+
+            <!-- Battle es gratuita: sin entrada, premio ni patrocinio -->
+            <template v-if="form.ruleset !== 'battle'">
+              <!-- Entrada y Premio -->
+              <div class="re-border-t pt-6">
+                <h3 class="text-lg font-medium re-text mb-1">
+                  💳 Entrada y Premio
+                </h3>
+                <p class="text-xs re-text-muted mb-4">
+                  Selecciona las monedas aceptadas y el precio de entrada en cada una. Deja vacío para sala gratuita.
+                </p>
+
+                <div class="space-y-4">
+                  <FeeByCurrencyEditor
+                    :currencies="currencies"
+                    :fee-by-currency="feeByCurrency"
+                    :get-currency-by-id="getCurrencyById"
+                    :error="feeByCurrencyError || form.errors.fee_by_currency"
+                    :disabled="!isEditable"
+                    @toggle="toggleCurrency"
+                    @update:fee="setFee"
+                  />
+
+                  <!-- Premio -->
+                  <div class="pt-2">
+                    <label class="block text-sm font-medium re-text-secondary mb-1">
+                      Premio
+                    </label>
+                    <div class="flex gap-2">
+                      <input
+                        v-model.number="form.prize_amount"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        :aria-invalid="Boolean(prizeAmountError || form.errors.prize_amount)"
+                        class="re-input block w-28 rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                        :class="(prizeAmountError || form.errors.prize_amount) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
+                        placeholder="0"
+                      >
+                      <select
+                        v-model="form.prize_currency_id"
+                        :aria-invalid="Boolean(prizeCurrencyError || form.errors.prize_currency_id)"
+                        class="re-input block flex-1 rounded-md focus:ring-indigo-500 sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                        :class="(prizeCurrencyError || form.errors.prize_currency_id) ? 'border-red-300 dark:border-red-700 focus:border-red-500' : 're-input-border focus:border-indigo-500'"
+                      >
+                        <option value="">
+                          — Sin moneda —
+                        </option>
+                        <option v-for="c in currencies" :key="c.id" :value="c.id">
+                          {{ c.symbol }} — {{ c.name }}
+                        </option>
+                      </select>
+                    </div>
+                    <p v-if="prizeAmountError" class="mt-1 text-sm text-red-600">
+                      {{ prizeAmountError }}
+                    </p>
+                    <p v-else-if="form.errors.prize_amount" class="mt-1 text-sm text-red-600">
+                      {{ form.errors.prize_amount }}
+                    </p>
+                    <p v-if="prizeCurrencyError" class="mt-1 text-sm text-red-600">
+                      {{ prizeCurrencyError }}
+                    </p>
+                    <p v-else-if="form.errors.prize_currency_id" class="mt-1 text-sm text-red-600">
+                      {{ form.errors.prize_currency_id }}
+                    </p>
+                    <div class="mt-2 flex gap-4 text-sm">
+                      <label class="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          v-model="form.prize_type"
+                          type="radio"
+                          value="accumulated"
+                          class="text-indigo-600"
+                        >
+                        <span class="re-text-secondary">Acumulado</span>
+                      </label>
+                      <label class="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          v-model="form.prize_type"
+                          type="radio"
+                          value="fixed"
+                          class="text-indigo-600"
+                        >
+                        <span class="re-text-secondary">Fijo</span>
+                      </label>
+                    </div>
+                    <p class="mt-1.5 text-xs re-text-faint">
+                      <strong>Acumulado:</strong> el premio crece con las entradas pagadas. <strong>Fijo:</strong> se reparte un monto fijo definido aquí.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <PrizeConfigSection
+                :prize-model="form.prize_model"
+                :sponsor-prize="form.sponsor_prize"
+                :platform-rake-percent="form.platform_rake_percent"
+                :prize-payouts="prizePayouts"
+                :sponsor-prize-error="sponsorPrizeError"
+                :sponsor-prize-server-error="form.errors.sponsor_prize"
+                :platform-rake-error="platformRakeError"
+                :platform-rake-server-error="form.errors.platform_rake_percent"
+                :prize-payouts-error="prizePayoutsError"
+                :prize-payouts-server-error="form.errors.prize_payouts"
+                :disabled="!isEditable"
+                @update:prize-model="form.prize_model = $event"
+                @update:sponsor-prize="form.sponsor_prize = $event"
+                @update:platform-rake-percent="form.platform_rake_percent = $event"
+                @add-payout="addPrizePayout"
+                @remove-payout="removePrizePayout"
+              />
+            </template>
+
+            <ScheduledAtField
+              :model-value="form.scheduled_at"
+              :min="minScheduledAt"
+              :error="scheduledAtError"
+              :server-error="form.errors.scheduled_at"
+              :disabled="!isEditable"
+              show-clear-button
+              @update:model-value="form.scheduled_at = $event"
+            />
+
+            <!-- Info de sólo lectura -->
+            <div class="re-border-t pt-6">
+              <h3 class="text-sm font-medium re-text-muted uppercase mb-4">
+                Información del Sistema (No editable)
+              </h3>
+              <div class="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span class="re-text-muted">Estado:</span>
+                  <span class="ml-2 font-medium re-text">{{ room.status }}</span>
+                </div>
+                <div>
+                  <span class="re-text-muted">Preguntas:</span>
+                  <span class="ml-2 font-medium re-text">{{ room.question_count }}</span>
+                </div>
+                <div>
+                  <span class="re-text-muted">Tiempo/Pregunta:</span>
+                  <span class="ml-2 font-medium re-text">{{ room.time_per_question }}s</span>
+                </div>
+                <div>
+                  <span class="re-text-muted">Creada:</span>
+                  <span class="ml-2 font-medium re-text">{{ new Date(room.created_at).toLocaleDateString() }}</span>
+                </div>
+                <div v-if="room.scheduled_at">
+                  <span class="re-text-muted">Inicio Programado:</span>
+                  <span class="ml-2 font-medium re-text">{{ new Date(room.scheduled_at).toLocaleString() }}</span>
+                </div>
               </div>
             </div>
           </div>
-
-          <PrizeConfigSection
-            :prize-model="form.prize_model"
-            :sponsor-prize="form.sponsor_prize"
-            :platform-rake-percent="form.platform_rake_percent"
-            :prize-payouts="prizePayouts"
-            :sponsor-prize-error="sponsorPrizeError"
-            :sponsor-prize-server-error="form.errors.sponsor_prize"
-            :platform-rake-error="platformRakeError"
-            :platform-rake-server-error="form.errors.platform_rake_percent"
-            :prize-payouts-error="prizePayoutsError"
-            :prize-payouts-server-error="form.errors.prize_payouts"
-            :disabled="!isEditable"
-            @update:prize-model="form.prize_model = $event"
-            @update:sponsor-prize="form.sponsor_prize = $event"
-            @update:platform-rake-percent="form.platform_rake_percent = $event"
-            @add-payout="addPrizePayout"
-            @remove-payout="removePrizePayout"
-          />
-
-          <ScheduledAtField
-            :model-value="form.scheduled_at"
-            :min="minScheduledAt"
-            :error="scheduledAtError"
-            :server-error="form.errors.scheduled_at"
-            :disabled="!isEditable"
-            show-clear-button
-            @update:model-value="form.scheduled_at = $event"
-          />
-
-          <!-- Info de sólo lectura -->
-          <div class="re-border-t pt-6">
-            <h3 class="text-sm font-medium re-text-muted uppercase mb-4">
-              Información del Sistema (No editable)
-            </h3>
-            <div class="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span class="re-text-muted">Estado:</span>
-                <span class="ml-2 font-medium re-text">{{ room.status }}</span>
-              </div>
-              <div>
-                <span class="re-text-muted">Preguntas:</span>
-                <span class="ml-2 font-medium re-text">{{ room.question_count }}</span>
-              </div>
-              <div>
-                <span class="re-text-muted">Tiempo/Pregunta:</span>
-                <span class="ml-2 font-medium re-text">{{ room.time_per_question }}s</span>
-              </div>
-              <div>
-                <span class="re-text-muted">Creada:</span>
-                <span class="ml-2 font-medium re-text">{{ new Date(room.created_at).toLocaleDateString() }}</span>
-              </div>
-              <div v-if="room.scheduled_at">
-                <span class="re-text-muted">Inicio Programado:</span>
-                <span class="ml-2 font-medium re-text">{{ new Date(room.scheduled_at).toLocaleString() }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
         </fieldset>
 
         <!-- Footer -->
@@ -365,9 +422,21 @@ const submit = () => {
             :title="hasClientErrors ? 'Corrige los errores señalados antes de guardar' : ''"
             class="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-blue-700 focus:bg-blue-700 active:bg-blue-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <svg v-if="form.processing" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+            <svg
+              v-if="form.processing"
+              class="animate-spin -ml-1 mr-2 h-4 w-4 text-white"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                class="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                stroke-width="4"
+              />
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
             </svg>
             <span v-if="form.processing">Guardando...</span>
             <span v-else>Guardar Cambios</span>

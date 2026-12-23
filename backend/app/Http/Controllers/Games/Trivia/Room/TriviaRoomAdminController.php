@@ -53,6 +53,7 @@ final class TriviaRoomAdminController extends Controller
             'gameModes' => $this->availableGameModes(),
             'categories' => $this->availableCategories(),
             'currencies' => $this->availableCurrencies(),
+            'battleEnabled' => (bool) config('trivia.battle.enabled'),
         ]);
     }
 
@@ -121,6 +122,7 @@ final class TriviaRoomAdminController extends Controller
             'gameModes' => $this->availableGameModes(),
             'categories' => $this->availableCategories(),
             'currencies' => $this->availableCurrencies(),
+            'battleEnabled' => (bool) config('trivia.battle.enabled'),
         ]);
     }
 
