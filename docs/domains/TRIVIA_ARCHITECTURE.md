@@ -93,13 +93,13 @@ sendNextQuestion() automático → QuestionSent Event
 ```
 POST /trivia-game/game/{gameId}/answer  (TriviaAnswerController)
      ↓
-SubmitAnswerAction::execute()
+TriviaAnswerController::store()
      ↓
 Anti-cheat: tiempo de respuesta calculado SERVER-SIDE
 (desde server_timestamp_ms persistido al enviar la pregunta,
 nunca desde el timestamp del cliente)
      ↓
-GameEngineService::submitAnswer()  → AnswerSubmitted + ScoreUpdated Events
+Persiste la respuesta y el puntaje; el ranking se emite al cerrar la pregunta
 ```
 
 ### 5. Finaliza juego

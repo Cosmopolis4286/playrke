@@ -6,13 +6,11 @@ namespace App\Domains\Games\Trivia\Services;
 
 use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
-use App\Domains\Games\Trivia\DTOs\AnswerResultDTO;
 use App\Domains\Games\Trivia\DTOs\GameStateDTO;
 use App\Domains\Games\Trivia\DTOs\QuestionDTO;
 use App\Domains\Games\Trivia\Events\GameFinished;
 use App\Domains\Games\Trivia\Events\GameStarted;
 use App\Domains\Games\Trivia\Events\QuestionSent;
-use App\Domains\Games\Trivia\Events\ScoreUpdated;
 use App\Domains\Games\Trivia\Exceptions\Game\TriviaGameException;
 use App\Domains\Games\Trivia\Models\TriviaGame;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
@@ -465,117 +463,6 @@ class GameEngineService implements GameEngineInterface
         }
 
         return $gameState;
-    }
-
-    /**
-     * Validar respuesta de jugador.
-     */
-    public function submitAnswer(
-        string $gameId,
-        string $playerId,
-        string $answer,
-        float $responseTimeMs,
-    ) : AnswerResultDTO {
-        $state = $this->stateRepository->getState($gameId);
-
-        if (! $state || ! $state->isActive()) {
-            throw TriviaGameException::gameNotActive();
-        }
-
-        // Obtener pregunta actual
-        $questionDto = $this->getCurrentQuestion($gameId);
-
-        if (! $questionDto) {
-            throw TriviaGameException::noActiveQuestion();
-        }
-
-        // Rechazar respuesta duplicada ANTES de tocar cualquier estado
-        // (Redis o Postgres). Antes de este chequeo, updateScore() (línea
-        // más abajo) se ejecutaba primero y el INSERT en trivia_answers
-        // (protegido por unique(game_id,player_id,question_id)) después —
-        // un reintento de red o doble tap incrementaba el score en Redis y
-        // luego fallaba en el INSERT con una excepción de BD sin capturar
-        // específicamente, dejando el score con el incremento fantasma sin
-        // rollback. Verificar aquí, antes de mutar nada, es más seguro que
-        // revertir después de un fallo a mitad de camino.
-        $alreadyAnswered = DB::connection('pgsql_trivia')
-            ->table('trivia_answers')
-            ->where('game_id', $gameId)
-            ->where('player_id', $playerId)
-            ->where('question_id', $questionDto->questionId)
-            ->whereNull('deleted_at')
-            ->exists();
-
-        if ($alreadyAnswered) {
-            throw TriviaGameException::alreadyAnswered();
-        }
-
-        // Validar respuesta
-        $isCorrect = $questionDto->isCorrect($answer);
-        $basePoints = $questionDto->points ?? 100;
-
-        // Obtener puntuación actual
-        $currentScoreDto = $this->scoreService->getPlayerScore($gameId, $playerId);
-        $currentScore = $currentScoreDto->totalScore;
-        $currentPosition = $currentScoreDto->position;
-
-        // Crear resultado
-        $result = AnswerResultDTO::create(
-            gameId: $gameId,
-            playerId: $playerId,
-            questionId: $questionDto->questionId,
-            submittedAnswer: $answer,
-            isCorrect: $isCorrect,
-            basePoints: $basePoints,
-            responseTimeMs: $responseTimeMs,
-            currentScore: $currentScore,
-            currentPosition: $currentPosition,
-            correctAnswer: $questionDto->correctAnswer,
-        );
-
-        // Actualizar puntuación
-        $newScore = $currentScoreDto->addPoints(
-            $result->pointsEarned,
-            $isCorrect,
-            $responseTimeMs,
-        );
-
-        $this->scoreService->updateScore($gameId, $playerId, $newScore->totalScore, [
-            'correct_answers' => $newScore->correctAnswers,
-            'wrong_answers' => $newScore->wrongAnswers,
-            'streak' => $newScore->streak,
-            'max_streak' => $newScore->maxStreak,
-            'average_response_time_ms' => $newScore->averageResponseTimeMs,
-        ]);
-
-        // Marcar actividad reciente para que shouldAutoFinish() no cierre el
-        // juego por timeout mientras los jugadores siguen respondiendo.
-        $this->stateRepository->updateField(
-            $gameId,
-            'metadata',
-            array_merge($state->metadata, ['last_activity' => time()]),
-        );
-
-        // Persistir respuesta en DB
-        // (Se puede hacer async vía Job para no bloquear)
-        \App\Domains\Games\Trivia\Models\TriviaAnswer::create([
-            'game_id' => $gameId,
-            'player_id' => $playerId,
-            'question_id' => $questionDto->questionId,
-            'selected_option_index' => (int) $answer,
-            'is_correct' => $isCorrect,
-            'points_earned' => $result->pointsEarned,
-            'response_time_ms' => $responseTimeMs,
-        ]);
-
-        // Emitir eventos
-        event(new \App\Domains\Games\Trivia\Events\AnswerSubmitted($result));
-
-        // Actualizar leaderboard
-        $leaderboard = $this->scoreService->getLeaderboard($gameId);
-        event(new ScoreUpdated($leaderboard, $playerId));
-
-        return $result;
     }
 
     /**

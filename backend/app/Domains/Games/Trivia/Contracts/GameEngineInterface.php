@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Domains\Games\Trivia\Contracts;
 
-use App\Domains\Games\Trivia\DTOs\AnswerResultDTO;
 use App\Domains\Games\Trivia\DTOs\GameStateDTO;
 use App\Domains\Games\Trivia\DTOs\QuestionDTO;
 
@@ -64,14 +63,4 @@ interface GameEngineInterface
      * Iniciar un nuevo juego en una sala.
      */
     public function startGame(string $roomId, array $playerIds) : GameStateDTO;
-
-    /**
-     * Validar una respuesta del jugador.
-     */
-    public function submitAnswer(
-        string $gameId,
-        string $playerId,
-        string $answer,
-        float $responseTimeMs,
-    ) : AnswerResultDTO;
 }
