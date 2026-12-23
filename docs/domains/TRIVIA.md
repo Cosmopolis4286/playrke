@@ -168,6 +168,15 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 
 El pozo es lo **realmente cobrado**: la suma de `trivia_participants.paid_amount` de quienes siguen inscritos (los que abandonaron no cuentan), más el aporte de sponsor, menos el rake. La porción pagada con bono (`bonus_amount` del movimiento de entrada) no entra, porque el bono no es dinero retirable. Las entradas en una moneda distinta a la del premio no se suman (se deja un aviso en el log). Antes se usaba `entry_fee × jugadores que respondieron`, que quedaba en 0 en salas multidivisa.
 
+## Resiliencia de colas y Redis
+
+El ciclo de una partida depende de jobs con retraso (`AdvanceTriviaQuestion`: cerrar por tiempo y avanzar) y del estado en Redis (TTL 1 h, se renueva en cada guardado).
+
+- **Vigilante `trivia:recover-stuck-games`** (cada minuto, `TriviaGameWatchdog`): retoma a los 15 s de pasado el momento previsto (más 5 s si hubo tiempo extra) una pregunta abierta fuera de plazo (la cierra con `reason = watchdog`) o una revelación sin avanzar (envía la siguiente o termina). Es idempotente: coincidir con el job normal no duplica nada. Antes, un job perdido dejaba la partida parada hasta que `trivia:auto-finish-stale-games` la terminaba a los 5 min con puntajes parciales.
+- **Estado perdido en Redis** (reinicio, desalojo): pasados 2 min desde el inicio, `GameEngineService::finishGameFromDatabase` reconstruye un estado mínimo desde la BD y cierra la partida con los puntajes guardados (premios incluidos, idempotentes).
+- **Cola propia opcional:** `TRIVIA_QUEUE=trivia` manda los jobs del ciclo a esa cola para que un atraso de otros jobs no retrase las preguntas. El worker debe atenderla (`queue:work --queue=trivia,default`); sin la variable usan la cola por defecto.
+- **Producción:** usar Redis para cache, cola y sesiones (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `SESSION_DRIVER=redis`; ver `.env.example`) y activar persistencia en Redis (`appendonly yes`). Con cola y cache en base de datos los jobs con retraso y los locks del ciclo añaden latencia. Mantener al menos un worker en `default` (y en `trivia` si se usa) y revisar `failed_jobs`.
+
 ## Recuperación ante fallos
 
 - **Cierre de partida atómico.** `finishGameLocked` guarda partida, scores, participantes y sala en una sola transacción de `pgsql_trivia`; el estado `finished` de Redis se escribe DESPUÉS del commit. Si algo falla queda todo abierto y el siguiente intento (job de avance, `trivia:auto-finish-stale-games`) puede cerrar la partida. Si la BD ya estaba cerrada pero el proceso cayó antes de pagar, el reintento vuelve a repartir premios (idempotente: FSM + `idempotencyKey`).

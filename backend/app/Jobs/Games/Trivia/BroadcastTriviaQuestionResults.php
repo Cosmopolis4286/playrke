@@ -36,6 +36,9 @@ class BroadcastTriviaQuestionResults implements ShouldQueue
         public readonly string $questionId,
         public readonly int $correctOptionIndex,
     ) {
+        if ($queue = config('trivia.queue')) {
+            $this->onQueue($queue);
+        }
     }
 
     public function handle() : void

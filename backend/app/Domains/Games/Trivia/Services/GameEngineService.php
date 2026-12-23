@@ -241,6 +241,40 @@ class GameEngineService implements GameEngineInterface
     }
 
     /**
+     * Termina una partida cuyo estado en Redis se perdió (reinicio, expiración o desalojo): reconstruye un
+     * estado mínimo desde la BD y la cierra con los puntajes ya guardados. Lo usa TriviaGameWatchdog.
+     */
+    public function finishGameFromDatabase(string $gameId) : GameStateDTO
+    {
+        if (! $this->stateRepository->getState($gameId)) {
+            $game = TriviaGame::findOrFail($gameId);
+            $playerIds = DB::connection('pgsql_trivia')
+                ->table('trivia_participants')
+                ->where('room_id', (string) $game->room_id)
+                ->whereNull('deleted_at')
+                ->whereNotIn('status', ['abandoned'])
+                ->pluck('user_id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+
+            $this->stateRepository->saveState($gameId, new GameStateDTO(
+                gameId: $gameId,
+                roomId: (string) $game->room_id,
+                status: 'active',
+                currentQuestionIndex: (int) $game->total_questions,
+                totalQuestions: (int) $game->total_questions,
+                startTime: $game->started_at?->timestamp,
+                endTime: null,
+                playerIds: $playerIds,
+                scores: [],
+                metadata: ['recovered_from_database' => true, 'last_activity' => time()],
+            ));
+        }
+
+        return $this->finishGame($gameId);
+    }
+
+    /**
      * Obtener pregunta actual.
      */
     public function getCurrentQuestion(string $gameId) : ?QuestionDTO

@@ -33,9 +33,9 @@ use Throwable;
 class AdvanceTriviaQuestion implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    public const PHASE_ADVANCE = 'advance';
 
     public const PHASE_CLOSE = 'close';
-    public const PHASE_ADVANCE = 'advance';
 
     public int $timeout = 10;
 
@@ -48,6 +48,9 @@ class AdvanceTriviaQuestion implements ShouldQueue
         public readonly string $questionId,
         public readonly string $phase = self::PHASE_CLOSE,
     ) {
+        if ($queue = config('trivia.queue')) {
+            $this->onQueue($queue);
+        }
     }
 
     public function handle(
