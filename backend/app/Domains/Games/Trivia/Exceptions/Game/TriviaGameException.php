@@ -8,7 +8,7 @@ use App\Exceptions\Domain\DomainException;
 
 /**
  * Excepciones de dominio relacionadas al motor de juego de Trivia
- * (GameEngineService, SubmitAnswerAction, FinishGameAction).
+ * (GameEngineService, FinishGameAction).
  *
  * Cubren el ciclo de vida de una partida: inicio, estado activo/pausado,
  * envío y validación de respuestas, y finalización.
@@ -48,17 +48,6 @@ final class TriviaGameException extends DomainException
     }
 
     /**
-     * Variante de gameNotActive() usada por SubmitAnswerAction (capa Action,
-     * validación previa a delegar en GameEngineService) — mismo concepto,
-     * texto ligeramente distinto porque así existía en el código original y
-     * ambos son visibles al usuario final.
-     */
-    public static function gameNotActiveForAnswer() : self
-    {
-        return new self('El juego no está activo', 409);
-    }
-
-    /**
      * El juego no existe o su estado no fue encontrado en el repositorio
      * (Redis/BD) — GameEngineService::finishGame()/getGameState().
      */
@@ -95,15 +84,6 @@ final class TriviaGameException extends DomainException
     }
 
     /**
-     * Variante de noActiveQuestion() usada por SubmitAnswerAction (capa
-     * Action, validación previa a delegar en GameEngineService).
-     */
-    public static function noActiveQuestionForAnswer() : self
-    {
-        return new self('No hay pregunta activa en este momento', 422);
-    }
-
-    /**
      * El tiempo permitido para responder la pregunta activa ya expiró.
      */
     public static function responseTimeExceeded() : self
@@ -118,15 +98,5 @@ final class TriviaGameException extends DomainException
     public static function roomCannotStart() : self
     {
         return new self('La sala no puede iniciar un juego en este momento', 409);
-    }
-
-    /**
-     * Bot gate anti-cheat: el tiempo de respuesta es menor al mínimo humano
-     * plausible (ver SubmitAnswerAction::MIN_HUMAN_RESPONSE_MS) — se marca
-     * como señal de anti-cheat antes de lanzar esta excepción.
-     */
-    public static function suspiciousResponseSpeed() : self
-    {
-        return new self('Respuesta inválida. Velocidad de respuesta sospechosa.', 422);
     }
 }

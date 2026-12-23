@@ -72,7 +72,6 @@ class TriviaServiceProvider extends ServiceProvider
 
         // Actions (transient - nueva instancia cada vez)
         $this->app->bind(\App\Domains\Games\Trivia\Actions\StartGameAction::class);
-        $this->app->bind(\App\Domains\Games\Trivia\Actions\SubmitAnswerAction::class);
         $this->app->bind(\App\Domains\Games\Trivia\Actions\FinishGameAction::class);
         $this->app->bind(\App\Domains\Games\Trivia\Actions\JoinRoomAction::class);
 

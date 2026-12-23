@@ -160,6 +160,9 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 - **El anfitrión no puede jugar su propia sala** (`JoinRoomAction` responde 403 antes de cobrar nada). Un admin que no sea el anfitrión sí puede inscribirse.
 - La sala de espera muestra el mínimo (`room.minPlayers`) cuando es mayor que 1.
 
+- **Salir del lobby devuelve la entrada.** `RoomService::leaveRoom` (sala en espera) llama a `TriviaRoomRefundService::refundLeavingParticipant`: reembolso idempotente por cobro (`trivia_join_refund:{movimiento}`, respeta el bono), `paid_amount` queda en 0 y se avisa al jugador. Si vuelve a entrar se le cobra de nuevo. Durante la partida no se toca la inscripción. Si el reembolso falla se registra un log `critical`.
+- **Código retirado:** `SubmitAnswerAction` (ruta de respuestas antigua que nadie llamaba) y sus tres excepciones propias. La ruta real es `TriviaAnswerController`. Siguen `GameEngineService::submitAnswer` y los eventos `AnswerSubmitted`/`ScoreUpdated`, solo usados por tests unitarios del motor.
+
 ## Pozo (`prize_model = pool`)
 
 El pozo es lo **realmente cobrado**: la suma de `trivia_participants.paid_amount` de quienes siguen inscritos (los que abandonaron no cuentan), más el aporte de sponsor, menos el rake. La porción pagada con bono (`bonus_amount` del movimiento de entrada) no entra, porque el bono no es dinero retirable. Las entradas en una moneda distinta a la del premio no se suman (se deja un aviso en el log). Antes se usaba `entry_fee × jugadores que respondieron`, que quedaba en 0 en salas multidivisa.
