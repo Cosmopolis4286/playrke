@@ -444,6 +444,39 @@ final class TriviaMetricsController extends Controller
         ]);
     }
 
+    /**
+     * GET /trivia/metrics/responsible-gaming?from=&to= — eficacia de los límites y la autoexclusión en Trivia.
+     * Solo conteos: nunca los montos de límite de un jugador concreto ni su identidad.
+     */
+    public function responsibleGaming(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+
+        $blocked = $this->pg()->table('trivia_blocked_joins')->whereBetween('created_at', [$from, $to]);
+        $byReason = (clone $blocked)->selectRaw('reason, COUNT(*) as n')->groupBy('reason')->pluck('n', 'reason');
+        $byPeriod = (clone $blocked)->whereNotNull('period')->selectRaw('period, COUNT(*) as n')->groupBy('period')->pluck('n', 'period');
+        $total = (int) (clone $blocked)->count();
+
+        $paidJoins = (int) $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('paid_amount', '>', 0)
+            ->whereBetween('registered_at', [$from, $to])->count();
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'players_with_limits' => (int) DB::table('player_gaming_limits')->where(fn ($q) => $q
+                ->whereNotNull('daily_limit_usd')->orWhereNotNull('weekly_limit_usd')->orWhereNotNull('monthly_limit_usd'))->count(),
+            'self_excluded_now' => (int) DB::table('player_gaming_limits')->where('self_excluded_until', '>', now())->count(),
+            'blocked' => [
+                'total' => $total,
+                'users' => (int) (clone $blocked)->distinct()->count('user_id'),
+                'by_reason' => ['self_excluded' => (int) ($byReason['self_excluded'] ?? 0), 'limit_exceeded' => (int) ($byReason['limit_exceeded'] ?? 0)],
+                'by_period' => ['daily' => (int) ($byPeriod['daily'] ?? 0), 'weekly' => (int) ($byPeriod['weekly'] ?? 0), 'monthly' => (int) ($byPeriod['monthly'] ?? 0)],
+                'amount_usd' => round((float) (clone $blocked)->sum('amount_usd'), 2),
+            ],
+            'paid_joins' => $paidJoins,
+            'blocked_pct' => ($total + $paidJoins) > 0 ? round($total / ($total + $paidJoins) * 100, 1) : null,
+        ]);
+    }
+
     /** GET /trivia/metrics/questions?from=&to= */
     public function questions(Request $request) : JsonResponse
     {

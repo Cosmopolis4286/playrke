@@ -148,6 +148,33 @@ final class TriviaRoomException extends DomainException
     }
 
     /**
+     * El jugador está autoexcluido: no puede inscribirse en salas de pago hasta `$until` (Y-m-d).
+     */
+    public static function selfExcluded(string $until, float $amountUsd = 0.0) : self
+    {
+        return new self(
+            "Estás autoexcluido del juego hasta el {$until}. Puedes consultar tus límites en Juego responsable.",
+            403,
+            replacements: ['gaming' => ['reason' => 'self_excluded', 'period' => null, 'amount_usd' => $amountUsd]],
+        );
+    }
+
+    /**
+     * La inscripción superaría el límite de gasto que el propio jugador se puso.
+     */
+    public static function spendingLimitExceeded(string $period, float $limit, float $spent, float $amountUsd = 0.0) : self
+    {
+        $label = ['daily' => 'diario', 'weekly' => 'semanal', 'monthly' => 'mensual'][$period] ?? $period;
+
+        return new self(sprintf(
+            'Esta inscripción supera tu límite de gasto %s de $%s USD (llevas $%s USD en ese periodo). Ajusta tus límites en Juego responsable.',
+            $label,
+            number_format($limit, 2, '.', ''),
+            number_format($spent, 2, '.', ''),
+        ), 422, replacements: ['gaming' => ['reason' => 'limit_exceeded', 'period' => $period, 'amount_usd' => $amountUsd]]);
+    }
+
+    /**
      * Quien solicita iniciar el juego no es el anfitrión de la sala
      * (inicio manual — el inicio automático del sistema no pasa por aquí).
      */

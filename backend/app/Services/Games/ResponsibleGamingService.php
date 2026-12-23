@@ -31,56 +31,34 @@ final class ResponsibleGamingService
      */
     public function assertCanSpend(string $userId, float $amountUsd) : void
     {
-        $row = $this->row($userId);
-        if ($row === null) {
+        $violation = $this->violation($userId, $amountUsd);
+
+        if ($violation === null) {
             return;
         }
 
-        if ($row->self_excluded_until !== null && $row->self_excluded_until->isFuture()) {
-            throw BingoCardGenerateException::selfExcluded($row->self_excluded_until->toDateString());
-        }
-
-        foreach ($this->windows() as $period => $since) {
-            $limit = $row->{PlayerGamingLimit::PERIODS[$period]};
-            if ($limit === null) {
-                continue;
-            }
-
-            $spent = $this->spentSince($userId, $since);
-            if ($spent + $amountUsd > (float) $limit + 0.0001) {
-                throw BingoCardGenerateException::spendingLimitExceeded($period, (float) $limit, $spent);
-            }
-        }
+        throw $violation['type'] === 'self_excluded'
+            ? BingoCardGenerateException::selfExcluded($violation['until'])
+            : BingoCardGenerateException::spendingLimitExceeded($violation['period'], $violation['limit'], $violation['spent']);
     }
 
-    /**
-     * Estado para el jugador: límites vigentes, cambios pendientes, gasto del
-     * periodo y autoexclusión.
-     */
-    public function state(string $userId) : array
+    /** Autoexclusión por `$days` días (solo se puede ampliar). */
+    public function selfExclude(string $userId, int $days) : array
     {
-        $row = $this->row($userId);
-        $state = [
-            'limits' => [], 'spent' => [], 'pending' => null, 'pending_effective_at' => null,
-            'self_excluded_until' => null, 'cooldown_hours' => self::COOLDOWN_HOURS,
-            'exclusion_days' => self::EXCLUSION_DAYS,
-        ];
+        $until = now()->addDays($days);
 
-        foreach ($this->windows() as $period => $since) {
-            $limit = $row?->{PlayerGamingLimit::PERIODS[$period]};
-            $state['limits'][$period] = $limit !== null ? (float) $limit : null;
-            $state['spent'][$period] = round($this->spentSince($userId, $since), 2);
-        }
+        DB::transaction(function() use ($userId, $until) {
+            $row = PlayerGamingLimit::where('user_id', $userId)->lockForUpdate()->first()
+                ?? new PlayerGamingLimit(['user_id' => $userId]);
 
-        if ($row !== null) {
-            $state['pending'] = $row->pending_limits ?: null;
-            $state['pending_effective_at'] = $row->pending_effective_at?->toIso8601String();
-            if ($row->self_excluded_until !== null && $row->self_excluded_until->isFuture()) {
-                $state['self_excluded_until'] = $row->self_excluded_until->toIso8601String();
+            if ($row->self_excluded_until === null || $until->gt($row->self_excluded_until)) {
+                $row->self_excluded_until = $until;
+                $row->self_excluded_at = now();
+                $row->save();
             }
-        }
+        });
 
-        return $state;
+        return $this->state($userId);
     }
 
     /**
@@ -128,23 +106,68 @@ final class ResponsibleGamingService
         return $this->state($userId);
     }
 
-    /** Autoexclusión por `$days` días (solo se puede ampliar). */
-    public function selfExclude(string $userId, int $days) : array
+    /**
+     * Estado para el jugador: límites vigentes, cambios pendientes, gasto del
+     * periodo y autoexclusión.
+     */
+    public function state(string $userId) : array
     {
-        $until = now()->addDays($days);
+        $row = $this->row($userId);
+        $state = [
+            'limits' => [], 'spent' => [], 'pending' => null, 'pending_effective_at' => null,
+            'self_excluded_until' => null, 'cooldown_hours' => self::COOLDOWN_HOURS,
+            'exclusion_days' => self::EXCLUSION_DAYS, 'spent_by_game' => [],
+        ];
 
-        DB::transaction(function() use ($userId, $until) {
-            $row = PlayerGamingLimit::where('user_id', $userId)->lockForUpdate()->first()
-                ?? new PlayerGamingLimit(['user_id' => $userId]);
+        foreach ($this->windows() as $period => $since) {
+            $limit = $row?->{PlayerGamingLimit::PERIODS[$period]};
+            $state['limits'][$period] = $limit !== null ? (float) $limit : null;
+            $byGame = $this->spentByGameSince($userId, $since);
+            $state['spent'][$period] = round(array_sum($byGame), 2);
+            $state['spent_by_game'][$period] = array_map(fn (float $v) => round($v, 2), $byGame);
+        }
 
-            if ($row->self_excluded_until === null || $until->gt($row->self_excluded_until)) {
-                $row->self_excluded_until = $until;
-                $row->self_excluded_at = now();
-                $row->save();
+        if ($row !== null) {
+            $state['pending'] = $row->pending_limits ?: null;
+            $state['pending_effective_at'] = $row->pending_effective_at?->toIso8601String();
+            if ($row->self_excluded_until !== null && $row->self_excluded_until->isFuture()) {
+                $state['self_excluded_until'] = $row->self_excluded_until->toIso8601String();
             }
-        });
+        }
 
-        return $this->state($userId);
+        return $state;
+    }
+
+    /**
+     * Qué regla frenaría un gasto de `$amountUsd` (null si puede gastar). Lo comparten Bingo y Trivia; cada
+     * juego lo traduce a su propio error.
+     *
+     * @return array{type: 'self_excluded', until: string}|array{type: 'limit_exceeded', period: string, limit: float, spent: float}|null
+     */
+    public function violation(string $userId, float $amountUsd) : ?array
+    {
+        $row = $this->row($userId);
+        if ($row === null) {
+            return null;
+        }
+
+        if ($row->self_excluded_until !== null && $row->self_excluded_until->isFuture()) {
+            return ['type' => 'self_excluded', 'until' => $row->self_excluded_until->toDateString()];
+        }
+
+        foreach ($this->windows() as $period => $since) {
+            $limit = $row->{PlayerGamingLimit::PERIODS[$period]};
+            if ($limit === null) {
+                continue;
+            }
+
+            $spent = $this->spentSince($userId, $since);
+            if ($spent + $amountUsd > (float) $limit + 0.0001) {
+                return ['type' => 'limit_exceeded', 'period' => $period, 'limit' => (float) $limit, 'spent' => $spent];
+            }
+        }
+
+        return null;
     }
 
     /** Aplica y limpia los cambios pendientes cuyo enfriamiento terminó. */
@@ -177,14 +200,38 @@ final class ResponsibleGamingService
         return $row;
     }
 
-    private function spentSince(string $userId, Carbon $since) : float
+    /**
+     * Gasto del periodo por juego, en USD. Trivia suma las inscripciones de pago vigentes (no abandonadas ni
+     * reembolsadas, de salas no canceladas) con el importe convertido al pagar (`paid_amount_usd`).
+     *
+     * @return array{bingo: float, trivia: float}
+     */
+    private function spentByGameSince(string $userId, Carbon $since) : array
     {
-        return (float) DB::table('bingo_card_lots')
+        $bingo = (float) DB::table('bingo_card_lots')
             ->where('user_id', $userId)
             ->where('seller_type', 'USER')
             ->where('status', 'ACTIVE')
             ->where('created_at', '>=', $since)
             ->value(DB::raw('COALESCE(SUM(sale_amount / NULLIF(exchange_rate, 0)), 0)'));
+
+        $trivia = (float) DB::connection('pgsql_trivia')->table('trivia_participants as p')
+            ->join('trivia_rooms as r', 'r.id', '=', 'p.room_id')
+            ->where('p.user_id', $userId)
+            ->whereNull('p.deleted_at')
+            ->where('p.paid_amount', '>', 0)
+            ->where('p.status', '!=', 'abandoned')
+            ->whereNotIn('r.status', ['cancelled', 'cancelling'])
+            ->where('p.registered_at', '>=', $since)
+            ->sum(DB::raw('COALESCE(p.paid_amount_usd, 0)'));
+
+        return ['bingo' => $bingo, 'trivia' => $trivia];
+    }
+
+    /** Gasto total del periodo (Bingo + Trivia) en USD. */
+    private function spentSince(string $userId, Carbon $since) : float
+    {
+        return array_sum($this->spentByGameSince($userId, $since));
     }
 
     /** @return array<string, Carbon> */

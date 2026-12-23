@@ -14,6 +14,7 @@ use App\Domains\Wallet\Services\WalletService;
 use App\Models\ExchangeRate;
 use App\Models\Games\Trivia\TriviaParticipant;
 use App\Models\User;
+use App\Services\Games\ResponsibleGamingService;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -81,6 +82,8 @@ class JoinRoomAction
             // El cobro vive en MySQL y la inscripción en PostgreSQL: si el cobro se hizo y la inscripción
             // no quedó, se devuelve el dinero en el momento en vez de dejar al jugador cobrado sin plaza.
             $this->refundOrphanedCharge($roomId, $playerId, $chargedEntryKey);
+            // Se anota fuera de la transacción (que ya hizo rollback): el intento frenado no debe perderse.
+            $this->recordBlockedJoin($roomId, $playerId, $e);
 
             throw $e;
         }
@@ -163,6 +166,24 @@ class JoinRoomAction
             'already_joined' => true,
             'message' => 'Ya estás registrado en esta sala',
         ];
+    }
+
+    /**
+     * Juego responsable: límites de gasto y autoexclusión del jugador (los mismos de Bingo). Se valida ANTES de
+     * cobrar; el gasto del periodo suma Bingo y Trivia.
+     */
+    private function assertWithinGamingLimits(string $playerId, float $amount, string $currencyId) : void
+    {
+        $amountUsd = $this->toUsd($amount, $currencyId);
+        $violation = app(ResponsibleGamingService::class)->violation($playerId, $amountUsd);
+
+        if ($violation === null) {
+            return;
+        }
+
+        throw $violation['type'] === 'self_excluded'
+            ? TriviaRoomException::selfExcluded($violation['until'], $amountUsd)
+            : TriviaRoomException::spendingLimitExceeded($violation['period'], $violation['limit'], $violation['spent'], $amountUsd);
     }
 
     /**
@@ -263,6 +284,8 @@ class JoinRoomAction
             throw TriviaRoomException::noWalletForRequiredCurrency($symbols);
         }
 
+        $this->assertWithinGamingLimits($playerId, $chargeAmount, (string) $chargeCurrencyId);
+
         $this->walletService->recordTriviaEntry(
             wallet: $chargeWallet,
             amount: $chargeAmount,
@@ -298,6 +321,8 @@ class JoinRoomAction
 
         $exchangeRate = $this->getPlayerExchangeRate((string) $wallet->currency_id);
         $chargeAmount = round($baseFeeUsd * $exchangeRate, 2);
+
+        $this->assertWithinGamingLimits($playerId, $chargeAmount, (string) $wallet->currency_id);
 
         $this->walletService->recordTriviaEntry(
             wallet: $wallet,
@@ -462,6 +487,29 @@ class JoinRoomAction
             ->exists();
     }
 
+    /** Anota una inscripción frenada por juego responsable (métrica de eficacia). Nunca lanza. */
+    private function recordBlockedJoin(string $roomId, string $playerId, Throwable $e) : void
+    {
+        $gaming = $e instanceof TriviaRoomException ? ($e->replacements()['gaming'] ?? null) : null;
+        if ($gaming === null) {
+            return;
+        }
+
+        try {
+            DB::connection('pgsql_trivia')->table('trivia_blocked_joins')->insert([
+                'id' => TriviaParticipant::generateSnowflakeId(),
+                'room_id' => $roomId,
+                'user_id' => $playerId,
+                'reason' => $gaming['reason'],
+                'period' => $gaming['period'],
+                'amount_usd' => $gaming['amount_usd'],
+                'created_at' => now(),
+            ]);
+        } catch (Throwable $inner) {
+            \Illuminate\Support\Facades\Log::warning('[Trivia JoinRoomAction] No se pudo anotar la inscripción frenada.', ['exception' => $inner]);
+        }
+    }
+
     /**
      * Devuelve un cobro de entrada cuyo participante no quedó inscrito. Idempotente (clave por movimiento)
      * y nunca lanza: si el reembolso también falla se registra para revisión manual.
@@ -533,6 +581,8 @@ class JoinRoomAction
             'registered_at' => now(),
             'confirmed_at' => now(),
             'paid_amount' => $paidAmount,
+            // Lo pagado en USD con la tasa de hoy: base del gasto para los límites de juego responsable.
+            'paid_amount_usd' => $paidAmount > 0 && $paidCurrencyId ? $this->toUsd($paidAmount, $paidCurrencyId) : 0,
             'paid_currency_id' => $paidCurrencyId,
             // 1 uso de cada tipo por partida — solo si la sala los habilita.
             'power_ups' => $allowPowerups
@@ -588,6 +638,12 @@ class JoinRoomAction
                 ->where('id', $teamId)
                 ->increment('current_players');
         }
+    }
+
+    /** Importe en la moneda del jugador convertido a USD con la tasa activa (1:1 si no hay tasa). */
+    private function toUsd(float $amount, string $currencyId) : float
+    {
+        return round($amount / max($this->getPlayerExchangeRate($currencyId), 0.0001), 4);
     }
 
     /**

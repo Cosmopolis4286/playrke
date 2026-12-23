@@ -5,6 +5,7 @@ import AntiCheatBlock from '@js/Components/games/Trivia/Metrics/AntiCheatBlock.v
 import DifficultyBlock from '@js/Components/games/Trivia/Metrics/DifficultyBlock.vue'
 import LatencyBlock from '@js/Components/games/Trivia/Metrics/LatencyBlock.vue'
 import PeakHoursBlock from '@js/Components/games/Trivia/Metrics/PeakHoursBlock.vue'
+import ResponsibleGamingBlock from '@js/Components/games/Trivia/Metrics/ResponsibleGamingBlock.vue'
 import PowerUpsBlock from '@js/Components/games/Trivia/Metrics/PowerUpsBlock.vue'
 import RetentionBlock from '@js/Components/games/Trivia/Metrics/RetentionBlock.vue'
 import { useTriviaMetrics } from '@js/composables/games/trivia/useTriviaMetrics'
@@ -17,7 +18,7 @@ const from = ref(iso(new Date(Date.now() - 29 * 86400000)))
 const to = ref(iso(new Date()))
 const invalidRange = computed(() => !!from.value && !!to.value && from.value > to.value)
 
-const { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, latency, peakHours, loading, errors, load } = useTriviaMetrics()
+const { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, latency, peakHours, responsibleGaming, loading, errors, load } = useTriviaMetrics()
 const reload = (): Promise<void> => (invalidRange.value ? Promise.resolve() : load(from.value, to.value))
 
 const pct = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${n}%`)
@@ -415,6 +416,7 @@ onMounted(reload)
       <AntiCheatBlock :data="anticheat" :error="errors.anticheat" />
       <LatencyBlock :data="latency" :error="errors.latency" />
       <PeakHoursBlock :data="peakHours" :error="errors['peak-hours']" />
+      <ResponsibleGamingBlock :data="responsibleGaming" :error="errors['responsible-gaming']" />
     </template>
   </div>
 </template>

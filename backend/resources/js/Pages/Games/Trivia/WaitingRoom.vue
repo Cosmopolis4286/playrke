@@ -166,6 +166,11 @@ const statusLabel = computed(() => ({
           ({{ players.length }} inscritos). Si no se completa, se cancela y se reembolsa la entrada.
         </RoomNotice>
 
+        <RoomNotice v-if="!roomCancelled && (room.entryFee ?? 0) > 0" title="Juego responsable">
+          Puedes ponerte un límite de gasto o autoexcluirte.
+          <a href="/trivia/responsible-gaming" class="underline">Ir a Juego responsable</a>
+        </RoomNotice>
+
         <RoomStartCountdown v-if="startLabel && !roomCancelled" :start-label="startLabel" :countdown="countdown" />
 
         <Transition name="slide-down">

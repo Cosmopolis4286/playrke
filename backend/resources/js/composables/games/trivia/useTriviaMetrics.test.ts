@@ -10,12 +10,13 @@ describe('useTriviaMetrics', () => {
     get.mockReset()
   })
 
-  it('carga los diez bloques con el rango', async () => {
+  it('carga los once bloques con el rango', async () => {
     get.mockImplementation((url: string) => Promise.resolve({ data: { url } }))
     const m = useTriviaMetrics()
     await m.load('2026-12-01', '2026-12-31')
     expect(get).toHaveBeenCalledWith('/trivia/metrics/questions', { params: { from: '2026-12-01', to: '2026-12-31' } })
-    expect(get).toHaveBeenCalledTimes(10)
+    expect(get).toHaveBeenCalledTimes(11)
+    expect(get).toHaveBeenCalledWith('/trivia/metrics/responsible-gaming', { params: { from: '2026-12-01', to: '2026-12-31' } })
     expect(get).toHaveBeenCalledWith('/trivia/metrics/peak-hours', { params: { from: '2026-12-01', to: '2026-12-31' } })
     expect(get).toHaveBeenCalledWith('/trivia/metrics/powerups', { params: { from: '2026-12-01', to: '2026-12-31' } })
     expect(m.economy.value).toEqual({ url: '/trivia/metrics/economy' })

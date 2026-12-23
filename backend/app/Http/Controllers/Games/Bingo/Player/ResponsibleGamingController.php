@@ -20,13 +20,31 @@ final class ResponsibleGamingController extends Controller
     {
     }
 
-    /** GET /bingo/responsible-gaming — página del jugador. */
-    public function page() : Response
+    /**
+     * GET /bingo/responsible-gaming y GET /trivia/responsible-gaming — página del jugador. Los límites son los
+     * mismos en ambos juegos; `basePath` hace que la página llame a las rutas de su propio juego.
+     */
+    public function page(Request $request) : Response
     {
-        return Inertia::render('Games/Bingo/ResponsibleGaming', ['title' => 'Juego responsable']);
+        $game = $request->is('trivia/*') ? 'trivia' : 'bingo';
+
+        return Inertia::render('Games/Bingo/ResponsibleGaming', [
+            'title' => 'Juego responsable',
+            'basePath' => "/{$game}/responsible-gaming",
+        ]);
     }
 
-    /** GET /bingo/responsible-gaming/data — límites vigentes, pendientes y gasto del periodo. */
+    /** POST /bingo/responsible-gaming/self-exclude — pausa de compras; no se puede acortar. */
+    public function selfExclude(Request $request) : JsonResponse
+    {
+        $data = $request->validate([
+            'days' => ['required', 'integer', Rule::in(ResponsibleGamingService::EXCLUSION_DAYS)],
+        ]);
+
+        return response()->json($this->service->selfExclude((string) Auth::id(), (int) $data['days']));
+    }
+
+    /** GET /{bingo|trivia}/responsible-gaming/data — límites vigentes, pendientes y gasto del periodo. */
     public function show() : JsonResponse
     {
         return response()->json($this->service->state((string) Auth::id()));
@@ -42,15 +60,5 @@ final class ResponsibleGamingController extends Controller
         ]);
 
         return response()->json($this->service->setLimits((string) Auth::id(), $data));
-    }
-
-    /** POST /bingo/responsible-gaming/self-exclude — pausa de compras; no se puede acortar. */
-    public function selfExclude(Request $request) : JsonResponse
-    {
-        $data = $request->validate([
-            'days' => ['required', 'integer', Rule::in(ResponsibleGamingService::EXCLUSION_DAYS)],
-        ]);
-
-        return response()->json($this->service->selfExclude((string) Auth::id(), (int) $data['days']));
     }
 }
