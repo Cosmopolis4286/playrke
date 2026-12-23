@@ -112,7 +112,9 @@ manualmente vía `TriviaServiceProvider::boot()` con `loadMigrationsFrom()`
      y una partida ya terminada redirige a resultados.
 5. **Cierre**: automático al agotar preguntas o por inactividad
    (`AutoFinishStaleTriviaGamesCommand`). El ranking final se reconstruye
-   desde PostgreSQL, no desde Redis.
+   desde PostgreSQL, no desde Redis. Orden: **puntuación total** (la que ve el
+   jugador), y solo para desempatar, aciertos, tiempo medio, mejor racha y
+   orden de inscripción.
 6. **Pago de premios**: `PrizeDistributionService::distribute()` calcula
    montos y delega cada pago a `GamePrizeService` (compartido con Bingo),
    con FSM de estado (`waiting→processing→claimed`) e idempotencyKey.
@@ -157,6 +159,10 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 - **Inicio programado:** `trivia:start-scheduled-rooms` deja la sala en espera mientras no llegue al mínimo; si se completa arranca sola, y si no, `trivia:cancel-stale-rooms` la cancela y reembolsa a los 30 min.
 - **El anfitrión no puede jugar su propia sala** (`JoinRoomAction` responde 403 antes de cobrar nada). Un admin que no sea el anfitrión sí puede inscribirse.
 - La sala de espera muestra el mínimo (`room.minPlayers`) cuando es mayor que 1.
+
+## Pozo (`prize_model = pool`)
+
+El pozo es lo **realmente cobrado**: la suma de `trivia_participants.paid_amount` de quienes siguen inscritos (los que abandonaron no cuentan), más el aporte de sponsor, menos el rake. La porción pagada con bono (`bonus_amount` del movimiento de entrada) no entra, porque el bono no es dinero retirable. Las entradas en una moneda distinta a la del premio no se suman (se deja un aviso en el log). Antes se usaba `entry_fee × jugadores que respondieron`, que quedaba en 0 en salas multidivisa.
 
 ## Recuperación ante fallos
 
