@@ -6,6 +6,7 @@ use App\Domains\Games\Trivia\Actions\JoinRoomAction;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\RoomService;
 use App\Domains\Games\Trivia\Services\TriviaPrivateRoomAccess;
+use App\Domains\Games\Trivia\Services\TriviaRoomAccess;
 use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
@@ -314,6 +315,10 @@ final class TriviaGameController extends Controller
             abort(404, 'Juego no encontrado');
         }
 
+        // Solo los inscritos (y admin/anfitrión) ven la partida en curso: quien no pagó la entrada
+        // no puede mirar la pregunta abierta para pasársela a quien sí juega.
+        abort_unless(app(TriviaRoomAccess::class)->canAccessGame($user, $gameId), 403, 'No estás inscrito en esta partida.');
+
         $room = $pgsql->table('trivia_rooms')
             ->where('id', $game->room_id)
             ->first();
@@ -491,6 +496,8 @@ final class TriviaGameController extends Controller
         if (! $game) {
             abort(404, 'Juego no encontrado');
         }
+
+        abort_unless(app(TriviaRoomAccess::class)->canViewResults($user, $gameId), 403, 'No participaste en esta partida.');
 
         // Obtener información de la sala
         $room = $pgsql->table('trivia_rooms')

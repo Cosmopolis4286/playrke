@@ -2,7 +2,7 @@
 
 namespace App\Events\Games\Trivia;
 
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Queue\SerializesModels;
 
@@ -32,9 +32,9 @@ class TriviaGameResumed implements ShouldBroadcastNow
         return 'trivia.game.resumed';
     }
 
-    public function broadcastOn() : Channel
+    public function broadcastOn() : PrivateChannel
     {
-        return new Channel("trivia.room.{$this->roomId}");
+        return new PrivateChannel("trivia.room.{$this->roomId}");
     }
 
     public function broadcastWith() : array

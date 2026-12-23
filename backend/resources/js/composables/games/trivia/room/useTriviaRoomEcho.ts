@@ -11,7 +11,7 @@ interface EchoDeps {
 }
 
 /**
- * Suscripción al canal de la sala de espera de Trivia (Echo/Reverb).
+ * Suscripción al canal PRIVADO de la sala de espera de Trivia (Echo/Reverb): solo inscritos.
  * Laravel Echo antepone '.' al broadcastAs() — los nombres deben coincidir
  * exactamente con broadcastAs() del evento PHP.
  */
@@ -24,17 +24,19 @@ export function useTriviaRoomEcho(deps: EchoDeps) {
   let channel: any = null
 
   function subscribe() {
+    // Canal privado: solo para inscritos. Suscribir de nuevo es inofensivo (se ignora si ya hay canal).
+    if (channel) return
     try {
-      channel = echo.channel(channelName)
+      channel = echo.private(channelName)
 
       channel
         .listen('.trivia.player.joined', (data: WsPlayerJoined) => {
           onPlayerJoined({
-            id:       data.player.id,
-            name:     data.player.name,
-            roomCode: roomCode,
-            teamId:   data.player.teamId ?? null,
-            joinedAt: new Date().toISOString(),
+            id: data.player.id,
+            name: data.player.name,
+            roomCode,
+            teamId: data.player.teamId ?? null,
+            joinedAt: new Date().toISOString()
           })
         })
         .listen('.trivia.player.left', (data: WsPlayerLeft) => {
@@ -62,7 +64,7 @@ export function useTriviaRoomEcho(deps: EchoDeps) {
   }
 
   function unsubscribe() {
-    try { echo.leaveChannel(channelName) } catch {}
+    try { echo.leave(channelName) } catch { /* ya cerrado */ }
     channel = null
   }
 

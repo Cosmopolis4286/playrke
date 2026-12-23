@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Domains\Games\Trivia\Events;
 
 use App\Domains\Games\Trivia\DTOs\GameStateDTO;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -45,8 +45,8 @@ class GameStarted implements ShouldBroadcastNow
     public function broadcastOn() : array
     {
         return [
-            new Channel('trivia.room.' . $this->gameState->roomId),
-            new Channel('trivia.game.' . $this->gameState->gameId),
+            new PrivateChannel('trivia.room.' . $this->gameState->roomId),
+            new PrivateChannel('trivia.game.' . $this->gameState->gameId),
         ];
     }
 

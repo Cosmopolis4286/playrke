@@ -72,6 +72,8 @@ const {
       players.value.push(player)
     }
     currentPlayer.value = player
+    // El canal de la sala es privado: recién inscrito, ya puede recibir los eventos en vivo.
+    subscribe()
   }
 })
 
@@ -107,7 +109,7 @@ const scheduledAt = computed(() => polledScheduledAt.value ?? props.room.schedul
 const { startLabel, countdown } = useScheduledCountdown(scheduledAt)
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
-onMounted(subscribe)
+onMounted(() => { if (props.alreadyJoined) subscribe() })
 onUnmounted(unsubscribe)
 
 // ── Computed helpers ──────────────────────────────────────────────────────────

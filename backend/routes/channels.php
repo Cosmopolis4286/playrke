@@ -65,6 +65,17 @@ Broadcast::channel('subsidiary.activity.{userId}', function($user, $userId) {
     return (string) $user->id === (string) $userId || $user->hasRole(['admin', 'superadmin']);
 });
 
+// Trivia en vivo: preguntas, cierres, pausas y lista de inscritos viajan por canales PRIVADOS.
+// Solo los inscritos activos de la sala, su anfitrión y admin/superadmin pueden suscribirse;
+// con canales públicos cualquiera con el id de la sala leía cada pregunta en tiempo real.
+Broadcast::channel('trivia.room.{roomId}', function($user, $roomId) {
+    return app(\App\Domains\Games\Trivia\Services\TriviaRoomAccess::class)->canAccessRoom($user, (string) $roomId);
+});
+
+Broadcast::channel('trivia.game.{gameId}', function($user, $gameId) {
+    return app(\App\Domains\Games\Trivia\Services\TriviaRoomAccess::class)->canAccessGame($user, (string) $gameId);
+});
+
 // Canal privado de resultados individuales de Trivia (solo el propio jugador)
 Broadcast::channel('trivia.player.{userId}', function($user, $userId) {
     return (string) $user->id === (string) $userId;

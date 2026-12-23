@@ -16,10 +16,15 @@ use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
 use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use ReflectionMethod;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Tests\TestCase;
 
 /**
@@ -235,6 +240,49 @@ class TriviaQuestionLifecycleTest extends TestCase
             && $job->correctOptionIndex === 2);
     }
 
+    public function test_only_registered_players_can_subscribe_to_the_live_channels() : void
+    {
+        $outsider = User::factory()->create();
+
+        // El driver `log` de los tests aprueba cualquier suscripción, así que se ejecutan los
+        // callbacks reales de routes/channels.php a través del verificador del broadcaster.
+        $driver = Broadcast::driver();
+        $verify = new ReflectionMethod($driver, 'verifyUserCanAccessChannel');
+        $can = function(User $u, string $channel) use ($driver, $verify) : bool {
+            $request = Request::create('/broadcasting/auth', 'POST');
+            $request->setUserResolver(fn () => $u);
+
+            try {
+                // Autorizado = no lanza excepción (el driver `log` devuelve null al aprobar).
+                $verify->invoke($driver, $request, $channel);
+
+                return true;
+            } catch (AccessDeniedHttpException) {
+                return false;
+            }
+        };
+
+        foreach (["trivia.room.{$this->room->id}", "trivia.game.{$this->gameId}"] as $channel) {
+            $this->assertTrue($can($this->players[0], $channel), "Un inscrito debe poder suscribirse a {$channel}");
+            $this->assertFalse($can($outsider, $channel), "Un ajeno no debe poder suscribirse a {$channel}");
+        }
+    }
+
+    public function test_play_page_and_results_are_closed_to_users_who_are_not_registered() : void
+    {
+        $outsider = User::factory()->create();
+
+        $this->actingAs($outsider)->get(route('trivia.play', $this->gameId))->assertForbidden();
+        $this->actingAs($outsider)->get(route('trivia.play.results', $this->gameId))->assertForbidden();
+
+        // Un jugador que abandonó la sala tampoco la mira.
+        DB::connection('pgsql_trivia')->table('trivia_participants')
+            ->where('room_id', (string) $this->room->id)->where('user_id', (string) $this->players[1]->id)->update(['status' => 'abandoned']);
+        $this->actingAs($this->players[1])->get(route('trivia.play', $this->gameId))->assertForbidden();
+
+        $this->actingAs($this->players[0])->get(route('trivia.play', $this->gameId))->assertOk();
+    }
+
     public function test_play_page_does_not_leak_the_correct_answer_before_answering() : void
     {
         $this->actingAs($this->players[1])
@@ -353,6 +401,21 @@ class TriviaQuestionLifecycleTest extends TestCase
 
         Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_CLOSE
             && $job->questionId === (string) $current['question_id']);
+    }
+
+    public function test_trivia_events_never_use_public_channels() : void
+    {
+        $dirs = [app_path('Events/Games/Trivia'), app_path('Domains/Games/Trivia/Events')];
+        $offenders = [];
+        foreach ($dirs as $dir) {
+            foreach (glob($dir . '/*.php') as $file) {
+                if (preg_match('/new\s+Channel\(/', (string) file_get_contents($file))) {
+                    $offenders[] = basename($file);
+                }
+            }
+        }
+
+        $this->assertSame([], $offenders, 'Estos eventos de Trivia usan un canal público: las preguntas deben viajar por canales privados.');
     }
 
     private function answer(User $player, string $questionId, int $option)
