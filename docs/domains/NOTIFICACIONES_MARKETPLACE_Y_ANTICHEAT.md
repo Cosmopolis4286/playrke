@@ -22,3 +22,5 @@ Regla del proyecto: todo dato guardado para métricas tiene su endpoint y su vis
 
 - Al resolver una suspensión se elige el resultado: **Falso positivo**, **Confirmada** u **Otro** (`outcome`). La tasa de falsos positivos = falsos positivos / (falsos positivos + confirmadas); las resueltas antes de esta función aparecen como «Sin clasificar» y las expiradas automáticamente no tienen resultado.
 - La página abre con `marketplace.manage` o `anticheat.view`; cada bloque se carga con su propio permiso y un 403 en uno no oculta el otro. El elemento de menú requiere `marketplace.manage`.
+
+Telegram como canal adicional (conexión del usuario, envío en cola y entrega por tipo): ver `docs/domains/TELEGRAM.md`.

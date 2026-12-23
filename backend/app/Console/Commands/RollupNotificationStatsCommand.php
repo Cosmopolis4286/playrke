@@ -39,12 +39,14 @@ class RollupNotificationStatsCommand extends Command
         $since = now()->subDays($days)->toDateString();
 
         return DB::affectingStatement("
-            INSERT INTO notification_daily_stats (stat_date, type, sent, read_count, read_minutes_sum, created_at, updated_at)
+            INSERT INTO notification_daily_stats (stat_date, type, sent, read_count, read_minutes_sum, telegram_sent, telegram_failed, telegram_blocked, created_at, updated_at)
             SELECT DATE(created_at), type, COUNT(*), COALESCE(SUM(is_read = 1), 0),
-                COALESCE(SUM(CASE WHEN is_read = 1 AND read_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(MINUTE, created_at, read_at), 0) END), 0), NOW(), NOW()
+                COALESCE(SUM(CASE WHEN is_read = 1 AND read_at IS NOT NULL THEN GREATEST(TIMESTAMPDIFF(MINUTE, created_at, read_at), 0) END), 0),
+                COALESCE(SUM(telegram_status = 'sent'), 0), COALESCE(SUM(telegram_status = 'failed'), 0), COALESCE(SUM(telegram_status = 'blocked'), 0), NOW(), NOW()
             FROM notifications WHERE DATE(created_at) >= ? GROUP BY DATE(created_at), type
             ON DUPLICATE KEY UPDATE sent = VALUES(sent), read_count = VALUES(read_count),
-                read_minutes_sum = VALUES(read_minutes_sum), updated_at = NOW()
+                read_minutes_sum = VALUES(read_minutes_sum), telegram_sent = VALUES(telegram_sent),
+                telegram_failed = VALUES(telegram_failed), telegram_blocked = VALUES(telegram_blocked), updated_at = NOW()
         ", [$since]);
     }
 }

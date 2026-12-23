@@ -1,14 +1,12 @@
 <template>
   <div class="prefs-tab">
-
     <!-- Row 1: General + Notificaciones -->
     <div class="prefs-grid">
-
       <!-- General -->
       <div class="prefs-card">
         <div class="prefs-card-head">
           <span class="prefs-card-icon-wrap prefs-card-icon-wrap--blue">
-            <i class="fas fa-sliders-h"></i>
+            <i class="fas fa-sliders-h" />
           </span>
           <span class="prefs-card-title">General</span>
         </div>
@@ -16,29 +14,55 @@
           <div class="field-group">
             <label class="field-label">Idioma</label>
             <div class="field-select-wrap">
+              <!-- eslint-disable-next-line vue/no-mutating-props -->
               <select v-model="prefsForm.language" class="field-select">
-                <option value="es">🇻🇪  Español</option>
-                <option value="en">🇺🇸  English</option>
-                <option value="pt">🇧🇷  Português</option>
-                <option value="fr">🇫🇷  Français</option>
+                <option value="es">
+                  🇻🇪  Español
+                </option>
+                <option value="en">
+                  🇺🇸  English
+                </option>
+                <option value="pt">
+                  🇧🇷  Português
+                </option>
+                <option value="fr">
+                  🇫🇷  Français
+                </option>
               </select>
-              <i class="fas fa-chevron-down field-select-arrow"></i>
+              <i class="fas fa-chevron-down field-select-arrow" />
             </div>
           </div>
           <div class="field-group">
             <label class="field-label">Zona Horaria</label>
             <div class="field-select-wrap">
+              <!-- eslint-disable-next-line vue/no-mutating-props -->
               <select v-model="prefsForm.timezone" class="field-select">
-                <option value="America/Caracas">Caracas (GMT-4)</option>
-                <option value="America/Bogota">Bogotá (GMT-5)</option>
-                <option value="America/Sao_Paulo">São Paulo (GMT-3)</option>
-                <option value="America/Buenos_Aires">Buenos Aires (GMT-3)</option>
-                <option value="America/Mexico_City">Ciudad de México (GMT-6)</option>
-                <option value="America/New_York">Nueva York (GMT-5)</option>
-                <option value="Europe/Madrid">Madrid (GMT+1)</option>
-                <option value="Europe/London">Londres (GMT+0)</option>
+                <option value="America/Caracas">
+                  Caracas (GMT-4)
+                </option>
+                <option value="America/Bogota">
+                  Bogotá (GMT-5)
+                </option>
+                <option value="America/Sao_Paulo">
+                  São Paulo (GMT-3)
+                </option>
+                <option value="America/Buenos_Aires">
+                  Buenos Aires (GMT-3)
+                </option>
+                <option value="America/Mexico_City">
+                  Ciudad de México (GMT-6)
+                </option>
+                <option value="America/New_York">
+                  Nueva York (GMT-5)
+                </option>
+                <option value="Europe/Madrid">
+                  Madrid (GMT+1)
+                </option>
+                <option value="Europe/London">
+                  Londres (GMT+0)
+                </option>
               </select>
-              <i class="fas fa-chevron-down field-select-arrow"></i>
+              <i class="fas fa-chevron-down field-select-arrow" />
             </div>
           </div>
 
@@ -49,7 +73,7 @@
           <div class="toggle-row" @click="toggleTheme">
             <div class="toggle-left">
               <span class="toggle-icon-wrap toggle-icon-wrap--purple">
-                <i class="fas" :class="theme === 'light' ? 'fa-sun' : 'fa-moon'"></i>
+                <i class="fas" :class="theme === 'light' ? 'fa-sun' : 'fa-moon'" />
               </span>
               <div class="toggle-text">
                 <span class="toggle-label">Tema {{ theme === 'light' ? 'claro' : 'oscuro' }}</span>
@@ -67,7 +91,7 @@
             :disabled="savingKey === 'language'"
             @click="$emit('save', { language: prefsForm.language, timezone: prefsForm.timezone })"
           >
-            <i :class="['fas me-1', savingKey === 'language' ? 'fa-spinner fa-spin' : 'fa-check']"></i>
+            <i :class="['fas me-1', savingKey === 'language' ? 'fa-spinner fa-spin' : 'fa-check']" />
             {{ savingKey === 'language' ? 'Guardando...' : 'Guardar' }}
           </button>
         </div>
@@ -78,14 +102,14 @@
       <div class="prefs-card">
         <div class="prefs-card-head">
           <span class="prefs-card-icon-wrap prefs-card-icon-wrap--amber">
-            <i class="fas fa-bell"></i>
+            <i class="fas fa-bell" />
           </span>
           <span class="prefs-card-title">Notificaciones</span>
         </div>
         <div class="prefs-card-body">
           <div class="toggle-row" @click="toggleAutosave('notifications', 'email')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-envelope"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-envelope" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Correo electrónico</span>
                 <span class="toggle-hint">Actualizaciones importantes en tu correo</span>
@@ -98,7 +122,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('notifications', 'push')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--purple"><i class="fas fa-mobile-alt"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--purple"><i class="fas fa-mobile-alt" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Notificaciones Push</span>
                 <span class="toggle-hint">Alertas en tiempo real en tu dispositivo</span>
@@ -111,7 +135,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('notifications', 'sms')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-sms"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-sms" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">SMS</span>
                 <span class="toggle-hint">Alertas críticas por mensaje de texto</span>
@@ -125,18 +149,21 @@
         </div>
       </div>
 
+      <!-- Telegram: se conecta con un código de un solo uso y se guarda aparte de las preferencias -->
+      <TelegramCard />
+
       <!-- Privacidad — autoguardado -->
       <div class="prefs-card">
         <div class="prefs-card-head">
           <span class="prefs-card-icon-wrap prefs-card-icon-wrap--red">
-            <i class="fas fa-user-shield"></i>
+            <i class="fas fa-user-shield" />
           </span>
           <span class="prefs-card-title">Privacidad</span>
         </div>
         <div class="prefs-card-body">
           <div class="toggle-row" @click="toggleAutosave('privacy', 'profile_visible')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-eye"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-eye" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Perfil público</span>
                 <span class="toggle-hint">Otros usuarios pueden ver tu perfil</span>
@@ -149,7 +176,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('privacy', 'show_email')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--amber"><i class="fas fa-envelope-open"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--amber"><i class="fas fa-envelope-open" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Mostrar email</span>
                 <span class="toggle-hint">Tu correo aparece en tu perfil público</span>
@@ -162,7 +189,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('privacy', 'show_phone')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-phone"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-phone" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Mostrar teléfono</span>
                 <span class="toggle-hint">Tu número aparece en tu perfil público</span>
@@ -180,14 +207,14 @@
       <div class="prefs-card">
         <div class="prefs-card-head">
           <span class="prefs-card-icon-wrap prefs-card-icon-wrap--purple">
-            <i class="fas fa-gamepad"></i>
+            <i class="fas fa-gamepad" />
           </span>
           <span class="prefs-card-title">Configuración de Juego</span>
         </div>
         <div class="prefs-card-body">
           <div class="toggle-row" @click="toggleAutosave('game_settings', 'sound_enabled')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--amber"><i class="fas fa-volume-up"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--amber"><i class="fas fa-volume-up" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Sonido</span>
                 <span class="toggle-hint">Efectos de sonido durante el juego</span>
@@ -200,7 +227,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('game_settings', 'music_enabled')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--purple"><i class="fas fa-music"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--purple"><i class="fas fa-music" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Música</span>
                 <span class="toggle-hint">Música de fondo durante el juego</span>
@@ -213,7 +240,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('game_settings', 'auto_dauber')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-magic"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--blue"><i class="fas fa-magic" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Auto Dauber</span>
                 <span class="toggle-hint">Marca automáticamente los números en tus cartones</span>
@@ -226,7 +253,7 @@
           </div>
           <div class="toggle-row" @click="toggleAutosave('game_settings', 'card_animation')">
             <div class="toggle-left">
-              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-film"></i></span>
+              <span class="toggle-icon-wrap toggle-icon-wrap--green"><i class="fas fa-film" /></span>
               <div class="toggle-text">
                 <span class="toggle-label">Animaciones</span>
                 <span class="toggle-hint">Efectos visuales en los cartones de bingo</span>
@@ -239,7 +266,6 @@
           </div>
         </div>
       </div>
-
     </div>
   </div>
 </template>
@@ -248,15 +274,16 @@
 import { reactive } from 'vue'
 import { useTheme } from '@js/composables/common/useTheme'
 import AutosaveIndicator from '@js/Components/Profile/AutosaveIndicator.vue'
+import TelegramCard from '@js/Components/Profile/TelegramCard.vue'
 
 const props = defineProps<{
-    prefsForm: any
-    savingKey?: string | null
-    /** savePreferences() de useProfile.ts — pasada como prop función (no
+  prefsForm: any
+  savingKey?: string | null
+  /** savePreferences() de useProfile.ts — pasada como prop función (no
         evento) para poder hacer `await` del guardado real en toggleAutosave()
         y quitar el spinner exactamente cuando la respuesta llega, sin un
         setTimeout artificial simulando cuánto tarda. */
-    onSave: (patch: Record<string, any>) => Promise<void>
+  onSave: (patch: Record<string, any>) => Promise<void>
 }>()
 defineEmits<{ save: [patch: Record<string, any>] }>()
 
@@ -271,20 +298,21 @@ const { theme, toggleTheme } = useTheme()
 const pendingSaves = reactive<Record<string, boolean>>({})
 
 function isSaving(section: string, field: string): boolean {
-    return !!pendingSaves[`${section}.${field}`]
+  return !!pendingSaves[`${section}.${field}`]
 }
 
 async function toggleAutosave(section: 'notifications' | 'privacy' | 'game_settings', field: string): Promise<void> {
-    const current = (props.prefsForm[section] as Record<string, boolean>)[field]
-    props.prefsForm[section][field] = !current
+  const current = (props.prefsForm[section] as Record<string, boolean>)[field]
+  // eslint-disable-next-line vue/no-mutating-props -- el padre pasa su formulario reactivo para que esta pestaña lo edite (autoguardado)
+  props.prefsForm[section][field] = !current
 
-    const key = `${section}.${field}`
-    pendingSaves[key] = true
-    try {
-        await props.onSave({ [section]: props.prefsForm[section] })
-    } finally {
-        delete pendingSaves[key]
-    }
+  const key = `${section}.${field}`
+  pendingSaves[key] = true
+  try {
+    await props.onSave({ [section]: props.prefsForm[section] })
+  } finally {
+    delete pendingSaves[key]
+  }
 }
 </script>
 

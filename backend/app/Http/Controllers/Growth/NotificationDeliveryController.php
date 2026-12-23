@@ -13,11 +13,6 @@ use Inertia\Response;
 /** Notificaciones: cuántas se envían por tipo, cuántas se leen y cuánto tardan en leerse. */
 final class NotificationDeliveryController extends Controller
 {
-    public function page() : Response
-    {
-        return Inertia::render('Growth/NotificationDelivery', ['title' => 'Notificaciones']);
-    }
-
     /** GET /admin/notifications/stats?from=&to= */
     public function overview(Request $request) : JsonResponse
     {
@@ -46,12 +41,36 @@ final class NotificationDeliveryController extends Controller
         $t = DB::table('notification_daily_stats')->whereBetween('stat_date', $range)
             ->first([DB::raw('COALESCE(SUM(sent), 0) as sent'), DB::raw('COALESCE(SUM(read_count), 0) as r'), DB::raw('COALESCE(SUM(read_minutes_sum), 0) as m')]);
 
+        $tg = DB::table('notification_daily_stats')->whereBetween('stat_date', $range)
+            ->first([DB::raw('COALESCE(SUM(telegram_sent), 0) as s'), DB::raw('COALESCE(SUM(telegram_failed), 0) as f'), DB::raw('COALESCE(SUM(telegram_blocked), 0) as b')]);
+        $attempts = (int) $tg->s + (int) $tg->f + (int) $tg->b;
+        $totalUsers = DB::table('users')->count();
+        $linked = DB::table('telegram_links')->count();
+        $telegram = [
+            'linked_users' => $linked,
+            'link_pct' => $totalUsers > 0 ? round($linked / $totalUsers * 100, 1) : null,
+            'enabled_users' => DB::table('telegram_links')->where('enabled', true)->whereNull('blocked_at')->count(),
+            'blocked_users' => DB::table('telegram_links')->whereNotNull('blocked_at')->count(),
+            'sent' => (int) $tg->s, 'failed' => (int) $tg->f, 'blocked' => (int) $tg->b,
+            'delivery_pct' => $attempts > 0 ? round($tg->s / $attempts * 100, 1) : null,
+            'by_type' => DB::table('notification_daily_stats')->whereBetween('stat_date', $range)->groupBy('type')
+                ->havingRaw('SUM(telegram_sent) + SUM(telegram_failed) + SUM(telegram_blocked) > 0')
+                ->get(['type', DB::raw('SUM(telegram_sent) as s'), DB::raw('SUM(telegram_failed) as f'), DB::raw('SUM(telegram_blocked) as b')])
+                ->map(fn ($r) => ['type' => $r->type, 'sent' => (int) $r->s, 'failed' => (int) $r->f, 'blocked' => (int) $r->b])->all(),
+        ];
+
         return response()->json([
             'range' => ['from' => $range[0], 'to' => $range[1]],
+            'telegram' => $telegram,
             'totals' => $shape($t->sent, $t->r, $t->m),
             'by_type' => $byType,
             'by_day' => $byDay,
             'first_day' => DB::table('notification_daily_stats')->min('stat_date'),
         ]);
+    }
+
+    public function page() : Response
+    {
+        return Inertia::render('Growth/NotificationDelivery', ['title' => 'Notificaciones']);
     }
 }
