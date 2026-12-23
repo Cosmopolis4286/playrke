@@ -4,14 +4,17 @@ namespace App\Services;
 
 use App\Contracts\NotificationRepositoryInterface;
 use App\Events\Notifications\NotificationCreated;
+use App\Jobs\SendTelegramNotificationJob;
 use App\Models\MovementType;
 use App\Models\Notification;
+use App\Models\TelegramLink;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Throwable;
 
 /**
  * Servicio optimizado para gestión de notificaciones de usuario
@@ -92,6 +95,7 @@ final class NotificationService
         $this->clearUserNotificationCache($userId);
 
         broadcast(new NotificationCreated($notification));
+        $this->forwardToTelegram($notification);
 
         Log::info('Notification created', [
             'notification_id' => $notification->id,
@@ -421,6 +425,18 @@ final class NotificationService
         );
     }
 
+    /** Aviso de que una sala de Trivia programada empieza en pocos minutos. */
+    public function createTriviaStartingSoonNotification(string $userId, string $roomTitle, string $roomCode, int $minutes) : Notification
+    {
+        return $this->create(
+            userId: $userId,
+            type: 'TRIVIA_STARTING_SOON',
+            title: '⏰ Tu trivia empieza pronto',
+            message: "'{$roomTitle}' empieza en {$minutes} " . ($minutes === 1 ? 'minuto' : 'minutos') . '. ¡Entra a la sala!',
+            data: ['room_title' => $roomTitle, 'room_code' => $roomCode, 'minutes' => $minutes, 'url' => "/trivia/room/{$roomCode}/lobby"],
+        );
+    }
+
     /**
      * Crear notificación de actualización de billetera
      */
@@ -708,6 +724,24 @@ final class NotificationService
         Cache::forget("user_notifications_{$userId}");
         Cache::forget("unread_notifications_{$userId}");
         Cache::forget("unread_count_{$userId}");
+    }
+
+    /** Reenvía por Telegram (en cola) los tipos permitidos a quien tenga el bot vinculado y activo. */
+    private function forwardToTelegram(Notification $notification) : void
+    {
+        try {
+            if (! in_array($notification->type, (array) config('telegram.notify_types', []), true)) {
+                return;
+            }
+
+            $linked = TelegramLink::where('user_id', $notification->user_id)->where('enabled', true)->whereNull('blocked_at')->exists();
+            if ($linked) {
+                SendTelegramNotificationJob::dispatch((string) $notification->id)->afterCommit();
+            }
+        } catch (Throwable $e) {
+            // Telegram nunca debe impedir que la notificación interna se cree.
+            Log::warning('[Telegram] No se pudo encolar el aviso', ['error' => $e->getMessage()]);
+        }
     }
 
     /**

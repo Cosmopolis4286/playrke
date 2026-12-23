@@ -88,6 +88,70 @@ onMounted(reload)
       <div class="card mb-3">
         <div class="card-header">
           <h5 class="card-title mb-0">
+            Telegram
+          </h5>
+        </div>
+        <div class="card-body">
+          <div class="row text-center mb-3">
+            <div class="col-6 col-md-3">
+              <h4>{{ data.telegram.linked_users }}</h4><p class="mb-0 small">
+                Usuarios conectados ({{ pct(data.telegram.link_pct) }})
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4>{{ data.telegram.enabled_users }}</h4><p class="mb-0 small">
+                Con avisos activos
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4 :class="data.telegram.blocked_users ? 'text-warning' : ''">
+                {{ data.telegram.blocked_users }}
+              </h4><p class="mb-0 small">
+                Bloquearon el bot
+              </p>
+            </div>
+            <div class="col-6 col-md-3">
+              <h4>{{ pct(data.telegram.delivery_pct) }}</h4><p class="mb-0 small">
+                Entregados ({{ data.telegram.sent }} de {{ data.telegram.sent + data.telegram.failed + data.telegram.blocked }})
+              </p>
+            </div>
+          </div>
+          <table v-if="data.telegram.by_type.length" class="table table-sm mb-2">
+            <thead>
+              <tr>
+                <th>Tipo</th><th class="text-end">
+                  Enviados
+                </th><th class="text-end">
+                  Fallidos
+                </th><th class="text-end">
+                  Bloqueados
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in data.telegram.by_type" :key="r.type">
+                <td>{{ r.type }}</td>
+                <td class="text-end">
+                  {{ r.sent }}
+                </td>
+                <td class="text-end">
+                  {{ r.failed }}
+                </td>
+                <td class="text-end">
+                  {{ r.blocked }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="text-muted small mb-0">
+            «Entregados» cuenta los avisos que Telegram aceptó; no se sabe si el usuario los abrió. Un bloqueo desactiva los avisos de ese usuario hasta que vuelva a conectarse.
+          </p>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">
+          <h5 class="card-title mb-0">
             Por tipo
           </h5>
         </div>

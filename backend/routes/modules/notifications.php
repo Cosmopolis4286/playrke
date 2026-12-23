@@ -8,6 +8,8 @@
 */
 
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Telegram\TelegramLinkController;
+use App\Http\Controllers\Telegram\TelegramWebhookController;
 use Illuminate\Support\Facades\Route;
 
 // Middleware de autenticación y verificación CSRF
@@ -33,3 +35,14 @@ Route::middleware(['auth', 'web'])->prefix('notifications')->group(function() {
     // Eliminar notificación
     Route::delete('{id}', [NotificationController::class, 'destroy'])->name('notifications.delete');
 });
+
+// Telegram: el usuario conecta su chat para recibir avisos por el bot.
+Route::middleware(['auth', 'web'])->prefix('telegram')->group(function() {
+    Route::get('/', [TelegramLinkController::class, 'status'])->name('notifications.telegram.status');
+    Route::post('link', [TelegramLinkController::class, 'link'])->middleware('throttle:10,1')->name('notifications.telegram.link');
+    Route::put('/', [TelegramLinkController::class, 'toggle'])->name('notifications.telegram.toggle');
+    Route::delete('/', [TelegramLinkController::class, 'destroy'])->name('notifications.telegram.destroy');
+});
+
+// Webhook del bot (Telegram no envía cookie ni CSRF; se valida el secreto de la cabecera).
+Route::post('telegram/webhook', [TelegramWebhookController::class, 'handle'])->middleware('throttle:300,1')->name('telegram.webhook');

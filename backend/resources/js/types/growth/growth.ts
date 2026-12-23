@@ -179,8 +179,21 @@ export interface NotificationStats {
   avg_minutes_to_read: number | null
 }
 
+export interface TelegramDelivery {
+  linked_users: number
+  link_pct: number | null
+  enabled_users: number
+  blocked_users: number
+  sent: number
+  failed: number
+  blocked: number
+  delivery_pct: number | null
+  by_type: { type: string; sent: number; failed: number; blocked: number }[]
+}
+
 export interface NotificationOverview {
   range: { from: string; to: string }
+  telegram: TelegramDelivery
   totals: NotificationStats
   by_type: (NotificationStats & { type: string })[]
   by_day: { day: string; sent: number; read: number }[]

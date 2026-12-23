@@ -81,7 +81,8 @@ return Application::configure(
          * Habilitar credenciales en CORS para permitir cookies cross-origin
          */
         $middleware->validateCsrfTokens(except: [
-            // Excluir rutas si es necesario, pero generalmente no se necesita
+            // Telegram llama al webhook sin cookie ni CSRF; se autentica con su secreto en la cabecera.
+            'telegram/webhook',
         ]);
     })
     ->withExceptions(function(Exceptions $exceptions) {
