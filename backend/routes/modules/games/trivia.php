@@ -16,6 +16,7 @@ use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPowerUpController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaStartController;
 use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionController;
+use App\Http\Controllers\Games\Trivia\Report\TriviaMetricsController;
 use App\Http\Controllers\Games\Trivia\Report\TriviaReportController;
 use App\Http\Controllers\Games\Trivia\Room\TriviaPrizeDisputeController;
 use App\Http\Controllers\Games\Trivia\Room\TriviaRoomAdminController;
@@ -126,6 +127,16 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:g
 // (commerce, subsidiary, seller, customer) sin ese permiso.
 Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:games.trivia.stats.view'])->group(function() {
     Route::get('/stats', [TriviaReportController::class, 'stats'])->name('stats');
+});
+
+// Métricas de gestión (banco de preguntas, embudo, economía y disputas): muestran dinero de la
+// plataforma, así que solo quien gestiona salas — los jugadores sí tienen stats.view.
+Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:games.trivia.rooms.manage'])->group(function() {
+    Route::get('/metrics', [TriviaMetricsController::class, 'page'])->name('metrics');
+    Route::get('/metrics/questions', [TriviaMetricsController::class, 'questions'])->name('metrics.questions');
+    Route::get('/metrics/funnel', [TriviaMetricsController::class, 'funnel'])->name('metrics.funnel');
+    Route::get('/metrics/economy', [TriviaMetricsController::class, 'economy'])->name('metrics.economy');
+    Route::get('/metrics/disputes', [TriviaMetricsController::class, 'disputes'])->name('metrics.disputes');
 });
 
 // ── Partidas — historial y detalle: solo player/admin/superadmin (no

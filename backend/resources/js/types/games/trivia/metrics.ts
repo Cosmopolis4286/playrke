@@ -1,0 +1,90 @@
+export interface TriviaRange { from: string; to: string }
+
+export type QuestionFlag = 'too_easy' | 'too_hard' | 'suspect_key'
+
+export interface TriviaQuestionMetric {
+  question_id: string
+  text: string
+  category: string | null
+  difficulty: string | null
+  is_active: boolean
+  times_used: number
+  games: number
+  answers: number
+  correct_pct: number
+  avg_ms: number | null
+  skipped_pct: number
+  top_option: number | null
+  top_option_pct: number | null
+  correct_option: number | null
+  flags: QuestionFlag[]
+}
+
+export interface TriviaGroupMetric { key: string; questions: number; answers: number; correct_pct: number; avg_ms: number }
+
+export interface TriviaQuestionsMetrics {
+  range: TriviaRange
+  min_sample: number
+  questions_answered: number
+  active_without_answers: number
+  flagged: number
+  by_category: TriviaGroupMetric[]
+  by_difficulty: TriviaGroupMetric[]
+  questions: TriviaQuestionMetric[]
+}
+
+export interface TriviaFunnelMetrics {
+  range: TriviaRange
+  rooms: Record<string, number>
+  funnel: { step: string; label: string; count: number; pct: number | null }[]
+  lobby_abandoned: number
+  lobby_abandoned_pct: number | null
+  curve: { question: number; games: number; players: number; answered: number; answered_pct: number | null }[]
+  curve_note: string
+}
+
+export interface TriviaRoomEconomy {
+  code: string
+  title: string
+  category: string | null
+  prize_model: string | null
+  players: number
+  max_players: number
+  occupancy_pct: number | null
+  entries_usd: number
+  sponsor_usd: number
+  prizes_usd: number
+  margin_usd: number
+}
+
+export interface TriviaEconomyMetrics {
+  range: TriviaRange
+  rooms_created: number
+  rooms_closed: number
+  rooms_cancelled: number
+  totals: { entries_usd: number; sponsor_usd: number; prizes_usd: number; margin_usd: number }
+  avg_occupancy_pct: number | null
+  by_category: { category: string; rooms: number; players: number; entries_usd: number; margin_usd: number }[]
+  rooms: TriviaRoomEconomy[]
+  note: string
+}
+
+export interface TriviaDisputesMetrics {
+  range: TriviaRange
+  total: number
+  winners_in_range: number
+  dispute_pct: number | null
+  avg_hours_after_room_end: number | null
+  by_code: { code: string; label: string; disputes: number; prize_amount: number }[]
+  recent: { room_code: string; title: string; code: string; reason: string; disputed_at: string; prize_won: number }[]
+}
+
+/** Motivos al disputar un premio (mismos códigos que TriviaParticipant::DISPUTE_REASON_CODES). */
+export const TRIVIA_DISPUTE_REASONS: { code: string; label: string }[] = [
+  { code: 'wrong_answer_key', label: 'Clave de la pregunta incorrecta' },
+  { code: 'suspected_cheating', label: 'Sospecha de trampa o fraude' },
+  { code: 'multi_account', label: 'Cuentas múltiples' },
+  { code: 'technical_error', label: 'Error técnico del juego' },
+  { code: 'payment_issue', label: 'Problema de pago' },
+  { code: 'other', label: 'Otro' }
+]

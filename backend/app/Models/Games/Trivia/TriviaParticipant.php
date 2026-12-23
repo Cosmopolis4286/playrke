@@ -24,6 +24,8 @@ class TriviaParticipant extends BaseModel implements GamePrizeContract
         'paid_amount' => 'decimal:8',
         'paid_amount_usd' => 'decimal:8',
         'prize_won' => 'decimal:8',
+        'left_at' => 'datetime',
+        'disputed_at' => 'datetime',
         'power_ups' => 'array',
         'power_ups_used' => 'array',
         'total_time' => 'decimal:3',
@@ -33,6 +35,16 @@ class TriviaParticipant extends BaseModel implements GamePrizeContract
         'joined_game_at' => 'datetime',
         'eliminated_at' => 'datetime',
     ];
+    /** Motivos al disputar un premio (métricas de disputas). */
+    public const DISPUTE_REASON_CODES = [
+        'wrong_answer_key' => 'Clave de la pregunta incorrecta',
+        'suspected_cheating' => 'Sospecha de trampa o fraude',
+        'multi_account' => 'Cuentas múltiples',
+        'technical_error' => 'Error técnico del juego',
+        'payment_issue' => 'Problema de pago',
+        'other' => 'Otro',
+    ];
+
     protected $connection = 'pgsql_trivia';
 
     protected $fillable = [
@@ -57,6 +69,11 @@ class TriviaParticipant extends BaseModel implements GamePrizeContract
         'total_score',
         'total_time',
         'metadata',
+        'left_at',
+        'disputed_at',
+        'disputed_by_user_id',
+        'dispute_reason_code',
+        'dispute_reason',
     ];
     protected $table = 'trivia_participants';
 

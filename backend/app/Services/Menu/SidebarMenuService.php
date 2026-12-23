@@ -174,6 +174,12 @@ class SidebarMenuService
                     'route' => 'trivia.stats',
                     'permission' => 'games.trivia.stats.view',
                 ],
+                // Métricas: calidad de preguntas, embudo, economía y disputas
+                'metrics' => [
+                    'title' => 'Métricas',
+                    'route' => 'trivia.metrics',
+                    'permission' => 'games.trivia.rooms.manage',
+                ],
             ],
         ],
 

@@ -306,6 +306,7 @@ class RoomService implements RoomServiceInterface
                     ->whereNotIn('status', ['abandoned'])
                     ->update([
                         'status' => 'abandoned',
+                        'left_at' => now(),
                         'updated_at' => now(),
                     ]);
 

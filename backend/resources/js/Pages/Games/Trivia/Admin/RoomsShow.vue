@@ -5,6 +5,7 @@ import { getRoute } from '@js/routes/triviaRoutes'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { showToast } from '@js/utils/toast'
 import RoomInvitePanel from '@js/Components/games/Trivia/Admin/RoomInvitePanel.vue'
+import { TRIVIA_DISPUTE_REASONS } from '@js/types/games/trivia/metrics'
 
 interface RoomShowPlayer {
   player_id: string
@@ -32,7 +33,7 @@ const props = defineProps<{
   invite: { code: string; url: string } | null
 }>()
 
-const disputeForm = useForm({ reason: '' })
+const disputeForm = useForm({ reason: '', reason_code: 'other' })
 const disputingWinnerId = ref<string | null>(null)
 const startingRoom = ref(false)
 
@@ -150,8 +151,8 @@ const formatTime = (timestamp: number | null) => {
           <button
             v-if="room.status === 'waiting'"
             :disabled="startingRoom"
-            @click="startRoom"
             class="px-4 py-2 bg-emerald-600 text-white rounded-md text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+            @click="startRoom"
           >
             {{ startingRoom ? 'Iniciando…' : 'Iniciar partida' }}
           </button>
@@ -164,8 +165,8 @@ const formatTime = (timestamp: number | null) => {
           </Link>
           <button
             v-if="room.status !== 'closed'"
-            @click="confirmClose"
             class="px-4 py-2 bg-red-600 text-white rounded-md text-sm font-medium hover:bg-red-700"
+            @click="confirmClose"
           >
             Cerrar Sala
           </button>
@@ -184,25 +185,33 @@ const formatTime = (timestamp: number | null) => {
       <!-- Stats Grid -->
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div class="rs-card p-4 rounded-lg shadow-sm">
-          <p class="text-sm rs-text-muted">Jugadores</p>
+          <p class="text-sm rs-text-muted">
+            Jugadores
+          </p>
           <p class="text-2xl font-bold rs-text">
             {{ playerCount }} / {{ room.max_players }}
           </p>
         </div>
         <div class="rs-card p-4 rounded-lg shadow-sm">
-          <p class="text-sm rs-text-muted">Preguntas</p>
+          <p class="text-sm rs-text-muted">
+            Preguntas
+          </p>
           <p class="text-2xl font-bold rs-text">
             {{ room.question_count }}
           </p>
         </div>
         <div class="rs-card p-4 rounded-lg shadow-sm">
-          <p class="text-sm rs-text-muted">Tiempo/Pregunta</p>
+          <p class="text-sm rs-text-muted">
+            Tiempo/Pregunta
+          </p>
           <p class="text-2xl font-bold rs-text">
             {{ room.time_per_question }}s
           </p>
         </div>
         <div class="rs-card p-4 rounded-lg shadow-sm">
-          <p class="text-sm rs-text-muted">Creada</p>
+          <p class="text-sm rs-text-muted">
+            Creada
+          </p>
           <p class="text-lg font-bold rs-text">
             {{ new Date(room.created_at).toLocaleDateString() }}
           </p>
@@ -257,7 +266,9 @@ const formatTime = (timestamp: number | null) => {
               </div>
 
               <div v-if="players.length === 0" class="px-6 py-12 text-center rs-text-muted">
-                <p class="text-4xl mb-2">👻</p>
+                <p class="text-4xl mb-2">
+                  👻
+                </p>
                 <p>No hay jugadores conectados</p>
               </div>
             </div>
@@ -277,8 +288,12 @@ const formatTime = (timestamp: number | null) => {
                   <div class="flex items-center gap-3">
                     <span class="text-lg font-bold rs-text">#{{ winner.finalRank }}</span>
                     <div>
-                      <p class="text-sm font-medium rs-text">{{ winner.name }}</p>
-                      <p class="text-xs rs-text-muted">Premio: {{ winner.prizeWon.toFixed(2) }}</p>
+                      <p class="text-sm font-medium rs-text">
+                        {{ winner.name }}
+                      </p>
+                      <p class="text-xs rs-text-muted">
+                        Premio: {{ winner.prizeWon.toFixed(2) }}
+                      </p>
                     </div>
                   </div>
                   <div class="flex items-center gap-2">
@@ -287,8 +302,8 @@ const formatTime = (timestamp: number | null) => {
                     </span>
                     <button
                       v-if="winner.prizeStatus === 'claimed'"
-                      @click="openDispute(winner.id)"
                       class="px-3 py-1 bg-red-600 text-white rounded-md text-xs font-medium hover:bg-red-700"
+                      @click="openDispute(winner.id)"
                     >
                       Disputar
                     </button>
@@ -297,6 +312,14 @@ const formatTime = (timestamp: number | null) => {
 
                 <!-- Formulario de disputa (inline, solo para el ganador seleccionado) -->
                 <div v-if="disputingWinnerId === winner.id" class="mt-3 p-3 rs-code rounded-md">
+                  <label class="block text-xs font-medium rs-text-muted mb-1">
+                    Tipo de motivo
+                  </label>
+                  <select v-model="disputeForm.reason_code" class="w-full text-sm rounded-md border-gray-300 mb-2">
+                    <option v-for="r in TRIVIA_DISPUTE_REASONS" :key="r.code" :value="r.code">
+                      {{ r.label }}
+                    </option>
+                  </select>
                   <label class="block text-xs font-medium rs-text-muted mb-1">
                     Motivo de la disputa (obligatorio, visible en el registro del movimiento)
                   </label>
@@ -308,18 +331,20 @@ const formatTime = (timestamp: number | null) => {
                     class="w-full text-sm rounded-md border-gray-300"
                     placeholder="Ej: Anti-cheat detectó respuestas con tiempo imposible tras revisión manual del log de partida."
                   />
-                  <p v-if="disputeForm.errors.reason" class="text-xs text-red-600 mt-1">{{ disputeForm.errors.reason }}</p>
+                  <p v-if="disputeForm.errors.reason" class="text-xs text-red-600 mt-1">
+                    {{ disputeForm.errors.reason }}
+                  </p>
                   <div class="flex justify-end gap-2 mt-2">
                     <button
-                      @click="disputingWinnerId = null"
                       class="px-3 py-1 text-xs font-medium rs-text-muted hover:opacity-75"
+                      @click="disputingWinnerId = null"
                     >
                       Cancelar
                     </button>
                     <button
-                      @click="submitDispute(winner.id)"
                       :disabled="disputeForm.processing || disputeForm.reason.length < 10"
                       class="px-3 py-1 bg-red-600 text-white rounded-md text-xs font-medium hover:bg-red-700 disabled:opacity-50"
+                      @click="submitDispute(winner.id)"
                     >
                       Confirmar reversión del premio
                     </button>

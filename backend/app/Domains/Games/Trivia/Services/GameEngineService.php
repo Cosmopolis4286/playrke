@@ -139,6 +139,7 @@ class GameEngineService implements GameEngineInterface
 
             $stats = TriviaQuestionStats::forQuestion($gameId, $questionId, count($options));
             $correctOptionIndex = (int) ($current['correct_answer'] ?? $current['correct_option_index'] ?? 0);
+            $this->recordQuestionClosed($gameId, $questionId, count($state->playerIds), $stats['answered'], (int) ($stats['distribution'][$correctOptionIndex] ?? 0));
 
             try {
                 broadcast(new TriviaQuestionClosed(
@@ -898,6 +899,53 @@ class GameEngineService implements GameEngineInterface
     /**
      * Perform the state mutation while the per-game advance lock is held.
      */
+    /**
+     * Métrica: deja constancia de la pregunta enviada (trivia_game_questions) y suma su uso.
+     * Nunca debe romper la partida: un fallo solo se registra en el log.
+     */
+    private function recordQuestionSent(string $gameId, TriviaQuestion $question, int $orderIndex, int $players, int $timeLimit) : void
+    {
+        try {
+            $pgsql = DB::connection('pgsql_trivia');
+            $pgsql->table('trivia_game_questions')->insertOrIgnore([
+                'id' => TriviaGame::generateSnowflakeId(),
+                'game_id' => $gameId,
+                'question_id' => (string) $question->id,
+                'order_index' => $orderIndex,
+                'time_limit_seconds' => $timeLimit,
+                'points' => (int) ($question->points ?? 100),
+                'is_closed' => false,
+                'sent_at' => now(),
+                'players_count' => $players,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $pgsql->table('trivia_questions')->where('id', (string) $question->id)->increment('times_used');
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo registrar la pregunta enviada: ' . $e->getMessage());
+        }
+    }
+
+    /** Métrica: cierre de la pregunta con cuántos respondieron y cuántos acertaron. */
+    private function recordQuestionClosed(string $gameId, string $questionId, int $players, int $answered, int $correct) : void
+    {
+        try {
+            $table = DB::connection('pgsql_trivia')->table('trivia_game_questions')->where('game_id', $gameId)->where('question_id', $questionId);
+            $row = (clone $table)->first(['sent_at']);
+            $table->update([
+                'is_closed' => true,
+                'answered_at' => now(),
+                'question_duration_ms' => $row?->sent_at ? (int) abs(\Illuminate\Support\Carbon::parse($row->sent_at)->diffInMilliseconds(now())) : null,
+                'players_count' => $players,
+                'answered_count' => $answered,
+                'correct_count' => $correct,
+                'updated_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo registrar el cierre de la pregunta: ' . $e->getMessage());
+        }
+    }
+
     private function sendNextQuestionLocked(string $gameId) : ?QuestionDTO
     {
         $state = $this->stateRepository->getState($gameId);
@@ -945,6 +993,8 @@ class GameEngineService implements GameEngineInterface
 
             return null;
         }
+
+        $this->recordQuestionSent($gameId, $question, (int) $newState->currentQuestionIndex, count($state->playerIds), (int) ($room?->time_per_question ?: $question->time_limit_seconds ?: 20));
 
         // Guardar el ID usado para no repetirlo
         $usedIds[] = (string) $question->id;

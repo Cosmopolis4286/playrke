@@ -86,6 +86,28 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertNotSame($questionId, (string) $this->currentQuestion()['question_id']);
     }
 
+    public function test_question_lifecycle_is_recorded_for_metrics() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        $pg = \Illuminate\Support\Facades\DB::connection('pgsql_trivia');
+
+        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
+        $this->assertNotNull($row, 'La pregunta enviada queda en trivia_game_questions');
+        $this->assertSame(2, (int) $row->players_count);
+        $this->assertFalse((bool) $row->is_closed);
+        $this->assertSame(1, (int) $pg->table('trivia_questions')->where('id', $questionId)->value('times_used'));
+
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+
+        $row = $pg->table('trivia_game_questions')->where('game_id', $this->gameId)->where('question_id', $questionId)->first();
+        $this->assertTrue((bool) $row->is_closed);
+        $this->assertSame(1, (int) $row->answered_count);
+        $this->assertSame(1, (int) $row->correct_count);
+        $this->assertNotNull($row->question_duration_ms);
+    }
+
     public function test_answers_and_power_ups_are_rejected_once_the_question_is_closed() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];
