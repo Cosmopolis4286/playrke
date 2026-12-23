@@ -52,24 +52,26 @@ class RetryFailedTriviaPrizePayoutsCommand extends Command
                 $winnerScores = TriviaScore::where('game_id', (string) $gameId)
                     ->whereNotNull('position')
                     ->orderBy('position')
-                    ->get(['player_id', 'position', 'correct_answers']);
+                    ->get(['player_id', 'position', 'correct_answers', 'average_response_time_ms']);
 
                 if ($winnerScores->isEmpty()) {
                     continue;
                 }
 
-                $payouts = $prizeService->resolvePrizePayouts($room, $winnerScores->count());
+                // Mismo plan que usó el cierre de la partida (puestos sin dueño y empates incluidos).
+                $plan = $prizeService->planPayouts($room, $winnerScores->map(fn ($score) => [
+                    'playerId' => (string) $score->player_id,
+                    'position' => (int) $score->position,
+                    'correctAnswers' => (int) $score->correct_answers,
+                    'avgTimeMs' => (float) $score->average_response_time_ms,
+                ])->all());
                 $currencyId = (string) $room->prize_currency_id;
 
-                foreach ($payouts as $payout) {
-                    $score = $winnerScores->firstWhere('position', $payout['rank']);
+                foreach ($plan as $item) {
+                    $score = $winnerScores->firstWhere('player_id', $item['playerId']);
+                    $amount = $item['amount'];
 
-                    if (! $score || (int) $score->correct_answers === 0) {
-                        continue;
-                    }
-
-                    $amount = round((float) $payout['amount'], 8);
-                    if ($amount <= 0) {
+                    if (! $score) {
                         continue;
                     }
 
@@ -87,7 +89,7 @@ class RetryFailedTriviaPrizePayoutsCommand extends Command
                     }
 
                     try {
-                        $result = $prizeService->payoutOne($room, (string) $score->player_id, $payout['rank'], $amount, $currencyId);
+                        $result = $prizeService->payoutOne($room, (string) $score->player_id, $item['position'], $amount, $currencyId);
 
                         if ($result) {
                             $retried++;
