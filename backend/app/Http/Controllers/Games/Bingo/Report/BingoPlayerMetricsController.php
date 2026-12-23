@@ -454,6 +454,7 @@ final class BingoPlayerMetricsController extends Controller
                 DB::raw('COALESCE(SUM(pauses_count), 0) as pauses_count'),
                 DB::raw('COALESCE(SUM(paused_seconds), 0) as paused_seconds'),
                 DB::raw('COALESCE(SUM(announcements_count), 0) as announcements_count'),
+                DB::raw('COALESCE(SUM(undone_balls), 0) as undone_balls'),
             ]);
 
         return [
@@ -471,6 +472,7 @@ final class BingoPlayerMetricsController extends Controller
             'pauses_count' => (int) ($r->pauses_count ?? 0),
             'paused_seconds' => (int) ($r->paused_seconds ?? 0),
             'announcements_count' => (int) ($r->announcements_count ?? 0),
+            'undone_balls' => (int) ($r->undone_balls ?? 0),
         ];
     }
 

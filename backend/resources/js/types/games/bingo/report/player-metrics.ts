@@ -110,6 +110,7 @@ export interface RoomStatsSnapshot {
   pauses_count: number | null
   paused_seconds: number | null
   announcements_count: number | null
+  undone_balls: number | null
   calculated_at: string | null
 }
 
@@ -128,6 +129,7 @@ export interface RoomsSummary {
   pauses_count: number
   paused_seconds: number
   announcements_count: number
+  undone_balls: number
 }
 
 export interface RoomFunnelMetrics {

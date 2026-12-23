@@ -309,6 +309,70 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function el_presentador_pide_deshacer_solo_si_hay_bola_y_no_hay_ganador() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+        $undoKey = \App\Domains\Games\Bingo\Services\Game\BingoPresenterService::undoKey((string) $room->id);
+
+        try {
+            $service->requestUndo($presenter, $room);
+            $this->fail('Sin bolas no hay nada que deshacer');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
+        }
+
+        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
+        ]);
+        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => 9], 60);
+        $service->requestUndo($presenter, $room);
+        $this->assertSame(['by' => (string) $presenter->id], Cache::get($undoKey));
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Deshacer descarta la bola pendiente');
+
+        Cache::forget($undoKey);
+        $card = $this->makeCard($room, 'APPROVED');
+        BingoCardPrize::create([
+            'room_id' => $room->id, 'creator_user_id' => $card->creator_user_id, 'room_user_id' => $card->room_user_id,
+            'card_lot_id' => $card->card_lot_id, 'winning_card_id' => $card->id, 'currency_id' => $this->currencyId,
+            'round_id' => $round->id, 'prize_type' => 'full_house', 'winning_pattern' => 'N3', 'usd_amount' => 10, 'local_amount' => 10,
+            'prize_status' => 'claimed',
+        ]);
+        try {
+            $service->requestUndo($presenter, $room);
+            $this->fail('Con ganador ya no se puede deshacer');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
+        }
+    }
+
+    #[Test]
+    public function el_worker_deshace_la_ultima_bola_y_la_audita() : void
+    {
+        \Illuminate\Support\Facades\Event::fake([\App\Domains\Games\Bingo\Events\BingoNumberUndone::class]);
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room = $room->fresh();
+        foreach ([7, 8] as $i => $chip) {
+            \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+                'room_id' => $room->id, 'round_id' => $round->id, 'chip' => (string) $chip, 'code' => "B{$chip}", 'time' => $i + 1, 'status' => 'FINISHED',
+            ]);
+        }
+
+        $service = app(BingoDrawService::class);
+        $undo = new \ReflectionMethod($service, 'undoLastChip');
+        $this->assertTrue($undo->invoke($service, $room, (string) $round->id, [7, 8]));
+
+        $this->assertSame(['7'], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->all());
+        $this->assertSame([7], Cache::get("bingo:draw-state:draw:{$room->id}:{$round->id}"));
+        \Illuminate\Support\Facades\Event::assertDispatched(\App\Domains\Games\Bingo\Events\BingoNumberUndone::class, fn ($e) => $e->number === 8 && $e->remaining === 1);
+        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_undo')->exists());
+        $this->assertFalse($undo->invoke($service, $room, (string) $round->id, []), 'Sin bolas no hace nada');
+    }
+
+    #[Test]
     public function una_sala_automatica_no_acepta_comandos_de_presentador() : void
     {
         ['room' => $room] = $this->makeRoom('N3');

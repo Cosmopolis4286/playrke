@@ -52,6 +52,11 @@ class BingoPresenterController extends Controller
         return $this->handleServiceJson(fn () => ['state' => $this->presenter->requestNext($request->user(), $room, isset($data['chip']) ? (int) $data['chip'] : null)]);
     }
 
+    public function undo(Request $request, BingoRoom $room) : JsonResponse
+    {
+        return $this->handleServiceJson(fn () => ['state' => $this->presenter->requestUndo($request->user(), $room)]);
+    }
+
     public function pause(Request $request, BingoRoom $room) : JsonResponse
     {
         return $this->handleServiceJson(fn () => ['state' => $this->presenter->pause($request->user(), $room)]);

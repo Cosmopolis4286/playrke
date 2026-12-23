@@ -324,6 +324,12 @@ final class BingoRoomException extends DomainException
         return new self('BINGO_ROOM_PRESENTER_BALL_PENDING', 409);
     }
 
+    /** Presentador: no hay una bola que deshacer o ya hay un ganador en la ronda. */
+    public static function presenterNothingToUndo() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', 409);
+    }
+
     /** Presentador: la transmisión debe ser un enlace de YouTube, Twitch o Vimeo. */
     public static function presenterInvalidStream() : self
     {

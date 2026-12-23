@@ -52,6 +52,12 @@ class BingoPresenterService
         return "bingo:host:paused:{$roomId}";
     }
 
+    /** Señal "deshacer la última bola": la consume el worker de sorteo. */
+    public static function undoKey(string $roomId) : string
+    {
+        return "bingo:host:undo:{$roomId}";
+    }
+
     /** Quién presenta: el anfitrión de la sala o, si no hay, su creador. */
     public function presenterId(BingoRoom $room) : ?string
     {
@@ -114,6 +120,31 @@ class BingoPresenterService
         Cache::put(self::nextKey($roomId), ['chip' => $chip], now()->addMinutes(10));
 
         return $this->state($room);
+    }
+
+    /**
+     * Deshace la última bola (el presentador se equivocó al cantarla). Solo si la
+     * ronda aún no tiene ganador: con premios ya repartidos no hay vuelta atrás.
+     * El worker la ejecuta entre bolas (borra la bola, avisa a los clientes y
+     * deja repetirla o dar otra) y deja constancia en la auditoría con quién la pidió.
+     */
+    public function requestUndo(User $user, BingoRoom $room) : array
+    {
+        $this->assertCanDrive($user, $room);
+
+        $state = $this->state($room);
+        $round = BingoRound::where('room_id', (string) $room->id)->whereIn('status', ['ACTIVE', 'IN_PROGRESS'])->orderBy('round')->first();
+
+        if ($state['total'] < 1 || ! $round
+            || \App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', (string) $round->id)->exists()) {
+            throw BingoRoomException::presenterNothingToUndo();
+        }
+
+        // Una bola pendiente por emitir se descarta: deshacer manda sobre ella.
+        Cache::forget(self::nextKey((string) $room->id));
+        Cache::put(self::undoKey((string) $room->id), ['by' => (string) $user->id], now()->addSeconds(60));
+
+        return $state;
     }
 
     public function pause(User $user, BingoRoom $room) : array

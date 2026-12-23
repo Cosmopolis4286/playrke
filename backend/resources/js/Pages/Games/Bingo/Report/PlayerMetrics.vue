@@ -347,7 +347,7 @@ onMounted(load)
               <h6>Sorteo En Vivo</h6>
               <p class="mb-0">
                 {{ data.rooms.live_rooms }} sala(s) con presentador · {{ data.rooms.host_balls }} de {{ data.rooms.total_chips }} bolas dadas a mano ·
-                {{ data.rooms.pauses_count }} pausa(s) ({{ formatDuration(data.rooms.paused_seconds) }}) · {{ data.rooms.announcements_count }} aviso(s)
+                {{ data.rooms.pauses_count }} pausa(s) ({{ formatDuration(data.rooms.paused_seconds) }}) · {{ data.rooms.announcements_count }} aviso(s) · {{ data.rooms.undone_balls }} bola(s) deshecha(s)
               </p>
             </div>
           </template>
