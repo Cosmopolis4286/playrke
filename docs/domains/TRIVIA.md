@@ -158,6 +158,11 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 - **El anfitrión no puede jugar su propia sala** (`JoinRoomAction` responde 403 antes de cobrar nada). Un admin que no sea el anfitrión sí puede inscribirse.
 - La sala de espera muestra el mínimo (`room.minPlayers`) cuando es mayor que 1.
 
+## Recuperación ante fallos
+
+- **Cierre de partida atómico.** `finishGameLocked` guarda partida, scores, participantes y sala en una sola transacción de `pgsql_trivia`; el estado `finished` de Redis se escribe DESPUÉS del commit. Si algo falla queda todo abierto y el siguiente intento (job de avance, `trivia:auto-finish-stale-games`) puede cerrar la partida. Si la BD ya estaba cerrada pero el proceso cayó antes de pagar, el reintento vuelve a repartir premios (idempotente: FSM + `idempotencyKey`).
+- **Inscripción cobrada sin plaza.** El cobro está en MySQL y la inscripción en PostgreSQL. Si el cobro se hizo y la inscripción no queda, `JoinRoomAction` devuelve la entrada en el acto (`trivia_join_refund:{movimiento}`, respeta la porción de bono). Un reintento posterior cobra con una clave nueva (`trivia_entry:{sala}:{jugador}:rN`), así no entra gratis reutilizando el cobro devuelto. Si el reembolso automático también falla se registra un log `critical` para revisión manual.
+
 ## Reglas de no-filtración de respuestas
 
 - El detalle de una partida (`GET /trivia/games/{id}`) solo muestra las preguntas ya **cerradas** mientras la partida sigue en curso; con la pregunta abierta no aparece ni su texto ni `correct_option_index`. Al terminar (`finished`/`cancelled`) se ve el detalle completo. La regla vale también para admin (el anfitrión puede ser jugador de su sala).
