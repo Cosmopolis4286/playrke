@@ -125,6 +125,8 @@ final class TriviaPowerUpController extends Controller
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
+        $this->powerUps->recordUse($gameId, $gameState->roomId, $userId, $questionId, $type);
+
         return match ($type) {
             TriviaPowerUpType::FIFTY_FIFTY => $this->handleFiftyFifty($questionData),
             TriviaPowerUpType::DOUBLE_POINTS => $this->handleDoublePoints($gameId, $userId, $questionId),
@@ -242,6 +244,8 @@ final class TriviaPowerUpController extends Controller
                 'message' => $result['message'],
             ], $result['status']);
         }
+
+        $this->powerUps->recordUse($gameId, $roomId, $userId, $questionId, TriviaPowerUpType::SKIP);
 
         // Saltar cuenta como respuesta: si era el último pendiente, se cierra
         // la pregunta (revelación) igual que al responder.

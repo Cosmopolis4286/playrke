@@ -1,4 +1,4 @@
-# Trivia: métricas de preguntas, embudo, economía y disputas
+# Trivia: métricas de preguntas, embudo, economía, disputas, comodines, retención, anti-trampa y dificultad
 
 Regla del proyecto: todo dato guardado para métricas tiene su endpoint y su vista.
 Las rutas exigen `games.trivia.rooms.manage` (admin/superadmin): muestran dinero de la plataforma, por eso **no** usan `games.trivia.stats.view`, que también tienen los jugadores.
@@ -11,6 +11,10 @@ Vista: Trivia → **Métricas** (`/trivia/metrics`), con rango de fechas (últim
 | Inscritos → confirmados → respondieron → terminaron → ganaron; salidas del lobby | `trivia_participants` (`confirmed_at`, `status`, `prize_won`, nuevo `left_at`) + `trivia_answers` / `trivia_scores` | `GET /trivia/metrics/funnel` | Embudo de salas |
 | Entradas, patrocinio, premios pagados y margen por sala y categoría; ocupación | `trivia_participants.paid_amount_usd`, `prize_won`, `prize_status`; `trivia_rooms` | `GET /trivia/metrics/economy` | Economía por sala |
 | Disputas de premios: código de motivo, texto, quién y cuándo | `trivia_participants` (`disputed_at`, `disputed_by_user_id`, `dispute_reason_code`, `dispute_reason`) | `GET /trivia/metrics/disputes` | Disputas de premios |
+| Cada uso de comodín: tipo, pregunta, origen (gratis / ticket) | `trivia_powerup_uses` (nueva) + `trivia_answers` + `trivia_participants` | `GET /trivia/metrics/powerups` | Comodines (power-ups) |
+| Jugadores nuevos de Trivia, pago de la primera sala, regreso en 7 y 30 días | `trivia_participants` (primera y segunda inscripción) + `users.created_at` | `GET /trivia/metrics/retention` | Jugadores nuevos y retención |
+| Señales anti-trampa de Trivia, suspensiones y falsos positivos; jugadores rápidos y casi perfectos | `anti_cheat_flags` (`game_slug = trivia`), `user_suspensions.outcome`, `trivia_answers` | `GET /trivia/metrics/anticheat` | Anti-trampa en Trivia |
+| Dificultad declarada vs. real por categoría | `trivia_questions.difficulty/category` + `trivia_answers` | `GET /trivia/metrics/difficulty` | Dificultad declarada vs. real |
 
 ## Cómo se calcula
 
@@ -21,3 +25,10 @@ Vista: Trivia → **Métricas** (`/trivia/metrics`), con rango de fechas (últim
 - **Disputas:** el motivo se elige en el formulario de disputa de la sala (`reason_code`): clave incorrecta, sospecha de trampa, cuentas múltiples, error técnico, problema de pago u otro. Si la reversión queda pendiente (wallet inactiva) la disputa se registra igual. «Tiempo» = horas entre el cierre de la sala y la disputa.
 
 El registro de preguntas enviadas/cerradas es *best-effort*: un fallo se deja en el log y nunca interrumpe la partida.
+
+## Comodines, retención, anti-trampa y dificultad
+
+- **Comodines:** `TriviaPowerUpService::recordUse()` guarda cada uso (best-effort) con el origen: `free` (uso gratis de la partida) o `ticket` (consumió un `TRIVIA_HINT_TICKET` del marketplace). «Acierto al usarlo» es el % de respuestas correctas en la pregunta donde se usó, contra el acierto general del rango (la diferencia son los puntos de «ventaja»); *saltar* no tiene respuesta que medir. Se compara el % de premiados entre quienes los usaron y quienes no, solo en salas donde hubo algún uso. El uso se registra desde esta función; los comodines anteriores solo quedan en el contador JSON. Las habilidades de Trivia Battle ya tienen su propio reporte de balance (`TriviaBattleBalanceReport`).
+- **Retención:** jugador nuevo = primera inscripción (sin contar las abandonadas en el lobby). «Volvió» = segunda inscripción dentro de 7 / 30 días; solo se evalúa a quienes ya cumplieron ese plazo. También muestra cuánto tardan en jugar su primera sala tras registrarse (mismo día / primera semana / después).
+- **Anti-trampa:** señales por tipo y por cada 1000 respuestas, salas con más señales, suspensiones originadas por señales de Trivia y su tasa de falsos positivos (el resultado se elige al resolverlas). La lista de «rápidos y casi perfectos» (≥ 20 respuestas, media bajo `anticheat.trivia.suspicious_avg_ms` = 1200 ms, ≥ 90 % de acierto) es solo una pista para revisar; muestra `username`.
+- **Dificultad:** real = fácil si el acierto es ≥ 75 %, difícil si < 40 %, media en medio. Se listan las preguntas con ≥ 30 respuestas cuya dificultad real no coincide con la declarada, para recalibrar `difficulty`.

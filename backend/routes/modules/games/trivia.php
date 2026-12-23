@@ -137,6 +137,10 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:g
     Route::get('/metrics/funnel', [TriviaMetricsController::class, 'funnel'])->name('metrics.funnel');
     Route::get('/metrics/economy', [TriviaMetricsController::class, 'economy'])->name('metrics.economy');
     Route::get('/metrics/disputes', [TriviaMetricsController::class, 'disputes'])->name('metrics.disputes');
+    Route::get('/metrics/powerups', [TriviaMetricsController::class, 'powerups'])->name('metrics.powerups');
+    Route::get('/metrics/retention', [TriviaMetricsController::class, 'retention'])->name('metrics.retention');
+    Route::get('/metrics/anticheat', [TriviaMetricsController::class, 'anticheat'])->name('metrics.anticheat');
+    Route::get('/metrics/difficulty', [TriviaMetricsController::class, 'difficulty'])->name('metrics.difficulty');
 });
 
 // ── Partidas — historial y detalle: solo player/admin/superadmin (no

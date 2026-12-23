@@ -88,3 +88,52 @@ export const TRIVIA_DISPUTE_REASONS: { code: string; label: string }[] = [
   { code: 'payment_issue', label: 'Problema de pago' },
   { code: 'other', label: 'Otro' }
 ]
+
+export interface TriviaPowerUpsMetrics {
+  range: TriviaRange
+  total_uses: number
+  users: number
+  ticket_pct: number | null
+  baseline_correct_pct: number | null
+  by_type: { type: string; label: string; uses: number; free: number; tickets: number; users: number; answered: number; correct_pct: number | null; lift_pts: number | null }[]
+  players_vs_winners: Record<'used' | 'not_used', { players: number; winners: number; win_pct: number | null }>
+  note: string
+}
+
+export interface TriviaRetentionStats {
+  new_players: number
+  paid_first_pct: number | null
+  d7: { eligible: number; returned: number; pct: number | null }
+  d30: { eligible: number; returned: number; pct: number | null }
+}
+
+export interface TriviaRetentionMetrics {
+  range: TriviaRange
+  totals: TriviaRetentionStats
+  by_week: (TriviaRetentionStats & { week: string })[]
+  signup_to_first_game: { same_day: number; within_week: number; older: number }
+  note: string
+}
+
+export interface TriviaAntiCheatMetrics {
+  range: TriviaRange
+  flags: {
+    total: number
+    users: number
+    per_1000_answers: number | null
+    by_signal: { signal: string; label: string; flags: number; users: number; suspensions: number }[]
+  }
+  suspensions: { created: number; resolved: number; confirmed: number; false_positive: number; false_positive_pct: number | null }
+  top_games: { game_id: string; room: string; room_code: string | null; flags: number }[]
+  fast_accurate_players: { username: string; answers: number; avg_ms: number; correct_pct: number }[]
+  fast_threshold_ms: number
+}
+
+export interface TriviaDifficultyMetrics {
+  range: TriviaRange
+  min_sample: number
+  thresholds: { easy_from_pct: number; hard_below_pct: number }
+  matrix: { category: string; declared: string; questions: number; answers: number; correct_pct: number; avg_ms: number }[]
+  mismatch_count: number
+  mismatches: { question_id: string; text: string; category: string | null; declared: string; real: string; correct_pct: number; answers: number }[]
+}

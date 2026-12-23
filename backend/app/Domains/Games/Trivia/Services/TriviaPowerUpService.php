@@ -46,9 +46,39 @@ class TriviaPowerUpService
     private const FALLBACK_ASSET_CODE = 'TRIVIA_HINT_TICKET';
     private const REDIS_TTL_SECONDS = 120; // dura más que el tiempo máximo de una pregunta
 
+    /** Origen del último consume(): 'free' (uso gratis por partida) o 'ticket' (TRIVIA_HINT_TICKET). */
+    private string $lastSource = 'free';
+
     public function __construct(
         private readonly AssetConsumptionService $assetConsumption,
     ) {
+    }
+
+    public function lastSource() : string
+    {
+        return $this->lastSource;
+    }
+
+    /**
+     * Métrica: deja constancia del uso (tipo, pregunta, origen). Best-effort: un fallo
+     * se registra en el log y nunca debe impedir el power-up.
+     */
+    public function recordUse(string $gameId, string $roomId, string $userId, string $questionId, TriviaPowerUpType $type) : void
+    {
+        try {
+            DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->insert([
+                'id' => TriviaParticipant::generateSnowflakeId(),
+                'game_id' => $gameId,
+                'room_id' => $roomId,
+                'user_id' => $userId,
+                'question_id' => $questionId,
+                'type' => $type->value,
+                'source' => $this->lastSource,
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[TriviaPowerUp] No se pudo registrar el uso: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -87,6 +117,8 @@ class TriviaPowerUpService
      */
     public function consume(string $roomId, string $userId, TriviaPowerUpType $type) : TriviaParticipant
     {
+        $this->lastSource = 'free';
+
         // Serialize all free-use balance updates for this participant. Without
         // the row lock, two concurrent activations of different power-up types
         // can read the same JSON counter and overwrite each other's update.
@@ -112,6 +144,7 @@ class TriviaPowerUpService
             } catch (AssetNotAvailableException) {
                 throw TriviaPowerUpException::noUsesAvailable();
             }
+            $this->lastSource = 'ticket';
 
             // The inventory fallback uses MySQL while the free-use balance is
             // stored in PostgreSQL. These databases cannot share a transaction;
