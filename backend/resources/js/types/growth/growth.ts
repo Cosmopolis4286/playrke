@@ -117,5 +117,10 @@ export interface ReviewSla {
     approved: number
     rejection_codes: { code: string; label: string; count: number }[]
   }
-  movements: (SlaStats & { type: string; label: string; resolved: number })[]
+  movements: (SlaStats & {
+    type: string
+    label: string
+    resolved: number
+    rejection_codes: { code: string; label: string; count: number }[]
+  })[]
 }

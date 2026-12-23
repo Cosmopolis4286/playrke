@@ -19,7 +19,7 @@ const COLUMNS = [
   { key: 'user',     label: 'Usuario',    sortable: false },
   { key: 'type',     label: 'Tipo',       sortable: false },
   { key: 'amount',   label: 'Monto',      sortable: false },
-  { key: 'status',   label: 'Estado',     sortable: false },
+  { key: 'status',   label: 'Estado',     sortable: false }
 ]
 
 /**
@@ -43,7 +43,7 @@ export function useWalletMovementsList(
   initialPendingCount = 0,
   onCriticalBacklog?: (payload: WalletMovementCriticalBacklogPayload) => void,
   /** Disparado ante cualquier evento en vivo que cambia la cola (nuevo, procesado) — para refrescar KPIs/tendencia. */
-  onRealtimeChange?: () => void,
+  onRealtimeChange?: () => void
 ) {
   const movements   = ref<Movement[]>(initialMovements)
   const meta        = ref<MovementsMeta | null>(initialMeta)
@@ -58,7 +58,7 @@ export function useWalletMovementsList(
   // export para que descargue exactamente lo que el admin está viendo.
   const { dateFrom, dateTo, applyDateRange, exportUrl: exportUrlBase } = useDateRangeExport(
     '/wallet-movements/export',
-    () => fetchMovements(1),
+    () => fetchMovements(1)
   )
 
   const columns = COLUMNS
@@ -70,7 +70,7 @@ export function useWalletMovementsList(
         key: 'type',
         label: 'Tipo',
         placeholder: 'Todos los tipos',
-        options: types.map(t => ({ value: t.code, label: t.label })),
+        options: types.map(t => ({ value: t.code, label: t.label }))
       },
       {
         key: 'status',
@@ -80,37 +80,37 @@ export function useWalletMovementsList(
           { value: 'PENDING',   label: 'Pendiente'  },
           { value: 'COMPLETED', label: 'Completado' },
           { value: 'CANCELLED', label: 'Cancelado'  },
-          { value: 'REJECTED',  label: 'Rechazado'  },
-        ],
+          { value: 'REJECTED',  label: 'Rechazado'  }
+        ]
       },
       {
         key: 'fraud_flag',
         label: 'Riesgo',
         placeholder: 'Todos',
         options: [
-          { value: 'duplicate_receipt', label: 'Posible comprobante duplicado' },
-        ],
+          { value: 'duplicate_receipt', label: 'Posible comprobante duplicado' }
+        ]
       },
       {
         key: 'assigned_to_user_id',
         label: 'Asignado a',
         placeholder: 'Todos',
         options: [
-          { value: 'mine', label: 'Asignados a mí' },
-        ],
-      },
+          { value: 'mine', label: 'Asignados a mí' }
+        ]
+      }
     ]
   })
 
   /** Params compartidos por fetch/stats/export para que los tres reflejen el mismo filtro activo. */
   const activeParams = computed(() => ({
-    type:                 lastFilters.value.type                 || undefined,
-    status:               lastFilters.value.status                || undefined,
-    search:               lastSearch.value                        || undefined,
-    date_from:            dateFrom.value                          || undefined,
-    date_to:              dateTo.value                            || undefined,
-    fraud_flag:           lastFilters.value.fraud_flag            || undefined,
-    assigned_to_user_id:  lastFilters.value.assigned_to_user_id   || undefined,
+    type: lastFilters.value.type                 || undefined,
+    status: lastFilters.value.status                || undefined,
+    search: lastSearch.value                        || undefined,
+    date_from: dateFrom.value                          || undefined,
+    date_to: dateTo.value                            || undefined,
+    fraud_flag: lastFilters.value.fraud_flag            || undefined,
+    assigned_to_user_id: lastFilters.value.assigned_to_user_id   || undefined
   }))
 
   // Secuencia de requests: si el admin cambia filtros rápido (búsqueda con
@@ -124,7 +124,7 @@ export function useWalletMovementsList(
     lastPage.value = page
     try {
       const { data } = await backendClient.get('/wallet-movements/fetch', {
-        params: { page, per_page: 20, ...activeParams.value },
+        params: { page, per_page: 20, ...activeParams.value }
       })
       if (seq !== fetchSeq) return
       movements.value = data.data ?? []
@@ -254,9 +254,9 @@ export function useWalletMovementsList(
         id: payload.assigned_to_user_id,
         first_name: payload.assigned_to_name,
         last_name: null,
-        email: '',
+        email: ''
       } : null,
-      assigned_at: payload.assigned_to_user_id ? new Date().toISOString() : null,
+      assigned_at: payload.assigned_to_user_id ? new Date().toISOString() : null
     }
   }
 
@@ -270,6 +270,6 @@ export function useWalletMovementsList(
     columns, tableFilters,
     fetchMovements, onQueryChange, updateMovement, searchByUser,
     totalPages, currentPage,
-    dateFrom, dateTo, applyDateRange, exportUrl, activeParams,
+    dateFrom, dateTo, applyDateRange, exportUrl, activeParams
   }
 }

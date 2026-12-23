@@ -57,7 +57,7 @@ export function useWalletMovementsRealtime(
   onRequested?: (payload: WalletMovementRequestedPayload) => void,
   onProcessed?: (payload: WalletMovementProcessedPayload) => void,
   onAssigned?: (payload: WalletMovementAssignedPayload) => void,
-  onCriticalBacklog?: (payload: WalletMovementCriticalBacklogPayload) => void,
+  onCriticalBacklog?: (payload: WalletMovementCriticalBacklogPayload) => void
 ) {
   const pendingCount = ref(initialPendingCount)
   const isLive = ref(false)

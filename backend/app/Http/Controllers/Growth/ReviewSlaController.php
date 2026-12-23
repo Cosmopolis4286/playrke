@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Growth;
 
 use App\Http\Controllers\Controller;
+use App\Domains\Wallet\Models\WalletMovement;
 use App\Models\KycDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,7 +64,18 @@ final class ReviewSlaController extends Controller
             $q = fn () => DB::table('wallet_movements')->where('type', $type)->whereBetween('created_at', [$from, $to]);
             $minutes = $q()->whereIn('status', ['COMPLETED', 'REJECTED'])->whereNotNull('processed_at')->whereNotNull('processed_by')
                 ->selectRaw('TIMESTAMPDIFF(MINUTE, created_at, processed_at) as m')->orderBy('m')->limit(20000)->pluck('m')->map(fn ($m) => max(0, (int) $m))->all();
+            $byCode = $q()->where('status', 'REJECTED')->whereNotNull('processed_by')->groupBy('rejection_code')
+                ->pluck(DB::raw('COUNT(*)'), 'rejection_code');
+            $codes = collect(WalletMovement::REJECTION_CODES)->map(fn ($l, $code) => [
+                'code' => $code, 'label' => $l, 'count' => (int) ($byCode[$code] ?? 0),
+            ])->values()->all();
+            $unknown = (int) ($byCode[''] ?? 0) + (int) ($byCode[null] ?? 0);
+            if ($unknown > 0) {
+                $codes[] = ['code' => 'unknown', 'label' => 'Sin código (anterior)', 'count' => $unknown];
+            }
+
             $movements[] = $this->summarize($minutes) + [
+                'rejection_codes' => $codes,
                 'type' => $type, 'label' => $label,
                 'resolved' => count($minutes),
                 'rejected' => (int) $q()->where('status', 'REJECTED')->whereNotNull('processed_by')->count(),

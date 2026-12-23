@@ -50,6 +50,18 @@ class WalletMovement extends Model
     public const STATUS_COMPLETED = 'COMPLETED';
 
     public const STATUS_PENDING = 'PENDING';
+    /** Motivos de rechazo clasificados para métricas (el texto libre sigue en player_message). */
+    public const REJECTION_CODES = [
+        'payment_not_received' => 'Pago no recibido en la cuenta destino',
+        'amount_mismatch' => 'El monto no coincide con el comprobante',
+        'receipt_unreadable' => 'Comprobante ilegible',
+        'receipt_duplicate' => 'Comprobante duplicado o ya utilizado',
+        'wrong_bank_data' => 'Datos bancarios incorrectos',
+        'not_account_owner' => 'La cuenta destino no pertenece al titular',
+        'kyc_pending' => 'Verificación de identidad (KYC) pendiente',
+        'incomplete_info' => 'Información incompleta o inconsistente',
+        'other' => 'Otro',
+    ];
     public const STATUS_REJECTED = 'REJECTED';
     public const TYPE_BINGO_POOL_FUNDING = 'BINGO_POOL_FUNDING';
     public const TYPE_BINGO_POOL_FUNDING_REVERSAL = 'BINGO_POOL_FUNDING_REVERSAL';
@@ -113,6 +125,7 @@ class WalletMovement extends Model
         'metadata',
         'admin_notes',
         'player_message',
+        'rejection_code',
         'processed_by',
         'processed_at',
         'assigned_to_user_id',

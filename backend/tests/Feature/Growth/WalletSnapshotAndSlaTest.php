@@ -94,4 +94,40 @@ class WalletSnapshotAndSlaTest extends TestCase
         $this->assertSame('blurry', $d1->fresh()->rejection_code);
         $this->assertSame('other', $d2->fresh()->rejection_code);
     }
+
+    public function test_movement_rejection_code_is_stored_and_reported() : void
+    {
+        (new \Database\Seeders\MovementTypeSeeder)->run();
+        \App\Models\MovementType::forgetCatalogCache();
+        if (! \App\Models\Role::where('name', 'admin')->where('guard_name', 'web')->exists()) {
+            $role = new \App\Models\Role(['name' => 'admin', 'guard_name' => 'web', 'prefix' => 'ADMIN', 'type' => 'web']);
+            $role->id = \App\Models\Role::generateSnowflakeId();
+            $role->save();
+        }
+        $admin = $this->adminWith('wallet.movements.manage', 'kyc.view');
+        $admin->assignRole('admin');
+        $cur = Currency::firstOrCreate(['iso_code' => 'ZZR'], ['name' => 'Test', 'type' => 'FIAT', 'decimal_places' => 2]);
+        $player = User::factory()->create();
+        $wallet = Wallet::create(['user_id' => $player->id, 'currency_id' => $cur->id, 'balance' => 0, 'status' => 'ACTIVE']);
+        $mk = fn (string $ref) => \App\Domains\Wallet\Models\WalletMovement::create([
+            'wallet_id' => $wallet->id, 'user_id' => $player->id, 'type' => 'DEPOSIT', 'status' => 'PENDING',
+            'amount' => 10, 'balance_before' => 0, 'balance_after' => 0, 'description' => 'x', 'reference_id' => $ref,
+        ]);
+        $m1 = $mk('R1');
+        $m2 = $mk('R2');
+
+        $this->actingAs($admin)->postJson("/wallet-movements/{$m1->getRouteKey()}/reject", [
+            'player_message' => 'Comprobante ilegible', 'reason_code' => 'receipt_unreadable',
+        ])->assertOk();
+        $this->actingAs($admin)->postJson('/wallet-movements/bulk/reject', [
+            'ids' => [(string) $m2->id], 'player_message' => 'Motivo cualquiera', 'reason_code' => 'inventado',
+        ])->assertOk();
+
+        $this->assertSame('receipt_unreadable', $m1->fresh()->rejection_code);
+        $this->assertSame('other', $m2->fresh()->rejection_code);
+
+        $dep = collect($this->actingAs($admin)->getJson('/admin/review-sla')->assertOk()->json('movements'))->firstWhere('type', 'DEPOSIT');
+        $this->assertSame(1, collect($dep['rejection_codes'])->firstWhere('code', 'receipt_unreadable')['count']);
+        $this->assertSame(1, collect($dep['rejection_codes'])->firstWhere('code', 'other')['count']);
+    }
 }

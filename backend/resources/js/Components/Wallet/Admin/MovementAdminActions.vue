@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Movement } from '@js/types/wallet/admin-movement'
 import { adminName } from '@js/composables/wallet/admin/useMovementFormatters'
+import { reasonsForType } from '@js/composables/wallet/admin/rejectionReasons'
 
 const props = withDefaults(defineProps<{
   detail: Movement
@@ -37,27 +38,7 @@ const emit = defineEmits<{
  * después). Acelera el caso común y hace que los mensajes que recibe el
  * jugador sean consistentes entre admins.
  */
-const quickReasons = computed<string[]>(() => {
-  const common = ['Información incompleta o inconsistente']
-  if (props.detail.type === 'DEPOSIT') {
-    return [
-      'Pago no recibido en la cuenta destino',
-      'El monto no coincide con el comprobante',
-      'Comprobante ilegible',
-      'Comprobante duplicado o ya utilizado',
-      ...common
-    ]
-  }
-  if (props.detail.type === 'WITHDRAWAL') {
-    return [
-      'Datos bancarios incorrectos',
-      'La cuenta destino no pertenece al titular',
-      'Verificación de identidad (KYC) pendiente',
-      ...common
-    ]
-  }
-  return common
-})
+const quickReasons = computed<string[]>(() => reasonsForType(props.detail.type).map(r => r.text))
 
 function applyQuickReason(reason: string) {
   const current = props.playerMessage.trim()
@@ -94,7 +75,9 @@ function onNotesKeydown(e: KeyboardEvent) {
 <template>
   <div class="mv-detail__divider" />
   <div class="mv-actions">
-    <p class="mv-detail__label mb-2">Acciones de administración</p>
+    <p class="mv-detail__label mb-2">
+      Acciones de administración
+    </p>
 
     <div v-if="actionError" class="alert alert-danger py-2 px-3 mb-2 small">
       <i class="fas fa-exclamation-circle me-1" /> {{ actionError }}
