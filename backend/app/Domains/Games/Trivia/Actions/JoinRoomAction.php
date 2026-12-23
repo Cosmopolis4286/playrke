@@ -9,6 +9,7 @@ use App\Domains\Games\Trivia\DTOs\RoomDTO;
 use App\Domains\Games\Trivia\Enums\TriviaPowerUpType;
 use App\Domains\Games\Trivia\Exceptions\Room\TriviaRoomException;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
+use App\Domains\Wallet\Models\WalletMovement;
 use App\Domains\Wallet\Services\WalletService;
 use App\Models\ExchangeRate;
 use App\Models\Games\Trivia\TriviaParticipant;
@@ -72,71 +73,17 @@ class JoinRoomAction
         // Re-chequear isPlayerAlreadyJoined() DENTRO del lock (no solo antes)
         // es lo que realmente cierra la ventana de carrera.
         $alreadyJoinedInRace = false;
+        $chargedEntryKey = null;
 
-        DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerId, $nickname, $teamId, &$alreadyJoinedInRace) {
-            // Bloquear la fila de la sala antes de contar participantes. Todos
-            // los joins de esta sala quedan serializados, de modo que dos
-            // solicitudes no puedan consumir simultáneamente el último cupo.
-            $room = DB::connection('pgsql_trivia')
-                ->table('trivia_rooms')
-                ->where('id', $roomId)
-                ->lockForUpdate()
-                ->first();
+        try {
+            $this->enrollInTransaction($roomId, $playerId, $nickname, $teamId, $alreadyJoinedInRace, $chargedEntryKey);
+        } catch (Throwable $e) {
+            // El cobro vive en MySQL y la inscripción en PostgreSQL: si el cobro se hizo y la inscripción
+            // no quedó, se devuelve el dinero en el momento en vez de dejar al jugador cobrado sin plaza.
+            $this->refundOrphanedCharge($roomId, $playerId, $chargedEntryKey);
 
-            if (! $room) {
-                throw new RuntimeException('La sala de Trivia no existe.');
-            }
-
-            // Joining is only allowed before the game starts. Allowing a player to join
-            // a playing room can charge the entry fee without including that player
-            // in the game state snapshot created by GameEngineService.
-            if ((string) $room->status !== 'waiting') {
-                throw TriviaRoomException::notJoinable();
-            }
-
-            // El anfitrión organiza el concurso: no puede jugarlo (antes de cobrar nada).
-            if ((string) $room->host_id === $playerId) {
-                throw TriviaRoomException::hostCannotPlay();
-            }
-
-            if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
-                $alreadyJoinedInRace = true;
-
-                return;
-            }
-
-            // Contar desde PostgreSQL, no desde Redis ni current_players, que
-            // puede estar desactualizado. El bloqueo de la sala protege esta
-            // comprobación frente a otros joins que sigan este mismo flujo.
-            $activeParticipants = DB::connection('pgsql_trivia')
-                ->table('trivia_participants')
-                ->where('room_id', $roomId)
-                ->whereNull('deleted_at')
-                ->whereNotIn('status', ['abandoned'])
-                ->count();
-
-            if ($activeParticipants >= (int) $room->max_players) {
-                throw TriviaRoomException::roomFull();
-            }
-
-            // Validar equipo dentro de la misma sección crítica que registra
-            // al participante. Fuera del lock, dos jugadores podían observar
-            // el último cupo libre y exceder max_players.
-            if ($teamId) {
-                $this->validateTeamSelection($roomId, $teamId);
-            }
-
-            // Descontar tarifa de entrada — devuelve lo realmente cobrado
-            // (monto + moneda), que puede diferir de entry_fee/entry_currency_id
-            // (legado) cuando la sala usa fee_by_currency o conversión.
-            [$chargeAmount, $chargeCurrencyId] = $this->chargeEntryFee($roomId, $playerId);
-
-            // Insertar en trivia_participants con el monto/moneda REALES
-            // cobrados — antes se persistía siempre $room->entry_fee, que
-            // podía no coincidir con lo cobrado (multidivisa/conversión),
-            // desincronizando el monto a reembolsar en caso de cancelación.
-            $this->registerParticipantInDatabase($roomId, $playerId, $nickname, $teamId, $chargeAmount, $chargeCurrencyId);
-        });
+            throw $e;
+        }
 
         if ($alreadyJoinedInRace) {
             return $this->alreadyJoinedResponse($roomId, $playerId, $nickname);
@@ -230,7 +177,7 @@ class JoinRoomAction
      *                                     fee_by_currency o conversión, desincronizando el monto a
      *                                     reembolsar en caso de cancelación).
      */
-    private function chargeEntryFee(string $roomId, string $playerId) : array
+    private function chargeEntryFee(string $roomId, string $playerId, ?string &$entryKey = null) : array
     {
         $room = TriviaRoom::find($roomId);
 
@@ -241,10 +188,12 @@ class JoinRoomAction
         // Si una petición anterior cobró en MySQL pero falló al persistir el
         // participante en PostgreSQL, recuperar el importe y moneda originales.
         // No recalcular una tarifa/tasa que pudo cambiar desde el primer intento.
-        $idempotencyKey = "trivia_entry:{$room->id}:{$playerId}";
+        $idempotencyKey = $this->currentEntryKey((string) $room->id, $playerId);
         $existingMovement = $this->walletService->findTriviaEntryMovement($idempotencyKey);
 
         if ($existingMovement) {
+            $entryKey = $idempotencyKey;
+
             if ((string) $existingMovement->user_id !== $playerId || ! $existingMovement->wallet) {
                 throw new RuntimeException('El cobro existente de Trivia no coincide con el jugador.');
             }
@@ -274,7 +223,7 @@ class JoinRoomAction
             $baseFee = (float) ($room->entry_fee_usd ?: $room->entry_fee ?? 0);
 
             if ($baseFee > 0) {
-                return $this->chargeEntryFeeWithConversion($room, $playerId, $baseFee);
+                return $this->chargeEntryFeeWithConversion($room, $playerId, $baseFee, $idempotencyKey, $entryKey);
             }
 
             return [0.0, null];
@@ -320,8 +269,9 @@ class JoinRoomAction
             description: "Entrada sala Trivia: {$room->title} ({$room->code})",
             roomId: (string) $room->id,
             roomName: $room->title,
-            idempotencyKey: "trivia_entry:{$room->id}:{$playerId}",
+            idempotencyKey: $idempotencyKey,
         );
+        $entryKey = $idempotencyKey;
 
         return [$chargeAmount, $chargeCurrencyId];
     }
@@ -333,7 +283,7 @@ class JoinRoomAction
      *
      * @return array{0: float, 1: ?string} monto y moneda realmente cobrados
      */
-    private function chargeEntryFeeWithConversion(TriviaRoom $room, string $playerId, float $baseFeeUsd) : array
+    private function chargeEntryFeeWithConversion(TriviaRoom $room, string $playerId, float $baseFeeUsd, string $idempotencyKey, ?string &$entryKey) : array
     {
         $user = User::findOrFail($playerId);
         $wallet = $user->wallets()
@@ -355,8 +305,9 @@ class JoinRoomAction
             description: "Entrada sala Trivia: {$room->title} ({$room->code})",
             roomId: (string) $room->id,
             roomName: $room->title,
-            idempotencyKey: "trivia_entry:{$room->id}:{$playerId}",
+            idempotencyKey: $idempotencyKey,
         );
+        $entryKey = $idempotencyKey;
 
         return [$chargeAmount, (string) $wallet->currency_id];
     }
@@ -386,6 +337,105 @@ class JoinRoomAction
     }
 
     /**
+     * Clave del cobro de entrada vigente. Si un intento anterior se cobró y luego se reembolsó por no
+     * poder inscribirse, el nuevo intento usa una clave distinta: reutilizar la reembolsada dejaría
+     * entrar al jugador sin pagar.
+     */
+    private function currentEntryKey(string $roomId, string $playerId) : string
+    {
+        $attempt = 0;
+
+        while (true) {
+            $key = "trivia_entry:{$roomId}:{$playerId}" . ($attempt > 0 ? ":r{$attempt}" : '');
+            $entry = $this->walletService->findTriviaEntryMovement($key);
+
+            if (! $entry || ! WalletMovement::where('idempotency_key', "trivia_join_refund:{$entry->id}")->exists()) {
+                return $key;
+            }
+
+            $attempt++;
+        }
+    }
+
+    /**
+     * Cobra e inscribe dentro del lock de la sala. $chargedEntryKey recibe la clave del cobro realizado
+     * (null si no se cobró nada) para poder devolverlo si la inscripción no llega a confirmarse.
+     */
+    private function enrollInTransaction(
+        string $roomId,
+        string $playerId,
+        string $nickname,
+        ?string $teamId,
+        bool &$alreadyJoinedInRace,
+        ?string &$chargedEntryKey,
+    ) : void {
+        DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerId, $nickname, $teamId, &$alreadyJoinedInRace, &$chargedEntryKey) {
+            // Bloquear la fila de la sala antes de contar participantes. Todos
+            // los joins de esta sala quedan serializados, de modo que dos
+            // solicitudes no puedan consumir simultáneamente el último cupo.
+            $room = DB::connection('pgsql_trivia')
+                ->table('trivia_rooms')
+                ->where('id', $roomId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $room) {
+                throw new RuntimeException('La sala de Trivia no existe.');
+            }
+
+            // Joining is only allowed before the game starts. Allowing a player to join
+            // a playing room can charge the entry fee without including that player
+            // in the game state snapshot created by GameEngineService.
+            if ((string) $room->status !== 'waiting') {
+                throw TriviaRoomException::notJoinable();
+            }
+
+            // El anfitrión organiza el concurso: no puede jugarlo (antes de cobrar nada).
+            if ((string) $room->host_id === $playerId) {
+                throw TriviaRoomException::hostCannotPlay();
+            }
+
+            if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
+                $alreadyJoinedInRace = true;
+
+                return;
+            }
+
+            // Contar desde PostgreSQL, no desde Redis ni current_players, que
+            // puede estar desactualizado. El bloqueo de la sala protege esta
+            // comprobación frente a otros joins que sigan este mismo flujo.
+            $activeParticipants = DB::connection('pgsql_trivia')
+                ->table('trivia_participants')
+                ->where('room_id', $roomId)
+                ->whereNull('deleted_at')
+                ->whereNotIn('status', ['abandoned'])
+                ->count();
+
+            if ($activeParticipants >= (int) $room->max_players) {
+                throw TriviaRoomException::roomFull();
+            }
+
+            // Validar equipo dentro de la misma sección crítica que registra
+            // al participante. Fuera del lock, dos jugadores podían observar
+            // el último cupo libre y exceder max_players.
+            if ($teamId) {
+                $this->validateTeamSelection($roomId, $teamId);
+            }
+
+            // Descontar tarifa de entrada — devuelve lo realmente cobrado
+            // (monto + moneda), que puede diferir de entry_fee/entry_currency_id
+            // (legado) cuando la sala usa fee_by_currency o conversión.
+            [$chargeAmount, $chargeCurrencyId] = $this->chargeEntryFee($roomId, $playerId, $chargedEntryKey);
+
+            // Insertar en trivia_participants con el monto/moneda REALES
+            // cobrados — antes se persistía siempre $room->entry_fee, que
+            // podía no coincidir con lo cobrado (multidivisa/conversión),
+            // desincronizando el monto a reembolsar en caso de cancelación.
+            $this->registerParticipantInDatabase($roomId, $playerId, $nickname, $teamId, $chargeAmount, $chargeCurrencyId);
+        });
+    }
+
+    /**
      * Tasa de cambio activa más reciente para una moneda (USD → moneda local).
      * Si no existe tasa registrada, se asume 1:1 (la moneda es la base).
      */
@@ -410,6 +460,44 @@ class JoinRoomAction
             ->whereNull('deleted_at')
             ->whereNotIn('status', ['abandoned'])
             ->exists();
+    }
+
+    /**
+     * Devuelve un cobro de entrada cuyo participante no quedó inscrito. Idempotente (clave por movimiento)
+     * y nunca lanza: si el reembolso también falla se registra para revisión manual.
+     */
+    private function refundOrphanedCharge(string $roomId, string $playerId, ?string $entryKey) : void
+    {
+        if ($entryKey === null) {
+            return;
+        }
+
+        try {
+            if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
+                return;
+            }
+
+            $entry = $this->walletService->findTriviaEntryMovement($entryKey);
+            if (! $entry || ! $entry->wallet) {
+                return;
+            }
+
+            $this->walletService->recordRefund(
+                wallet: $entry->wallet,
+                amount: (float) $entry->amount,
+                gameId: $roomId,
+                description: 'Reembolso Trivia: no se pudo completar tu inscripción',
+                bonusPortion: (float) ($entry->metadata['bonus_amount'] ?? 0),
+                idempotencyKey: "trivia_join_refund:{$entry->id}",
+            );
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::critical('[Trivia JoinRoomAction] Cobro sin inscripción y el reembolso automático falló: revisar a mano.', [
+                'room_id' => $roomId,
+                'user_id' => $playerId,
+                'entry_key' => $entryKey,
+                'exception' => $e,
+            ]);
+        }
     }
 
     /**

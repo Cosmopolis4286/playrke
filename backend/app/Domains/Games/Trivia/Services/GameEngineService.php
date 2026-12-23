@@ -679,11 +679,14 @@ class GameEngineService implements GameEngineInterface
             $finished = $state->withStatus('finished');
             $this->stateRepository->saveState($gameId, $finished);
 
+            // Un cierre anterior pudo confirmar la BD y caer antes de repartir los premios: el reparto
+            // es idempotente (FSM + idempotencyKey), así que reintentarlo no paga dos veces.
+            $this->redistributePrizesAfterRecovery($gameId, $state);
+
             return $finished;
         }
 
         $finalState = $state->withStatus('finished');
-        $this->stateRepository->saveState($gameId, $finalState);
 
         $game = TriviaGame::findOrFail($gameId);
         $room = TriviaRoom::findOrFail($state->roomId);
@@ -691,29 +694,32 @@ class GameEngineService implements GameEngineInterface
         // ── 1. Construir leaderboard final desde PostgreSQL (trivia_scores + trivia_answers) ──
         $finalRanks = $this->buildFinalLeaderboard($gameId, $state->roomId, $state->totalQuestions);
 
-        // ── 2. Persistir scores finales en BD ───────────────────────────────
-        $game->finish($finalRanks);
+        // ── 2. Persistir el cierre en BD (una sola transacción) ─────────────
+        // Partida, scores, participantes y sala se confirman juntos: si algo falla no queda un cierre a
+        // medias y el siguiente intento (job, trivia:auto-finish-stale-games) puede volver a cerrarla.
+        // El estado «finished» de Redis se guarda DESPUÉS del commit: guardarlo antes dejaba la partida
+        // atascada (isFinished() cortaba los reintentos aunque la BD siguiera abierta).
+        DB::connection('pgsql_trivia')->transaction(function() use ($game, $finalRanks, $state, $gameId) {
+            $game->finish($finalRanks);
 
-        foreach ($finalRanks as $rank) {
-            \App\Domains\Games\Trivia\Models\TriviaScore::updateOrCreate(
-                ['game_id' => $gameId, 'player_id' => $rank['playerId']],
-                [
-                    'final_score' => $rank['totalScore'],
-                    'correct_answers' => $rank['correctAnswers'],
-                    'wrong_answers' => $rank['wrongAnswers'],
-                    'average_response_time_ms' => (int) round($rank['avgTimeMs']),
-                    'position' => $rank['position'],
-                    'max_streak' => $rank['maxStreak'],
-                    'total_questions' => $rank['totalQuestions'],
-                    'total_response_time_ms' => $rank['totalResponseTimeMs'],
-                    'is_winner' => $rank['position'] === 1,
-                ],
-            );
-        }
+            foreach ($finalRanks as $rank) {
+                \App\Domains\Games\Trivia\Models\TriviaScore::updateOrCreate(
+                    ['game_id' => $gameId, 'player_id' => $rank['playerId']],
+                    [
+                        'final_score' => $rank['totalScore'],
+                        'correct_answers' => $rank['correctAnswers'],
+                        'wrong_answers' => $rank['wrongAnswers'],
+                        'average_response_time_ms' => (int) round($rank['avgTimeMs']),
+                        'position' => $rank['position'],
+                        'max_streak' => $rank['maxStreak'],
+                        'total_questions' => $rank['totalQuestions'],
+                        'total_response_time_ms' => $rank['totalResponseTimeMs'],
+                        'is_winner' => $rank['position'] === 1,
+                    ],
+                );
+            }
 
-        // ── 3. Sincronizar trivia_participants ──────────────────────────────
-        // Actualiza posición final, puntuación y marca como 'played' a todos.
-        try {
+            // Sincroniza trivia_participants: posición final y puntuación (el premio la pasa a 'winner').
             foreach ($finalRanks as $rank) {
                 DB::connection('pgsql_trivia')
                     ->table('trivia_participants')
@@ -725,13 +731,19 @@ class GameEngineService implements GameEngineInterface
                         'correct_answers' => $rank['correctAnswers'],
                         'wrong_answers' => $rank['wrongAnswers'],
                         'total_time' => round($rank['totalResponseTimeMs'] / 1000, 3),
-                        'status' => 'playing', // se actualizará a 'winner' en prizeService
+                        'status' => 'playing',
                         'updated_at' => now(),
                     ]);
             }
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] No se pudo sincronizar trivia_participants: ' . $e->getMessage());
-        }
+
+            TriviaRoom::where('id', $state->roomId)->update([
+                'status' => 'closed',
+                'ended_at' => now(),
+            ]);
+        });
+
+        // Cierre confirmado en BD: recién ahora Redis lo marca como terminado.
+        $this->stateRepository->saveState($gameId, $finalState);
 
         // ── 4. Scores de equipos (modos teams / duel) ───────────────────────
         $teamLeaderboard = [];
@@ -742,12 +754,6 @@ class GameEngineService implements GameEngineInterface
                 Log::warning('[GameEngine] Error calculando team scores: ' . $e->getMessage());
             }
         }
-
-        // ── 5. Actualizar sala ──────────────────────────────────────────────
-        TriviaRoom::where('id', $state->roomId)->update([
-            'status' => 'closed',
-            'ended_at' => now(),
-        ]);
 
         // ── 6. Distribuir premios ───────────────────────────────────────────
         $prizeResults = [];
@@ -834,6 +840,73 @@ class GameEngineService implements GameEngineInterface
         return $finalState;
     }
 
+    /** Métrica: cierre de la pregunta con cuántos respondieron y cuántos acertaron. */
+    private function recordQuestionClosed(string $gameId, string $questionId, int $players, int $answered, int $correct) : void
+    {
+        try {
+            $table = DB::connection('pgsql_trivia')->table('trivia_game_questions')->where('game_id', $gameId)->where('question_id', $questionId);
+            $row = (clone $table)->first(['sent_at']);
+            $table->update([
+                'is_closed' => true,
+                'answered_at' => now(),
+                'question_duration_ms' => $row?->sent_at ? (int) abs(\Illuminate\Support\Carbon::parse($row->sent_at)->diffInMilliseconds(now())) : null,
+                'players_count' => $players,
+                'answered_count' => $answered,
+                'correct_count' => $correct,
+                'updated_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo registrar el cierre de la pregunta: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Perform the state mutation while the per-game advance lock is held.
+     */
+    /**
+     * Métrica: deja constancia de la pregunta enviada (trivia_game_questions) y suma su uso.
+     * Nunca debe romper la partida: un fallo solo se registra en el log.
+     */
+    private function recordQuestionSent(string $gameId, TriviaQuestion $question, int $orderIndex, int $players, int $timeLimit) : void
+    {
+        try {
+            $pgsql = DB::connection('pgsql_trivia');
+            $pgsql->table('trivia_game_questions')->insertOrIgnore([
+                'id' => TriviaGame::generateSnowflakeId(),
+                'game_id' => $gameId,
+                'question_id' => (string) $question->id,
+                'order_index' => $orderIndex,
+                'time_limit_seconds' => $timeLimit,
+                'points' => (int) ($question->points ?? 100),
+                'is_closed' => false,
+                'sent_at' => now(),
+                'players_count' => $players,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $pgsql->table('trivia_questions')->where('id', (string) $question->id)->increment('times_used');
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo registrar la pregunta enviada: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Reintenta el reparto de premios de una partida que la BD ya da por cerrada pero cuyo cierre
+     * se interrumpió antes de pagar (ver finishGameLocked). Idempotente y nunca lanza.
+     */
+    private function redistributePrizesAfterRecovery(string $gameId, GameStateDTO $state) : void
+    {
+        try {
+            $finalRanks = $this->buildFinalLeaderboard($gameId, $state->roomId, $state->totalQuestions);
+            $this->prizeService->distribute($state->roomId, $finalRanks);
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo reintentar el reparto de premios', [
+                'game_id' => $gameId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     /**
      * Otorga XP y evalúa logros para cada participante de la partida.
      * position === 1 se considera victoria (ver TriviaScore::is_winner, misma regla).
@@ -893,56 +966,6 @@ class GameEngineService implements GameEngineInterface
             );
         } catch (Throwable $e) {
             Log::error('[GameEngine] Error resolviendo la ronda de Battle: ' . $e->getMessage(), ['game_id' => $state->gameId]);
-        }
-    }
-
-    /**
-     * Perform the state mutation while the per-game advance lock is held.
-     */
-    /**
-     * Métrica: deja constancia de la pregunta enviada (trivia_game_questions) y suma su uso.
-     * Nunca debe romper la partida: un fallo solo se registra en el log.
-     */
-    private function recordQuestionSent(string $gameId, TriviaQuestion $question, int $orderIndex, int $players, int $timeLimit) : void
-    {
-        try {
-            $pgsql = DB::connection('pgsql_trivia');
-            $pgsql->table('trivia_game_questions')->insertOrIgnore([
-                'id' => TriviaGame::generateSnowflakeId(),
-                'game_id' => $gameId,
-                'question_id' => (string) $question->id,
-                'order_index' => $orderIndex,
-                'time_limit_seconds' => $timeLimit,
-                'points' => (int) ($question->points ?? 100),
-                'is_closed' => false,
-                'sent_at' => now(),
-                'players_count' => $players,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-            $pgsql->table('trivia_questions')->where('id', (string) $question->id)->increment('times_used');
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] No se pudo registrar la pregunta enviada: ' . $e->getMessage());
-        }
-    }
-
-    /** Métrica: cierre de la pregunta con cuántos respondieron y cuántos acertaron. */
-    private function recordQuestionClosed(string $gameId, string $questionId, int $players, int $answered, int $correct) : void
-    {
-        try {
-            $table = DB::connection('pgsql_trivia')->table('trivia_game_questions')->where('game_id', $gameId)->where('question_id', $questionId);
-            $row = (clone $table)->first(['sent_at']);
-            $table->update([
-                'is_closed' => true,
-                'answered_at' => now(),
-                'question_duration_ms' => $row?->sent_at ? (int) abs(\Illuminate\Support\Carbon::parse($row->sent_at)->diffInMilliseconds(now())) : null,
-                'players_count' => $players,
-                'answered_count' => $answered,
-                'correct_count' => $correct,
-                'updated_at' => now(),
-            ]);
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] No se pudo registrar el cierre de la pregunta: ' . $e->getMessage());
         }
     }
 
