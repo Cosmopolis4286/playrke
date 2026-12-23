@@ -560,7 +560,12 @@ final class TriviaGameController extends Controller
             ? (float) $participantData->prize_won
             : null;
 
+        $battleService = app(\App\Domains\Games\Trivia\Services\TriviaBattleService::class);
+
         return Inertia::render('Games/Trivia/PlayResults', [
+            'battle' => $battleService->isBattleRoom((string) $game->room_id)
+                ? $battleService->summaryFor($gameId, (string) $user->id)
+                : null,
             'game' => [
                 'id' => $gameId,
                 'roomTitle' => $room->title,

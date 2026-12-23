@@ -7,7 +7,9 @@ import TriviaActionLink from '@js/Components/games/Trivia/Arcade/TriviaActionLin
 import TriviaResultSummary from '@js/Components/games/Trivia/Results/TriviaResultSummary.vue'
 import TriviaResultStat from '@js/Components/games/Trivia/Results/TriviaResultStat.vue'
 import TriviaPrizeNotice from '@js/Components/games/Trivia/Results/TriviaPrizeNotice.vue'
+import TriviaBattleSummary from '@js/Components/games/Trivia/Results/TriviaBattleSummary.vue'
 import TriviaStandings, { type TriviaStandingEntry } from '@js/Components/games/Trivia/Results/TriviaStandings.vue'
+import type { BattleSummary } from '@js/types/trivia'
 import { accuracyPercent, accuracyTone, resultHeadline } from '@js/Components/games/Trivia/Results/resultsPresentation'
 
 interface Props {
@@ -29,6 +31,8 @@ interface Props {
     avatar?: string
   }
   topPlayers: TriviaStandingEntry[]
+  /** Resumen de batalla propio (solo salas Battle). */
+  battle?: BattleSummary | null
 }
 
 const props = defineProps<Props>()
@@ -58,6 +62,8 @@ const prizeAmount = computed(() => (props.game.wonPrize && props.game.wonPrize >
 
       <TriviaPrizeNotice v-if="prizeAmount || game.hasPrize" :amount="prizeAmount" />
     </TriviaResultSummary>
+
+    <TriviaBattleSummary v-if="battle" :summary="battle" />
 
     <TriviaStandings :entries="topPlayers" />
 
