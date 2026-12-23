@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Enums\StopGameStatus;
+use App\Domains\Games\Stop\Enums\StopRoundStatus;
+use App\Domains\Games\Stop\Exceptions\StopException;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
+use App\Domains\Games\Stop\Models\StopRound;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
+
+/** Ciclo de vida de una partida de Stop: crear, unirse, empezar, avanzar de ronda y terminar. */
+final class StopGameService
+{
+    public function __construct(private readonly StopRoundService $rounds)
+    {
+    }
+
+    /**
+     * Pasa a la siguiente ronda o, si era la última, termina la partida.
+     * Devuelve la nueva ronda o null cuando la partida terminó.
+     */
+    public function advance(StopGame $game, ?CarbonInterface $now = null) : ?StopRound
+    {
+        return DB::transaction(function() use ($game, $now) : ?StopRound {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::PLAYING->value) {
+                throw StopException::gameNotPlaying();
+            }
+
+            $last = StopRound::query()->where('game_id', $game->id)->orderByDesc('number')->first();
+            if ($last && $last->status !== StopRoundStatus::CLOSED->value) {
+                throw StopException::notYetClosable();
+            }
+
+            $room = StopRoom::query()->findOrFail($game->room_id);
+            if ($game->current_round >= $room->rounds_count) {
+                $this->finish($game, $room, $now);
+
+                return null;
+            }
+
+            return $this->rounds->startRound($game, $now);
+        });
+    }
+
+    public function createGame(StopRoom $room) : StopGame
+    {
+        return StopGame::create(['room_id' => $room->id, 'status' => StopGameStatus::WAITING->value]);
+    }
+
+    public function join(StopGame $game, string $userId) : StopPlayer
+    {
+        return DB::transaction(function() use ($game, $userId) : StopPlayer {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::WAITING->value) {
+                throw StopException::gameNotJoinable();
+            }
+
+            $existing = StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            $room = StopRoom::query()->findOrFail($game->room_id);
+            if (StopPlayer::query()->where('game_id', $game->id)->count() >= $room->max_players) {
+                throw StopException::roomFull();
+            }
+
+            return StopPlayer::create(['game_id' => $game->id, 'user_id' => $userId]);
+        });
+    }
+
+    public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound
+    {
+        return DB::transaction(function() use ($game, $now) : StopRound {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::WAITING->value) {
+                throw StopException::gameNotJoinable();
+            }
+
+            $min = (int) config('stop.rooms.min_players');
+            if (StopPlayer::query()->where('game_id', $game->id)->count() < $min) {
+                throw StopException::notEnoughPlayers($min);
+            }
+
+            $game->update(['status' => StopGameStatus::PLAYING->value, 'started_at' => $now ?? now()]);
+            StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::PLAYING->value]);
+
+            return $this->rounds->startRound($game, $now);
+        });
+    }
+
+    private function finish(StopGame $game, StopRoom $room, ?CarbonInterface $now) : void
+    {
+        $position = 0;
+        $previous = null;
+        $rank = 0;
+        foreach (StopPlayer::query()->where('game_id', $game->id)->orderByDesc('total_score')->get() as $player) {
+            $rank++;
+            // Empate de puntos = misma posición.
+            $position = $player->total_score === $previous ? $position : $rank;
+            $previous = $player->total_score;
+            $player->update(['position' => $position]);
+        }
+
+        $game->update(['status' => StopGameStatus::FINISHED->value, 'finished_at' => $now ?? now()]);
+        $room->update(['status' => StopGameStatus::FINISHED->value]);
+    }
+}

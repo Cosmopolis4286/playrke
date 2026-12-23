@@ -1,6 +1,16 @@
 # Stop (Basta / Tutti Frutti) — diseño
 
-> Estado: **propuesta de diseño**, aún sin implementar. El código versionado prevalece sobre este documento.
+> Estado: **dominio base implementado** (motor de rondas, puntuación y validación por diccionario, sin HTTP, tiempo real, interfaz ni dinero). El resto del documento sigue siendo propuesta. El código versionado prevalece sobre este documento.
+
+### Qué existe hoy (`app/Domains/Games/Stop`)
+
+- **Datos** (MySQL, `database/migrations/stop/`): categorías, diccionario, salas, partidas, jugadores, rondas y respuestas.
+- **Servicios:** `StopGameService` (crear, unirse, empezar, avanzar, terminar y ranking), `StopRoundService` (iniciar ronda, guardar respuesta, ¡STOP!, cerrar), `StopRoundScorer` (puntuación pura), `StopAnswerValidator` (letra + diccionario), `StopWordNormalizer`, `StopLetterPicker`.
+- **Reglas del servidor:** el reloj es del servidor (cuenta regresiva → respuestas → plazo/gracia); cada mutación de la ronda bloquea su fila, así que solo hay un ¡STOP! ganador y cerrar es idempotente. En esta fase el orden estricto lo da el bloqueo de base de datos, no Redis.
+- **Palabras desconocidas:** `config('stop.unknown_word_policy')`: `pending` (queda `pending_review`, puntúa 0) o `accept`. La votación de jugadores y el aprendizaje del diccionario **no** están implementados.
+- **"Única" vs "sola":** "sola" (150) = nadie más tiene una respuesta *válida* en esa categoría; una respuesta inválida de otro jugador no quita el punto extra.
+- **Puntuación negativa:** la penalización de STOP puede dejar una ronda en negativo; `total_score` admite signo.
+- **Sin dinero:** no hay cuotas ni premios. Eso queda sujeto a la revisión legal de la sección 5.
 
 Juego de habilidad en tiempo real: sale una letra, todos escriben una palabra por categoría y se puntúa por palabras válidas, únicas y rapidez. No hay azar en el resultado, solo en la letra inicial, que es igual para todos.
 
