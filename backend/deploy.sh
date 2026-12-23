@@ -49,6 +49,7 @@ require_min_length() {
 
 for key in APP_ENV APP_DEBUG APP_KEY APP_URL FRONTEND_URL APP_DOMAIN ACME_EMAIL \
     DB_CONNECTION DB_HOST DB_PORT DB_ROOT_PASSWORD DB_DATABASE DB_USERNAME DB_PASSWORD \
+    DB_TRIVIA_HOST DB_TRIVIA_PORT DB_TRIVIA_DATABASE DB_TRIVIA_USERNAME DB_TRIVIA_PASSWORD \
     REDIS_HOST REDIS_PORT REDIS_PASSWORD CACHE_STORE QUEUE_CONNECTION SESSION_DRIVER \
     BROADCAST_CONNECTION FILESYSTEM_DISK REVERB_HOST REVERB_PORT REVERB_SCHEME \
     REVERB_APP_ID REVERB_APP_KEY REVERB_APP_SECRET \
@@ -72,6 +73,8 @@ done
 [[ "$(env_value VITE_REVERB_SCHEME)" == "https" ]] || fail "VITE_REVERB_SCHEME debe ser https."
 [[ "$(env_value VITE_REVERB_PORT)" == "443" ]] || fail "VITE_REVERB_PORT debe ser 443."
 [[ "$(env_value DB_HOST)" == "mysql" ]] || fail "DB_HOST debe ser mysql en la red interna."
+[[ "$(env_value DB_TRIVIA_HOST)" == "postgres" ]] || fail "DB_TRIVIA_HOST debe ser postgres en la red interna."
+[[ "$(env_value DB_TRIVIA_PORT)" == "5432" ]] || fail "DB_TRIVIA_PORT debe ser 5432."
 [[ "$(env_value REDIS_HOST)" == "redis" ]] || fail "REDIS_HOST debe ser redis en la red interna."
 [[ "$(env_value CACHE_STORE)" == "redis" ]] || fail "CACHE_STORE debe ser redis."
 [[ "$(env_value QUEUE_CONNECTION)" == "redis" ]] || fail "QUEUE_CONNECTION debe ser redis."
@@ -84,8 +87,24 @@ done
 require_min_length APP_KEY 48
 require_min_length DB_ROOT_PASSWORD 32
 require_min_length DB_PASSWORD 32
+require_min_length DB_TRIVIA_PASSWORD 32
 require_min_length REDIS_PASSWORD 32
 require_min_length REVERB_APP_SECRET 32
+
+# Telegram: las tres variables juntas o ninguna (a medias el bot no funciona y nadie lo nota).
+telegram_set=0
+for key in TELEGRAM_BOT_TOKEN TELEGRAM_BOT_USERNAME TELEGRAM_WEBHOOK_SECRET; do
+    env_value "$key" >/dev/null && telegram_set=$((telegram_set + 1))
+done
+(( telegram_set == 0 || telegram_set == 3 )) || fail "Telegram incompleto: define TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME y TELEGRAM_WEBHOOK_SECRET, o ninguna."
+(( telegram_set == 0 )) || require_min_length TELEGRAM_WEBHOOK_SECRET 32
+
+# Alertas y respaldos: no impiden desplegar, pero se avisa para que no queden apagadas sin darse cuenta.
+if ! env_value LOG_SLACK_WEBHOOK_URL >/dev/null || [[ "$(env_value LOG_STACK || true)" != *slack* ]]; then
+    printf '\n[AVISO] Slack desactivado: define LOG_SLACK_WEBHOOK_URL y agrega "slack" a LOG_STACK para recibir alertas críticas.\n'
+fi
+env_value SENTRY_LARAVEL_DSN >/dev/null || printf '[AVISO] Sentry desactivado: sin SENTRY_LARAVEL_DSN no se envían errores a Sentry.\n'
+env_value BACKUP_HOST_DIR >/dev/null || printf '[AVISO] Respaldos solo en el volumen de Docker: define BACKUP_HOST_DIR y programa scripts/backup-offsite.sh para tener copia fuera del servidor.\n'
 
 # Evita que el archivo de secretos quede legible para otros usuarios del host.
 chmod 600 "$ENV_FILE"
@@ -103,8 +122,8 @@ log "Verificando ext-uv para Reverb..."
 "${COMPOSE[@]}" run --rm --no-deps --entrypoint php php -m | grep -qx uv \
     || fail "La imagen no trae ext-uv: Reverb quedaría limitado a ~1024 conexiones."
 
-log "Iniciando y esperando MySQL y Redis..."
-"${COMPOSE[@]}" up -d --wait --wait-timeout 180 mysql redis
+log "Iniciando y esperando MySQL, PostgreSQL (Trivia) y Redis..."
+"${COMPOSE[@]}" up -d --wait --wait-timeout 180 mysql postgres redis
 
 log "Ejecutando migraciones una sola vez antes de iniciar workers..."
 "${COMPOSE[@]}" run --rm --no-deps --entrypoint sh php -c 'php artisan package:discover --ansi && php artisan migrate --force --no-interaction'
@@ -138,6 +157,12 @@ for service in php reverb queue bingo-refunds scheduler; do
     "${COMPOSE[@]}" exec -T "$service" php artisan optimize
 done
 "${COMPOSE[@]}" exec -T php php artisan storage:link
+
+if env_value TELEGRAM_BOT_TOKEN >/dev/null; then
+    log "Registrando el webhook de Telegram..."
+    "${COMPOSE[@]}" exec -T php php artisan telegram:set-webhook \
+        || printf '[AVISO] No se pudo registrar el webhook de Telegram; reintenta con: docker compose exec php php artisan telegram:set-webhook\n'
+fi
 
 log "Reiniciando procesos persistentes para que lean la configuración actual..."
 "${COMPOSE[@]}" restart queue bingo-refunds scheduler reverb

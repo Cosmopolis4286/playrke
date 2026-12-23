@@ -9,7 +9,8 @@ Esta guía corresponde exclusivamente al stack de producción ubicado en backend
 - **Traefik:** entrada HTTPS y certificados Let's Encrypt.
 - **Nginx:** único servicio HTTP expuesto a Traefik; sirve los recursos públicos y reenvía PHP por FastCGI.
 - **PHP-FPM:** ejecuta Laravel.
-- **MySQL y Redis:** persistencia, sesiones, caché y colas.
+- **MySQL:** datos principales. **PostgreSQL:** datos de Trivia (conexión `pgsql_trivia`). **Redis:** sesiones, caché y colas, con persistencia `appendonly yes` y política `noeviction`.
+- **Respaldos:** `backup-mysql` y `backup-postgres` guardan una copia diaria (ver [Respaldos y alertas](RESPALDOS_Y_ALERTAS.md)).
 - **Reverb:** WebSockets.
 - **Workers:** colas generales/Bingo y reembolsos de Bingo en procesos separados.
 - **Scheduler:** ejecuta las tareas programadas de Laravel.
@@ -28,10 +29,10 @@ Traefik no debe enviar tráfico HTTP directamente a PHP-FPM: PHP-FPM habla FastC
 Desde el directorio backend/:
 
 ~~~bash
-cp .env.example .env.prod
+cp .env.prod.example .env.prod
 ~~~
 
-Edita .env.prod. Como mínimo, establece valores reales para:
+Edita .env.prod (la plantilla `.env.prod.example` ya trae Redis, PostgreSQL de Trivia, alertas y respaldos; reemplaza todos los `CHANGE_ME`). Como mínimo, establece valores reales para:
 
 | Variable | Requisito |
 |---|---|
@@ -44,6 +45,8 @@ Edita .env.prod. Como mínimo, establece valores reales para:
 | ACME_EMAIL | Correo válido para Let's Encrypt |
 | DB_CONNECTION, DB_HOST, DB_PORT | mysql, mysql, 3306 |
 | DB_ROOT_PASSWORD, DB_PASSWORD | Contraseñas únicas y robustas |
+| DB_TRIVIA_HOST, DB_TRIVIA_PORT | postgres, 5432 |
+| DB_TRIVIA_DATABASE, DB_TRIVIA_USERNAME, DB_TRIVIA_PASSWORD | Base de Trivia; contraseña de 32+ caracteres |
 | REDIS_HOST | redis |
 | REDIS_PASSWORD | Secreto robusto |
 | CACHE_STORE, QUEUE_CONNECTION, SESSION_DRIVER | redis |
@@ -80,7 +83,7 @@ chmod +x deploy.sh
 
 También puede ejecutarse desde otro directorio usando la ruta al script.
 
-El script requiere que .env.prod exista previamente. No genera claves ni contraseñas de ejemplo. Si la validación falla, corrige el archivo antes de continuar.
+El script también valida PostgreSQL de Trivia, exige que Telegram esté completo o ausente, avisa si Slack, Sentry o la carpeta de respaldos no están configurados y, si hay `TELEGRAM_BOT_TOKEN`, registra el webhook (`telegram:set-webhook`). El script requiere que .env.prod exista previamente. No genera claves ni contraseñas de ejemplo. Si la validación falla, corrige el archivo antes de continuar.
 
 ## 3. Despliegue manual
 
