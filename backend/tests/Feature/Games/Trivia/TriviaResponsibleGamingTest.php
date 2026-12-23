@@ -44,6 +44,31 @@ class TriviaResponsibleGamingTest extends TestCase
     }
 
     #[Test]
+    public function a_join_is_rejected_while_another_spending_of_the_same_player_is_in_progress() : void
+    {
+        [$player, $wallet] = $this->player();
+        $room = $this->room(10);
+        config(['bingo.responsible_gaming_lock_wait_seconds' => 0]);
+
+        // Otra compra o inscripción del mismo jugador (Bingo, otra sala de Trivia) tiene el candado.
+        $held = \Illuminate\Support\Facades\Cache::lock('responsible-gaming:spend:' . $player->id, 60);
+        $this->assertTrue($held->get());
+
+        try {
+            app(JoinRoomAction::class)->execute((string) $room->id, (string) $player->id, 'Jugador');
+            $this->fail('Debía rechazarse mientras otro gasto del jugador está en curso.');
+        } catch (TriviaRoomException $e) {
+            $this->assertSame(409, $e->httpStatus());
+        }
+        $this->assertEqualsWithDelta(100.0, (float) $wallet->fresh()->balance, 0.001);
+        $this->assertSame(0, $this->participants($room));
+
+        $held->release();
+        app(JoinRoomAction::class)->execute((string) $room->id, (string) $player->id, 'Jugador');
+        $this->assertSame(1, $this->participants($room));
+    }
+
+    #[Test]
     public function a_self_excluded_player_cannot_join_a_paid_room_but_can_join_a_free_one() : void
     {
         [$player, $wallet] = $this->player();

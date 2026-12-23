@@ -683,7 +683,13 @@ final class BingoCardGenerateService
     public function playerBuyFromGameRooms(string $roomId, int $cardCount, ?array $customMatrices = null, ?string $currencyId = null, ?float $expectedCardPrice = null, int $specialCount = 0) : array
     {
         try {
-            return $this->executePlayerBuy($roomId, $cardCount, $customMatrices, $currencyId, $expectedCardPrice, $specialCount);
+            // Un solo gasto a la vez por jugador: la comprobación del límite y el cobro no se pueden intercalar
+            // con otra compra suya (de esta u otra sala, o de Trivia).
+            return app(\App\Services\Games\ResponsibleGamingService::class)->withSpendingLock(
+                (string) $this->userContext->resolveUserId(),
+                fn () => $this->executePlayerBuy($roomId, $cardCount, $customMatrices, $currencyId, $expectedCardPrice, $specialCount),
+                fn () => BingoCardGenerateException::purchaseInProgress(),
+            );
         } catch (BingoCardGenerateException $e) {
             $this->recordPurchaseAttempt($e, $roomId, $cardCount, $customMatrices, $specialCount);
 
@@ -692,26 +698,176 @@ final class BingoCardGenerateService
     }
 
     /**
-     * Guarda la compra rechazada (venta perdida) con lo que se sepa del importe
-     * y el saldo. Best-effort: nunca altera el error que ve el jugador.
+     * Resolver contexto la vista de generar cartones de bingo.
+     *
+     * @param int $userId ID del usuario
      */
-    private function recordPurchaseAttempt(BingoCardGenerateException $e, string $roomId, int $cardCount, ?array $customMatrices, int $specialCount) : void
+    public function viewContext(int $userId) : BingoCardGenerateContexDTO
     {
-        try {
-            $replacements = $e->replacements();
-            \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::create([
-                'user_id' => $this->userContext->resolveUserId(),
-                'room_id' => $roomId,
-                'error_code' => substr($e->errorCode(), 0, 60),
-                'card_count' => $cardCount,
-                'custom_count' => $customMatrices !== null ? count($customMatrices) : 0,
-                'special_count' => $specialCount,
-                'required_amount' => $replacements['required'] ?? null,
-                'wallet_balance' => $replacements['balance'] ?? null,
-            ]);
-        } catch (Throwable $inner) {
-            \Illuminate\Support\Facades\Log::warning('No se pudo registrar el intento de compra', ['error' => $inner->getMessage()]);
+        [$canSell, $blockedMessage] = $this->resolveSellAvailability($userId);
+
+        return new BingoCardGenerateContexDTO(
+            gameModes: $this->connectionTypes->getActiveConnectionTypes(),
+            roomTypes: $this->roomTypes->getActiveTypes(),
+            prizePoolTypes: $this->prizePoolTypes->getActiveTypes(),
+            canSell: $canSell,
+            blockedMessage: $blockedMessage,
+        );
+    }
+
+    private function assertCountryAllowed(string $roomId, int|string $userId, string $countryId) : void
+    {
+        $allowed = collect($this->getAvailableCountries($roomId, (string) $userId)['countries'] ?? [])
+            ->map(fn ($country) => (string) (is_array($country) ? $country['id'] : $country->id));
+
+        if (! $allowed->contains($countryId)) {
+            throw BingoCardGenerateException::currencyNotAvailable();
         }
+    }
+
+    /**
+     * Un comprobante solo puede respaldar UNA venta vigente (pendiente o
+     * aprobada) dentro de la red comercial. Uno rechazado/cancelado sí puede
+     * reutilizarse (reenvío corregido de una venta anulada).
+     *
+     * @param string[] $networkUserIds
+     */
+    private function assertReceiptNotUsed(string $receiptNumber, array $networkUserIds) : void
+    {
+        $used = BingoCardPayment::query()
+            ->where('transaction_reference', $receiptNumber)
+            ->whereIn('payment_status', ['PENDING', 'APPROVED'])
+            ->whereIn('seller_user_id', $networkUserIds)
+            ->exists();
+
+        if ($used) {
+            throw BingoCardGenerateException::duplicateReceipt();
+        }
+    }
+
+    /**
+     * El país (y con él la moneda) debe estar entre los habilitados para esta
+     * sala y este usuario — misma intersección que ya arma el selector de
+     * países (getAvailableCountries). Antes solo se validaba en el frontend.
+     */
+    /**
+     * Tope de ventas sin confirmar por vendedor (bingo.seller_max_unreviewed_usd).
+     * Cuenta lo ya vendido a compradores externos con pago PENDING más esta venta.
+     */
+    private function assertSellerExposure(string $sellerUserId, float $newSaleUsd) : void
+    {
+        $cap = (float) config('bingo.seller_max_unreviewed_usd', 0);
+
+        if ($cap <= 0) {
+            return;
+        }
+
+        $pendingUsd = (float) DB::table('bingo_card_payments as p')
+            ->join('bingo_card_lots as l', 'l.id', '=', 'p.card_lot_id')
+            ->where('p.seller_user_id', $sellerUserId)
+            ->where('p.payment_status', 'PENDING')
+            ->whereNull('p.deleted_at')
+            ->where('l.status', 'ACTIVE')
+            ->selectRaw('COALESCE(SUM(l.sale_amount / NULLIF(l.exchange_rate, 0)), 0) as usd')
+            ->value('usd');
+
+        if ($pendingUsd + $newSaleUsd > $cap) {
+            throw BingoCardGenerateException::sellerExposureExceeded();
+        }
+    }
+
+    /**
+     * Notifica al comprador (canal privado `bingo.player.{userId}`) su nuevo total de
+     * cartones en la sala, junto con el precio/moneda vigentes, para que el frontend
+     * actualice sin recargar la página.
+     */
+    private function broadcastPlayerCardsUpdated(string $roomId, int|string $userId, float $cardPrice, string $currencySymbol) : void
+    {
+        $totalCards = \App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser::where('room_id', $roomId)
+            ->where('user_id', $userId)
+            ->value('cards_purchased');
+
+        if ($totalCards === null) {
+            return;
+        }
+
+        // El frontend usa hashed_id en rooms[].id — el payload debe usar el mismo valor
+        // para que la búsqueda findIndex(r => r.id === payload.room_id) encuentre la sala.
+        $room = \App\Domains\Games\Bingo\Models\Room\BingoRoom::select('id')->find($roomId);
+        $hashedRoomId = $room?->hashed_id ?? $roomId;
+
+        broadcast(new \App\Domains\Games\Bingo\Events\BingoPlayerRoomCardsUpdated(
+            userId: (string) $userId,
+            roomId: $hashedRoomId,
+            cardCount: (int) $totalCards,
+            cardPrice: $cardPrice,
+            currencySymbol: $currencySymbol,
+        ));
+    }
+
+    /**
+     * Recarga la sala con sus métricas frescas tras una compra de cartones y emite el
+     * broadcast `BingoRoomUpdated` (canal público de la sala). Devuelve la sala fresca
+     * para que el caller pueda usar su prize_pool actualizado en la respuesta HTTP.
+     *
+     * Se llama siempre fuera de la transacción de compra, para garantizar que el commit
+     * ya ocurrió y los datos emitidos por WebSocket coinciden con lo persistido.
+     */
+    private function broadcastRoomUpdated(string $roomId, bool $toOthers = false) : ?BingoRoom
+    {
+        $fresh = BingoRoom::select('id', 'prize_pool', 'total_players', 'total_cards')
+            ->with('config:id,room_id,card_price_usd')
+            ->find($roomId);
+
+        if (! $fresh) {
+            Log::warning('BingoRoomUpdated: No se encontró la sala fresca tras la compra', ['room_id' => $roomId]);
+
+            return null;
+        }
+
+        // hashed_id es el ID que el frontend usa en rooms[].id (listSellableRooms / game-rooms).
+        // El canal y el payload deben usar el mismo valor para que patchRoom() encuentre la sala.
+        $event = new \App\Domains\Games\Bingo\Events\BingoRoomUpdated(
+            roomId: $fresh->hashed_id,
+            prizePool: (float) $fresh->prize_pool,
+            totalPlayers: (int) $fresh->total_players,
+            cardPriceUsd: (float) ($fresh->config?->card_price_usd ?? 0),
+            totalCards: (int) $fresh->total_cards,
+        );
+
+        $toOthers ? broadcast($event)->toOthers() : broadcast($event);
+
+        return $fresh;
+    }
+
+    /**
+     * Cuenta cuántas de las `$matrices` (cartones personalizados) tienen su única
+     * casilla libre en una posición distinta a la fija de la variante — es decir,
+     * cuántas efectivamente movieron la libre (mover es opcional, aunque la sala
+     * lo permita, el jugador puede dejarla en su sitio de siempre).
+     *
+     * @param array<int, array<string, array<int, int|null>>> $matrices
+     */
+    private function countMovedFreeSpaceCards(string $variant, array $matrices) : int
+    {
+        $columns = BingoVariant::columns($variant);
+        $count = 0;
+
+        foreach ($matrices as $matrix) {
+            foreach ($columns as $col) {
+                $freeRowInMatrix = array_search(null, $matrix[$col['label']] ?? [], true);
+                if ($freeRowInMatrix === false) {
+                    continue;
+                }
+                if ($col['freeRow'] !== $freeRowInMatrix) {
+                    $count++;
+                }
+
+                break; // ya se encontró el único null del cartón
+            }
+        }
+
+        return $count;
     }
 
     private function executePlayerBuy(string $roomId, int $cardCount, ?array $customMatrices, ?string $currencyId, ?float $expectedCardPrice, int $specialCount) : array
@@ -908,8 +1064,9 @@ final class BingoCardGenerateService
         // no queda con cartones sin pago.
         $description = "Compra de {$cardCount} cartón(es) — Sala {$room->uuid_code}";
         $newBalance = null;
+
         try {
-            DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $userId, $isDemo, &$newBalance) {
+            DB::transaction(function() use ($cardOrder, $playerWallet, $totalAmount, $description, $isDemo, &$newBalance) {
                 $generated = $this->cardGenerationService->generateInTransaction($cardOrder);
                 if ($isDemo) {
                     $newBalance = (float) $playerWallet->getPlayableBalance();
@@ -986,179 +1143,6 @@ final class BingoCardGenerateService
         ];
     }
 
-    /**
-     * Resolver contexto la vista de generar cartones de bingo.
-     *
-     * @param int $userId ID del usuario
-     */
-    public function viewContext(int $userId) : BingoCardGenerateContexDTO
-    {
-        [$canSell, $blockedMessage] = $this->resolveSellAvailability($userId);
-
-        return new BingoCardGenerateContexDTO(
-            gameModes: $this->connectionTypes->getActiveConnectionTypes(),
-            roomTypes: $this->roomTypes->getActiveTypes(),
-            prizePoolTypes: $this->prizePoolTypes->getActiveTypes(),
-            canSell: $canSell,
-            blockedMessage: $blockedMessage,
-        );
-    }
-
-    /**
-     * El país (y con él la moneda) debe estar entre los habilitados para esta
-     * sala y este usuario — misma intersección que ya arma el selector de
-     * países (getAvailableCountries). Antes solo se validaba en el frontend.
-     */
-    /**
-     * Tope de ventas sin confirmar por vendedor (bingo.seller_max_unreviewed_usd).
-     * Cuenta lo ya vendido a compradores externos con pago PENDING más esta venta.
-     */
-    private function assertSellerExposure(string $sellerUserId, float $newSaleUsd) : void
-    {
-        $cap = (float) config('bingo.seller_max_unreviewed_usd', 0);
-
-        if ($cap <= 0) {
-            return;
-        }
-
-        $pendingUsd = (float) DB::table('bingo_card_payments as p')
-            ->join('bingo_card_lots as l', 'l.id', '=', 'p.card_lot_id')
-            ->where('p.seller_user_id', $sellerUserId)
-            ->where('p.payment_status', 'PENDING')
-            ->whereNull('p.deleted_at')
-            ->where('l.status', 'ACTIVE')
-            ->selectRaw('COALESCE(SUM(l.sale_amount / NULLIF(l.exchange_rate, 0)), 0) as usd')
-            ->value('usd');
-
-        if ($pendingUsd + $newSaleUsd > $cap) {
-            throw BingoCardGenerateException::sellerExposureExceeded();
-        }
-    }
-
-    private function assertCountryAllowed(string $roomId, int|string $userId, string $countryId) : void
-    {
-        $allowed = collect($this->getAvailableCountries($roomId, (string) $userId)['countries'] ?? [])
-            ->map(fn ($country) => (string) (is_array($country) ? $country['id'] : $country->id));
-
-        if (! $allowed->contains($countryId)) {
-            throw BingoCardGenerateException::currencyNotAvailable();
-        }
-    }
-
-    /**
-     * Un comprobante solo puede respaldar UNA venta vigente (pendiente o
-     * aprobada) dentro de la red comercial. Uno rechazado/cancelado sí puede
-     * reutilizarse (reenvío corregido de una venta anulada).
-     *
-     * @param string[] $networkUserIds
-     */
-    private function assertReceiptNotUsed(string $receiptNumber, array $networkUserIds) : void
-    {
-        $used = BingoCardPayment::query()
-            ->where('transaction_reference', $receiptNumber)
-            ->whereIn('payment_status', ['PENDING', 'APPROVED'])
-            ->whereIn('seller_user_id', $networkUserIds)
-            ->exists();
-
-        if ($used) {
-            throw BingoCardGenerateException::duplicateReceipt();
-        }
-    }
-
-    /**
-     * Notifica al comprador (canal privado `bingo.player.{userId}`) su nuevo total de
-     * cartones en la sala, junto con el precio/moneda vigentes, para que el frontend
-     * actualice sin recargar la página.
-     */
-    private function broadcastPlayerCardsUpdated(string $roomId, int|string $userId, float $cardPrice, string $currencySymbol) : void
-    {
-        $totalCards = \App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser::where('room_id', $roomId)
-            ->where('user_id', $userId)
-            ->value('cards_purchased');
-
-        if ($totalCards === null) {
-            return;
-        }
-
-        // El frontend usa hashed_id en rooms[].id — el payload debe usar el mismo valor
-        // para que la búsqueda findIndex(r => r.id === payload.room_id) encuentre la sala.
-        $room = \App\Domains\Games\Bingo\Models\Room\BingoRoom::select('id')->find($roomId);
-        $hashedRoomId = $room?->hashed_id ?? $roomId;
-
-        broadcast(new \App\Domains\Games\Bingo\Events\BingoPlayerRoomCardsUpdated(
-            userId: (string) $userId,
-            roomId: $hashedRoomId,
-            cardCount: (int) $totalCards,
-            cardPrice: $cardPrice,
-            currencySymbol: $currencySymbol,
-        ));
-    }
-
-    /**
-     * Recarga la sala con sus métricas frescas tras una compra de cartones y emite el
-     * broadcast `BingoRoomUpdated` (canal público de la sala). Devuelve la sala fresca
-     * para que el caller pueda usar su prize_pool actualizado en la respuesta HTTP.
-     *
-     * Se llama siempre fuera de la transacción de compra, para garantizar que el commit
-     * ya ocurrió y los datos emitidos por WebSocket coinciden con lo persistido.
-     */
-    private function broadcastRoomUpdated(string $roomId, bool $toOthers = false) : ?BingoRoom
-    {
-        $fresh = BingoRoom::select('id', 'prize_pool', 'total_players', 'total_cards')
-            ->with('config:id,room_id,card_price_usd')
-            ->find($roomId);
-
-        if (! $fresh) {
-            Log::warning('BingoRoomUpdated: No se encontró la sala fresca tras la compra', ['room_id' => $roomId]);
-
-            return null;
-        }
-
-        // hashed_id es el ID que el frontend usa en rooms[].id (listSellableRooms / game-rooms).
-        // El canal y el payload deben usar el mismo valor para que patchRoom() encuentre la sala.
-        $event = new \App\Domains\Games\Bingo\Events\BingoRoomUpdated(
-            roomId: $fresh->hashed_id,
-            prizePool: (float) $fresh->prize_pool,
-            totalPlayers: (int) $fresh->total_players,
-            cardPriceUsd: (float) ($fresh->config?->card_price_usd ?? 0),
-            totalCards: (int) $fresh->total_cards,
-        );
-
-        $toOthers ? broadcast($event)->toOthers() : broadcast($event);
-
-        return $fresh;
-    }
-
-    /**
-     * Cuenta cuántas de las `$matrices` (cartones personalizados) tienen su única
-     * casilla libre en una posición distinta a la fija de la variante — es decir,
-     * cuántas efectivamente movieron la libre (mover es opcional, aunque la sala
-     * lo permita, el jugador puede dejarla en su sitio de siempre).
-     *
-     * @param array<int, array<string, array<int, int|null>>> $matrices
-     */
-    private function countMovedFreeSpaceCards(string $variant, array $matrices) : int
-    {
-        $columns = BingoVariant::columns($variant);
-        $count = 0;
-
-        foreach ($matrices as $matrix) {
-            foreach ($columns as $col) {
-                $freeRowInMatrix = array_search(null, $matrix[$col['label']] ?? [], true);
-                if ($freeRowInMatrix === false) {
-                    continue;
-                }
-                if ($col['freeRow'] !== $freeRowInMatrix) {
-                    $count++;
-                }
-
-                break; // ya se encontró el único null del cartón
-            }
-        }
-
-        return $count;
-    }
-
     private function findSellableRoom(string $roomId, int|string $creatorUserId) : BingoRoom
     {
         $room = BingoRoom::select('id', 'uuid_code', 'status_id', 'prize_pool', 'creator_user_id')
@@ -1218,6 +1202,29 @@ final class BingoCardGenerateService
     private function normalizeReceiptNumber(string $receiptNumber) : string
     {
         return strtoupper((string) preg_replace('/\s+/', '', trim($receiptNumber)));
+    }
+
+    /**
+     * Guarda la compra rechazada (venta perdida) con lo que se sepa del importe
+     * y el saldo. Best-effort: nunca altera el error que ve el jugador.
+     */
+    private function recordPurchaseAttempt(BingoCardGenerateException $e, string $roomId, int $cardCount, ?array $customMatrices, int $specialCount) : void
+    {
+        try {
+            $replacements = $e->replacements();
+            \App\Domains\Games\Bingo\Models\Card\BingoPurchaseAttempt::create([
+                'user_id' => $this->userContext->resolveUserId(),
+                'room_id' => $roomId,
+                'error_code' => substr($e->errorCode(), 0, 60),
+                'card_count' => $cardCount,
+                'custom_count' => $customMatrices !== null ? count($customMatrices) : 0,
+                'special_count' => $specialCount,
+                'required_amount' => $replacements['required'] ?? null,
+                'wallet_balance' => $replacements['balance'] ?? null,
+            ]);
+        } catch (Throwable $inner) {
+            \Illuminate\Support\Facades\Log::warning('No se pudo registrar el intento de compra', ['error' => $inner->getMessage()]);
+        }
     }
 
     /**
@@ -1507,20 +1514,6 @@ final class BingoCardGenerateService
         return $this->commerceCurrencyRepository->getAvailableCurrenciesIds($commerceId);
     }
 
-    /**
-     * Precio unitario del cartón en moneda local: precio personalizado del
-     * comercio (bingo_card_prices) o, si no hay, precio base USD de la sala ×
-     * tasa. Usado por vista previa y cobro.
-     *
-     * @return array{card_price: float, is_custom_price: bool}
-     */
-    private function specialCardUnitPrice(float $basePrice) : float
-    {
-        $pct = max(0.0, (float) config('bingo.special_card_surcharge_pct', 25));
-
-        return round($basePrice * (1 + $pct / 100), 4);
-    }
-
     private function resolveUnitCardPrice(string $roomId, int|string $currencyId, int|string $creatorUserId, float $exchangeRate) : array
     {
         $customPrice = BingoCardPrice::byRoom($roomId)
@@ -1541,6 +1534,41 @@ final class BingoCardGenerateService
             'card_price' => (float) $this->priceCalculator->calculate($roomCardPrice, false, $exchangeRate),
             'is_custom_price' => false,
         ];
+    }
+
+    private function runSaleTransaction(array $cardOrder) : array
+    {
+        return DB::transaction(function() use ($cardOrder) {
+            // Resolver/crear el ExternalPlayer ANTES de generar los cartones —
+            // external_players.room_user_id ahora es nullable/informativo
+            // (ver create_external_players_table), así que no depende de que
+            // el BingoRoomUser ya exista. Necesitamos su ID ya en este punto
+            // para vincular cada cartón individual vía
+            // ExternalPlayerParticipation (ver BingoCardGenerationService),
+            // sin lo cual todos los compradores externos de este vendedor en
+            // esta sala quedarían indistinguibles entre sí.
+            $cardOrder = $this->externalPlayerLink->resolveOrCreatePlayer($cardOrder);
+
+            $roomUser = $this->cardGenerationService->generateCards($cardOrder);
+
+            if (! $roomUser) {
+                throw BingoCardGenerateException::cardGenerationFailed();
+            }
+
+            $this->externalPlayerLink->updateRoomUser($cardOrder['externalPlayerId'], $roomUser['room_user_id']);
+
+            $playerLink = $this->externalPlayerLink->resolveGameUrl($cardOrder['externalPlayerId']);
+
+            // Venta a comprador externo: el pago nace PENDING y los cartones
+            // no son jugables hasta que el comercio apruebe el comprobante —
+            // el vendedor debe saberlo para avisarle al comprador.
+            return [
+                'type' => 'success',
+                'message' => 'Cartones generados. El pago quedó en revisión: el comprador podrá jugar cuando el comercio apruebe el comprobante.',
+                'playerLink' => $playerLink,
+                'paymentStatus' => 'PENDING',
+            ];
+        });
     }
 
     /**
@@ -1579,41 +1607,6 @@ final class BingoCardGenerateService
         } finally {
             $lock->release();
         }
-    }
-
-    private function runSaleTransaction(array $cardOrder) : array
-    {
-        return DB::transaction(function() use ($cardOrder) {
-            // Resolver/crear el ExternalPlayer ANTES de generar los cartones —
-            // external_players.room_user_id ahora es nullable/informativo
-            // (ver create_external_players_table), así que no depende de que
-            // el BingoRoomUser ya exista. Necesitamos su ID ya en este punto
-            // para vincular cada cartón individual vía
-            // ExternalPlayerParticipation (ver BingoCardGenerationService),
-            // sin lo cual todos los compradores externos de este vendedor en
-            // esta sala quedarían indistinguibles entre sí.
-            $cardOrder = $this->externalPlayerLink->resolveOrCreatePlayer($cardOrder);
-
-            $roomUser = $this->cardGenerationService->generateCards($cardOrder);
-
-            if (! $roomUser) {
-                throw BingoCardGenerateException::cardGenerationFailed();
-            }
-
-            $this->externalPlayerLink->updateRoomUser($cardOrder['externalPlayerId'], $roomUser['room_user_id']);
-
-            $playerLink = $this->externalPlayerLink->resolveGameUrl($cardOrder['externalPlayerId']);
-
-            // Venta a comprador externo: el pago nace PENDING y los cartones
-            // no son jugables hasta que el comercio apruebe el comprobante —
-            // el vendedor debe saberlo para avisarle al comprador.
-            return [
-                'type' => 'success',
-                'message' => 'Cartones generados. El pago quedó en revisión: el comprador podrá jugar cuando el comercio apruebe el comprobante.',
-                'playerLink' => $playerLink,
-                'paymentStatus' => 'PENDING',
-            ];
-        });
     }
 
     private function saleExchangeRate(int|string $currencyId, int|string $rateOwnerUserId) : float
@@ -1715,6 +1708,20 @@ final class BingoCardGenerateService
     private function sellerSalesCutoffMinutes() : int
     {
         return max(0, (int) config('app.bingo_seller_sales_cutoff_minutes', 5));
+    }
+
+    /**
+     * Precio unitario del cartón en moneda local: precio personalizado del
+     * comercio (bingo_card_prices) o, si no hay, precio base USD de la sala ×
+     * tasa. Usado por vista previa y cobro.
+     *
+     * @return array{card_price: float, is_custom_price: bool}
+     */
+    private function specialCardUnitPrice(float $basePrice) : float
+    {
+        $pct = max(0.0, (float) config('bingo.special_card_surcharge_pct', 25));
+
+        return round($basePrice * (1 + $pct / 100), 4);
     }
 
     private function toUsdAmount(float $amount, float $exchangeRate) : float

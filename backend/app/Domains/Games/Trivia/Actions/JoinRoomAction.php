@@ -50,89 +50,13 @@ class JoinRoomAction
         array $playerData = [],
         ?string $teamId = null,
     ) : array {
-        // Validar nickname
-        $nickname = trim($nickname);
-        if (strlen($nickname) < 2 || strlen($nickname) > 30) {
-            throw TriviaRoomException::invalidNickname();
-        }
-
-        // Verificar si ya está registrado (chequeo rápido, sin lock — evita
-        // pagar el costo de una transacción en el camino feliz de "ya unido").
-        // La verificación que realmente importa contra condiciones de carrera
-        // es la que se repite DENTRO del lock más abajo.
-        if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
-            return $this->alreadyJoinedResponse($roomId, $playerId, $nickname);
-        }
-
-        // lockForUpdate() sobre la sala serializa dos joins concurrentes del
-        // mismo jugador (doble clic, reintento de red): sin el lock, ambas
-        // requests podían leer isPlayerAlreadyJoined()=false, cobrar la
-        // wallet dos veces, y solo una lograba insertar en
-        // trivia_participants (protegido por unique(room_id,user_id)) — la
-        // otra fallaba con una excepción de BD no capturada específicamente,
-        // dejando al jugador cobrado de más sin inscripción ni reembolso.
-        // Re-chequear isPlayerAlreadyJoined() DENTRO del lock (no solo antes)
-        // es lo que realmente cierra la ventana de carrera.
-        $alreadyJoinedInRace = false;
-        $chargedEntryKey = null;
-
-        try {
-            $this->enrollInTransaction($roomId, $playerId, $nickname, $teamId, $alreadyJoinedInRace, $chargedEntryKey);
-        } catch (Throwable $e) {
-            // El cobro vive en MySQL y la inscripción en PostgreSQL: si el cobro se hizo y la inscripción
-            // no quedó, se devuelve el dinero en el momento en vez de dejar al jugador cobrado sin plaza.
-            $this->refundOrphanedCharge($roomId, $playerId, $chargedEntryKey);
-            // Se anota fuera de la transacción (que ya hizo rollback): el intento frenado no debe perderse.
-            $this->recordBlockedJoin($roomId, $playerId, $e);
-
-            throw $e;
-        }
-
-        if ($alreadyJoinedInRace) {
-            return $this->alreadyJoinedResponse($roomId, $playerId, $nickname);
-        }
-
-        // La inscripción ya quedó persistida. Redis/broadcast y notificaciones son
-        // efectos secundarios: si fallan, no deben convertir un join confirmado en
-        // un error de BD ni ocultar fallos de persistencia como si fueran éxito.
-        $realtimeWarning = null;
-        $playerData['nickname'] = $nickname;
-        $playerData['team_id'] = $teamId;
-
-        try {
-            $player = $this->roomService->joinRoom($roomId, $playerId, $playerData);
-            $room = $this->roomService->getRoom($roomId);
-            $players = $this->roomService->listPlayers($roomId);
-        } catch (Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning(
-                '[Trivia JoinRoomAction] Participant persisted but realtime sync failed.',
-                ['room_id' => $roomId, 'user_id' => $playerId, 'exception' => $e],
-            );
-
-            $player = ['id' => $playerId, 'name' => $nickname, 'roomId' => $roomId];
-            $room = null;
-            $players = [];
-            $realtimeWarning = 'Te uniste a la sala, pero la sincronización en tiempo real está retrasada.';
-        }
-
-        try {
-            $this->createTriviaNotification($roomId, $playerId);
-        } catch (Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning(
-                '[Trivia JoinRoomAction] Registration notification failed.',
-                ['room_id' => $roomId, 'user_id' => $playerId, 'exception' => $e],
-            );
-        }
-
-        return [
-            'player' => $player,
-            'room' => $room,
-            'players' => $players,
-            'already_joined' => false,
-            'message' => 'Te has unido a la sala exitosamente',
-            'warning' => $realtimeWarning,
-            'team_id' => $teamId,
-        ];
+        // Un solo gasto a la vez por jugador (candado compartido con Bingo): sin él, inscribirse en dos salas a la
+        // vez pasaba la comprobación del límite de gasto en paralelo y juntas lo superaban.
+        return app(ResponsibleGamingService::class)->withSpendingLock(
+            $playerId,
+            fn () => $this->enroll($roomId, $playerId, $nickname, $playerData, $teamId),
+            fn () => TriviaRoomException::joinInProgress(),
+        );
     }
 
     /**
@@ -380,6 +304,98 @@ class JoinRoomAction
 
             $attempt++;
         }
+    }
+
+    private function enroll(
+        string $roomId,
+        string $playerId,
+        string $nickname,
+        array $playerData,
+        ?string $teamId,
+    ) : array {
+        // Validar nickname
+        $nickname = trim($nickname);
+        if (strlen($nickname) < 2 || strlen($nickname) > 30) {
+            throw TriviaRoomException::invalidNickname();
+        }
+
+        // Verificar si ya está registrado (chequeo rápido, sin lock — evita
+        // pagar el costo de una transacción en el camino feliz de "ya unido").
+        // La verificación que realmente importa contra condiciones de carrera
+        // es la que se repite DENTRO del lock más abajo.
+        if ($this->isPlayerAlreadyJoined($roomId, $playerId)) {
+            return $this->alreadyJoinedResponse($roomId, $playerId, $nickname);
+        }
+
+        // lockForUpdate() sobre la sala serializa dos joins concurrentes del
+        // mismo jugador (doble clic, reintento de red): sin el lock, ambas
+        // requests podían leer isPlayerAlreadyJoined()=false, cobrar la
+        // wallet dos veces, y solo una lograba insertar en
+        // trivia_participants (protegido por unique(room_id,user_id)) — la
+        // otra fallaba con una excepción de BD no capturada específicamente,
+        // dejando al jugador cobrado de más sin inscripción ni reembolso.
+        // Re-chequear isPlayerAlreadyJoined() DENTRO del lock (no solo antes)
+        // es lo que realmente cierra la ventana de carrera.
+        $alreadyJoinedInRace = false;
+        $chargedEntryKey = null;
+
+        try {
+            $this->enrollInTransaction($roomId, $playerId, $nickname, $teamId, $alreadyJoinedInRace, $chargedEntryKey);
+        } catch (Throwable $e) {
+            // El cobro vive en MySQL y la inscripción en PostgreSQL: si el cobro se hizo y la inscripción
+            // no quedó, se devuelve el dinero en el momento en vez de dejar al jugador cobrado sin plaza.
+            $this->refundOrphanedCharge($roomId, $playerId, $chargedEntryKey);
+            // Se anota fuera de la transacción (que ya hizo rollback): el intento frenado no debe perderse.
+            $this->recordBlockedJoin($roomId, $playerId, $e);
+
+            throw $e;
+        }
+
+        if ($alreadyJoinedInRace) {
+            return $this->alreadyJoinedResponse($roomId, $playerId, $nickname);
+        }
+
+        // La inscripción ya quedó persistida. Redis/broadcast y notificaciones son
+        // efectos secundarios: si fallan, no deben convertir un join confirmado en
+        // un error de BD ni ocultar fallos de persistencia como si fueran éxito.
+        $realtimeWarning = null;
+        $playerData['nickname'] = $nickname;
+        $playerData['team_id'] = $teamId;
+
+        try {
+            $player = $this->roomService->joinRoom($roomId, $playerId, $playerData);
+            $room = $this->roomService->getRoom($roomId);
+            $players = $this->roomService->listPlayers($roomId);
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning(
+                '[Trivia JoinRoomAction] Participant persisted but realtime sync failed.',
+                ['room_id' => $roomId, 'user_id' => $playerId, 'exception' => $e],
+            );
+
+            $player = ['id' => $playerId, 'name' => $nickname, 'roomId' => $roomId];
+            $room = null;
+            $players = [];
+            $realtimeWarning = 'Te uniste a la sala, pero la sincronización en tiempo real está retrasada.';
+        }
+
+        try {
+            $this->createTriviaNotification($roomId, $playerId);
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning(
+                '[Trivia JoinRoomAction] Registration notification failed.',
+                ['room_id' => $roomId, 'user_id' => $playerId, 'exception' => $e],
+            );
+        }
+
+        return [
+            'player' => $player,
+            'room' => $room,
+            'players' => $players,
+            'already_joined' => false,
+            'message' => 'Te has unido a la sala exitosamente',
+            'warning' => $realtimeWarning,
+            'team_id' => $teamId,
+        ];
     }
 
     /**

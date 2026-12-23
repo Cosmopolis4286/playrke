@@ -9,6 +9,12 @@ return [
     'round_pause_seconds' => (int) env('BINGO_ROUND_PAUSE_SECONDS', 30),
 
     /*
+     * Juego responsable (Bingo y Trivia): segundos que una compra/inscripción espera a que termine otro gasto del
+     * mismo jugador antes de rechazarse con 409. El candado serializa la comprobación del límite y el cobro.
+     */
+    'responsible_gaming_lock_wait_seconds' => (int) env('BINGO_RG_LOCK_WAIT_SECONDS', 10),
+
+    /*
      * Solo APP_ENV=local: segundos entre fichas cuando la sala no define
      * time_chip (0 = sin pausa). Antes se leía con env() desde el servicio,
      * que no funciona con la configuración cacheada.

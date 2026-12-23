@@ -6,8 +6,11 @@ namespace App\Services\Games;
 
 use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
 use App\Models\PlayerGamingLimit;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Juego responsable: límites de gasto (diario/semanal/mensual, USD) y autoexclusión.
@@ -25,10 +28,6 @@ final class ResponsibleGamingService
     /** Duraciones de autoexclusión permitidas, en días. */
     public const EXCLUSION_DAYS = [1, 7, 30, 90, 180, 365];
 
-    /**
-     * Valida una compra de `$amountUsd`. Lanza si el jugador está autoexcluido o la
-     * compra superaría algún límite vigente.
-     */
     public function assertCanSpend(string $userId, float $amountUsd) : void
     {
         $violation = $this->violation($userId, $amountUsd);
@@ -168,6 +167,31 @@ final class ResponsibleGamingService
         }
 
         return null;
+    }
+
+    /**
+     * Valida una compra de `$amountUsd`. Lanza si el jugador está autoexcluido o la
+     * compra superaría algún límite vigente.
+     */
+    /**
+     * Serializa los gastos de un mismo jugador. La comprobación de límites lee el gasto del periodo y el cobro
+     * ocurre después: sin esto, compras en paralelo (dos salas, dos pestañas) pasaban la comprobación a la vez
+     * y juntas superaban el tope. Bingo y Trivia comparten el mismo candado porque comparten el mismo tope.
+     *
+     * @template T
+     *
+     * @param callable(): T         $callback
+     * @param callable(): Throwable $busy     error a lanzar si otro gasto del jugador no termina a tiempo
+     *
+     * @return T
+     */
+    public function withSpendingLock(string $userId, callable $callback, callable $busy) : mixed
+    {
+        try {
+            return Cache::lock('responsible-gaming:spend:' . $userId, 30)->block((int) config('bingo.responsible_gaming_lock_wait_seconds', 10), $callback);
+        } catch (LockTimeoutException) {
+            throw $busy();
+        }
     }
 
     /** Aplica y limpia los cambios pendientes cuyo enfriamiento terminó. */
