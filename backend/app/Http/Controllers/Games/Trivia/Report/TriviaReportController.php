@@ -83,11 +83,11 @@ final class TriviaReportController extends Controller
         // ── Obtener datos de usuarios desde MySQL ─────────────────────────────
         $playerIds = $scores->pluck('player_id')->all();
 
-        // Sin 'email' — leaderboard visible para cualquier usuario autenticado
-        // (no solo admins), no debe exponer el correo de otros jugadores.
+        // Sin 'email' y solo el nombre de usuario (no nombre y apellido): el ranking lo ve cualquier usuario
+        // autenticado, igual que la sala de espera y el marcador (TriviaPlayerName).
         $users = DB::table('users')
             ->whereIn('id', $playerIds)
-            ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+            ->select('id', DB::raw(\App\Domains\Games\Trivia\Services\TriviaPlayerName::sql() . ' as display_name'))
             ->get()
             ->keyBy('id');
 
@@ -117,7 +117,7 @@ final class TriviaReportController extends Controller
             return [
                 'rank' => $index + 1,
                 'player_id' => $row->player_id,
-                'name' => ($user?->display_name ?: null) ?? 'Jugador #' . substr($row->player_id, 0, 6),
+                'name' => ($user?->display_name ?: null) ?? \App\Domains\Games\Trivia\Services\TriviaPlayerName::FALLBACK,
                 'games_played' => (int) $row->games_played,
                 'total_score' => (int) $row->total_score,
                 'total_correct' => (int) $row->total_correct,

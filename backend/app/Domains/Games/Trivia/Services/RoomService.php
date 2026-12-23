@@ -39,6 +39,35 @@ class RoomService implements RoomServiceInterface
     /**
      * Cerrar sala.
      */
+    /**
+     * Reserva la sala para cerrarla: bajo candado de fila, una sala en espera pasa a 'cancelling'. Sin esto, el
+     * administrador leía el estado sin candado y, entre esa lectura y el cierre, el anfitrión podía iniciar la
+     * partida o un jugador inscribirse y pagar: la sala quedaba cerrada con una partida en marcha o con un cobro
+     * sin reembolso. 'cancelling' lo respetan el inicio (`canStart`) y la inscripción (exige 'waiting'), igual que
+     * en la cancelación automática; si el reembolso falla queda así y `trivia:cancel-stale-rooms` lo reintenta.
+     *
+     * @return string estado que tenía la sala al reservarla
+     *
+     * @throws TriviaRoomException si la partida ya está en curso
+     */
+    public function claimForClosure(string $roomId) : string
+    {
+        return DB::connection('pgsql_trivia')->transaction(function() use ($roomId) {
+            $room = TriviaRoom::lockForUpdate()->findOrFail($roomId);
+            $previous = (string) $room->status;
+
+            if ($previous === 'playing') {
+                throw TriviaRoomException::closeWhilePlaying();
+            }
+
+            if ($previous === 'waiting') {
+                $room->update(['status' => 'cancelling']);
+            }
+
+            return $previous;
+        });
+    }
+
     public function closeRoom(string $roomId, string $reason) : void
     {
         $room = TriviaRoom::findOrFail($roomId);

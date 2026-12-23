@@ -35,6 +35,14 @@ final class TriviaGamesController extends Controller
         $dateTo = $request->get('date_to', '');
         $perPage = 20;
 
+        // Un jugador solo ve sus propias partidas (el detalle ya exige haber participado): antes el listado
+        // enseñaba título, código, ganador y puntaje de cualquier partida, incluidas las de salas privadas.
+        $isElevated = app(RoleAuthorizationService::class)->hasAnyRole(Auth::user(), ['admin', 'superadmin']);
+        $ownGameIds = $isElevated ? null : $pgsql->table('trivia_scores')
+            ->whereNull('deleted_at')
+            ->where('player_id', (string) Auth::id())
+            ->select('game_id');
+
         // ── Query principal: games + rooms ────────────────────────────────────
         $query = $pgsql->table('trivia_games as g')
             ->join('trivia_rooms as r', 'r.id', '=', 'g.room_id')
@@ -56,6 +64,10 @@ final class TriviaGamesController extends Controller
                 'r.title as room_title',
                 'r.max_players',
             );
+
+        if ($ownGameIds !== null) {
+            $query->whereIn('g.id', $ownGameIds);
+        }
 
         if ($status !== '') {
             $query->where('g.status', $status);
@@ -124,11 +136,16 @@ final class TriviaGamesController extends Controller
         });
 
         // ── Stats para cards ──────────────────────────────────────────────────
+        $countGames = fn (?string $state = null) => $pgsql->table('trivia_games')
+            ->whereNull('deleted_at')
+            ->when($ownGameIds !== null, fn ($q) => $q->whereIn('id', $ownGameIds))
+            ->when($state !== null, fn ($q) => $q->where('status', $state))
+            ->count();
         $stats = [
-            'total' => $pgsql->table('trivia_games')->whereNull('deleted_at')->count(),
-            'playing' => $pgsql->table('trivia_games')->whereNull('deleted_at')->where('status', 'playing')->count(),
-            'finished' => $pgsql->table('trivia_games')->whereNull('deleted_at')->where('status', 'finished')->count(),
-            'cancelled' => $pgsql->table('trivia_games')->whereNull('deleted_at')->where('status', 'cancelled')->count(),
+            'total' => $countGames(),
+            'playing' => $countGames('playing'),
+            'finished' => $countGames('finished'),
+            'cancelled' => $countGames('cancelled'),
         ];
 
         return Inertia::render('Games/Trivia/Games', [
