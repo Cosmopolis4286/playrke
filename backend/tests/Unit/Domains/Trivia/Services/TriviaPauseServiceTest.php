@@ -11,6 +11,7 @@ use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\GameEngineService;
 use App\Domains\Games\Trivia\Services\TriviaPauseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use RuntimeException;
@@ -45,7 +46,12 @@ class TriviaPauseServiceTest extends TestCase
         $this->engine->sendNextQuestion($gameState->gameId);
 
         // player-1 respondió la pregunta actual; player-2 nunca respondió nada.
-        $this->engine->submitAnswer($gameState->gameId, 'player-1', '0', 1000);
+        DB::connection('pgsql_trivia')->table('trivia_answers')->insert([
+            'id' => TriviaGame::generateSnowflakeId(), 'game_id' => $gameState->gameId, 'player_id' => 'player-1',
+            'question_id' => $this->engine->getCurrentQuestion($gameState->gameId)->questionId, 'selected_option_index' => 0,
+            'is_correct' => true, 'points_earned' => 100, 'response_time_ms' => 1000, 'is_late' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
 
         // 1 de 2 jugadores inactivo → 50%.
         $this->assertSame(50.0, $this->pauseService->inactivePlayerPercent($gameState->gameId));

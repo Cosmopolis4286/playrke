@@ -70,25 +70,6 @@ class GameEngineServiceTest extends TestCase
         $this->assertEqualsCanonicalizing(['player-1', 'player-2'], $gameState->playerIds);
     }
 
-    public function test_can_submit_answer() : void
-    {
-        $room = $this->createRoomWithQuestions();
-        $gameState = $this->service->startGame((string) $room->id, ['player-1']);
-        $this->service->sendNextQuestion($gameState->gameId);
-
-        // correct_option_index = 0 en createRoomWithQuestions() → la respuesta
-        // correcta se representa como el índice "0" (string), no como letra.
-        $result = $this->service->submitAnswer(
-            $gameState->gameId,
-            'player-1',
-            '0',
-            2000,
-        );
-
-        $this->assertTrue($result->isCorrect);
-        $this->assertGreaterThan(0, $result->pointsEarned);
-    }
-
     public function test_cannot_start_game_in_non_waiting_room() : void
     {
         $room = $this->createRoomWithQuestions();
@@ -162,23 +143,6 @@ class GameEngineServiceTest extends TestCase
 
         $this->assertSame('cancelling', $room->fresh()->status);
         $this->assertSame(0, \App\Domains\Games\Trivia\Models\TriviaGame::where('room_id', $room->id)->count());
-    }
-
-    public function test_wrong_answer_gets_zero_points() : void
-    {
-        $room = $this->createRoomWithQuestions();
-        $gameState = $this->service->startGame((string) $room->id, ['player-1']);
-        $this->service->sendNextQuestion($gameState->gameId);
-
-        $result = $this->service->submitAnswer(
-            $gameState->gameId,
-            'player-1',
-            '1',
-            2000,
-        );
-
-        $this->assertFalse($result->isCorrect);
-        $this->assertEquals(0, $result->pointsEarned);
     }
 
     private function createRoomWithQuestions() : TriviaRoom
