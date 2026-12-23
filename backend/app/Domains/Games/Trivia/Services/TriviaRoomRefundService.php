@@ -11,6 +11,7 @@ use App\Services\NotificationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 /**
  * Reembolsa la entrada pagada por cada participante confirmado de una sala
@@ -45,9 +46,6 @@ class TriviaRoomRefundService
         return $refunded;
     }
 
-    /**
-     * @return int cantidad de reembolsos nuevos aplicados
-     */
     public function refundConfirmedParticipants(TriviaRoom $room, string $reasonMessage) : int
     {
         $participants = DB::connection('pgsql_trivia')
@@ -129,5 +127,78 @@ class TriviaRoomRefundService
         }
 
         return $refundedCount;
+    }
+
+    /**
+     * @return int cantidad de reembolsos nuevos aplicados
+     */
+    /**
+     * Devuelve la entrada de un jugador que sale del lobby antes de empezar.
+     *
+     * Usa la misma clave que el reembolso por inscripción fallida (`trivia_join_refund:{movimiento}`):
+     * es idempotente por cobro y hace que, si el jugador vuelve a entrar, se le cobre de nuevo en vez de
+     * reutilizar una entrada ya devuelta. Nunca lanza: si falla se registra y la entrada queda anotada
+     * para revisión manual.
+     */
+    public function refundLeavingParticipant(string $roomId, string $playerId) : bool
+    {
+        try {
+            $participant = DB::connection('pgsql_trivia')
+                ->table('trivia_participants')
+                ->where('room_id', $roomId)
+                ->where('user_id', $playerId)
+                ->whereNull('deleted_at')
+                ->where('paid_amount', '>', 0)
+                ->first();
+
+            if (! $participant) {
+                return false;
+            }
+
+            $room = TriviaRoom::find($roomId);
+            $wallet = $this->walletService->findActiveWallet($playerId, (string) $participant->paid_currency_id);
+            $entry = WalletMovement::where('user_id', $playerId)
+                ->where('type', WalletMovement::TYPE_TRIVIA_ENTRY)
+                ->where('metadata->room_id', $roomId)
+                ->latest('created_at')
+                ->first();
+
+            if (! $room || ! $wallet || ! $entry) {
+                throw new RuntimeException('No se encontró la wallet o el cobro original de la entrada.');
+            }
+
+            $movement = $this->walletService->recordRefund(
+                wallet: $wallet,
+                amount: (float) $participant->paid_amount,
+                gameId: $roomId,
+                description: "Reembolso Trivia: saliste de la sala {$room->title} ({$room->code})",
+                bonusPortion: (float) ($entry->metadata['bonus_amount'] ?? 0),
+                idempotencyKey: "trivia_join_refund:{$entry->id}",
+            );
+
+            DB::connection('pgsql_trivia')->table('trivia_participants')
+                ->where('id', $participant->id)
+                ->update(['paid_amount' => 0, 'updated_at' => now()]);
+
+            if ($movement->wasRecentlyCreated) {
+                $this->notificationService->create(
+                    userId: $playerId,
+                    type: 'SYSTEM',
+                    title: '↩️ Saliste de la sala — entrada devuelta',
+                    message: "Se te devolvió la entrada de la sala '{$room->title}' ({$room->code}).",
+                    data: ['room_id' => $roomId, 'room_code' => $room->code, 'amount' => (float) $participant->paid_amount],
+                );
+            }
+
+            return true;
+        } catch (Throwable $e) {
+            Log::critical('[TriviaRoomRefundService] No se pudo devolver la entrada al salir del lobby: revisar a mano.', [
+                'room_id' => $roomId,
+                'user_id' => $playerId,
+                'exception' => $e,
+            ]);
+
+            return false;
+        }
     }
 }

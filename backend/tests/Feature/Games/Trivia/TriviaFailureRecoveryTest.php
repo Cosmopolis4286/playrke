@@ -7,10 +7,12 @@ namespace Tests\Feature\Games\Trivia;
 use App\Domains\Games\Trivia\Actions\JoinRoomAction;
 use App\Domains\Games\Trivia\Actions\StartGameAction;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
+use App\Domains\Games\Trivia\Contracts\RoomServiceInterface;
 use App\Domains\Games\Trivia\Models\TriviaGame;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\GameEngineService;
+use App\Domains\Games\Trivia\Services\TriviaRoomRefundService;
 use App\Domains\Wallet\Models\Wallet;
 use App\Domains\Wallet\Models\WalletMovement;
 use App\Models\Currency;
@@ -111,6 +113,34 @@ class TriviaFailureRecoveryTest extends TestCase
         $this->assertTrue($state->isFinished());
         $this->assertSame('finished', DB::connection('pgsql_trivia')->table('trivia_games')->where('id', $gameId)->value('status'));
         $this->assertSame('closed', DB::connection('pgsql_trivia')->table('trivia_rooms')->where('id', (string) $room->id)->value('status'));
+    }
+
+    public function test_leaving_the_lobby_refunds_the_entry_and_rejoining_charges_again() : void
+    {
+        [$room, $currency] = $this->paidRoom();
+        $user = User::factory()->create();
+        $wallet = Wallet::create(['user_id' => $user->id, 'currency_id' => $currency->id, 'balance' => 100, 'bonus_balance' => 0, 'status' => 'ACTIVE']);
+        $join = app(JoinRoomAction::class);
+
+        $join->execute((string) $room->id, (string) $user->id, 'Jugador');
+        $this->assertEqualsWithDelta(90.0, (float) $wallet->fresh()->balance, 0.001);
+
+        $rooms = app(RoomServiceInterface::class);
+        $rooms->leaveRoom((string) $room->id, (string) $user->id);
+        $this->assertEqualsWithDelta(100.0, (float) $wallet->fresh()->balance, 0.001);
+        $this->assertSame(0.0, (float) DB::connection('pgsql_trivia')->table('trivia_participants')->where('room_id', (string) $room->id)->value('paid_amount'));
+
+        // Salir otra vez no devuelve nada más.
+        $rooms->leaveRoom((string) $room->id, (string) $user->id);
+        $this->assertEqualsWithDelta(100.0, (float) $wallet->fresh()->balance, 0.001);
+
+        // Volver a entrar cobra de nuevo (no reutiliza la entrada ya devuelta).
+        $join->execute((string) $room->id, (string) $user->id, 'Jugador');
+        $this->assertEqualsWithDelta(90.0, (float) $wallet->fresh()->balance, 0.001);
+
+        // Y si la sala se cancela, se devuelve una sola vez.
+        app(TriviaRoomRefundService::class)->refundConfirmedParticipants($room->fresh(), 'cancelada');
+        $this->assertEqualsWithDelta(100.0, (float) $wallet->fresh()->balance, 0.001);
     }
 
     /** @return array{0: TriviaRoom, 1: Currency} */

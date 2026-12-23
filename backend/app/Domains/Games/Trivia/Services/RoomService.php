@@ -324,6 +324,12 @@ class RoomService implements RoomServiceInterface
             }
         });
 
+        // Salir del lobby devuelve la entrada (MySQL, fuera de la transacción de PostgreSQL). Si el jugador
+        // vuelve a entrar se le cobra de nuevo. Durante la partida no se toca: ya jugó con su inscripción.
+        if ($roomStatus === 'waiting' && $hasPersistedParticipant) {
+            app(TriviaRoomRefundService::class)->refundLeavingParticipant($roomId, $playerId);
+        }
+
         // Actualizar Redis aunque el jugador falte en su lista (caché obsoleta).
         // No retornar temprano basándose únicamente en playerIds cacheados.
         try {
