@@ -39,6 +39,12 @@ final class TriviaRoomException extends DomainException
         return new self('Las salas Battle son gratuitas: no pueden tener cuota de entrada, premio ni aporte de sponsor.', 422);
     }
 
+    /** La partida ya está en curso (o empezó justo ahora): la sala no se puede cerrar. 409. */
+    public static function closeWhilePlaying() : self
+    {
+        return new self('No se puede cerrar una sala mientras la partida está en curso. Espera a que finalice.', 409);
+    }
+
     /**
      * Solo se puede modificar la configuración de una sala mientras está
      * en estado 'waiting' — evita reconstruir una partida ya iniciada.

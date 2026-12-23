@@ -81,6 +81,9 @@ final class TriviaRoomAdminController extends Controller
         }
 
         try {
+            // Reserva la sala bajo candado antes de reembolsar: cierra la carrera con un inicio o una inscripción simultáneos.
+            $this->roomService->claimForClosure($id);
+
             $refunded = $this->refundService->refundConfirmedParticipants(
                 $room,
                 "La sala '{$room->title}' ({$room->code}) fue cerrada por un administrador. Se te reembolsó tu entrada.",
@@ -149,6 +152,9 @@ final class TriviaRoomAdminController extends Controller
         }
 
         try {
+            // Reserva la sala bajo candado antes de reembolsar: cierra la carrera con un inicio o una inscripción simultáneos.
+            $this->roomService->claimForClosure($id);
+
             $refunded = $this->refundService->refundConfirmedParticipants(
                 $room,
                 "La sala '{$room->title}' ({$room->code}) fue cerrada por un administrador. Se te reembolsó tu entrada.",

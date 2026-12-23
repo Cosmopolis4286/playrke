@@ -244,3 +244,9 @@ El 50/50 se sortea **una sola vez** por jugador y pregunta y el resultado queda 
 ## Un gasto a la vez por jugador
 
 `JoinRoomAction::execute` toma el candado de gasto del jugador (`responsible-gaming:spend:{usuario}`, el mismo de las compras de Bingo) antes de comprobar el límite de juego responsable y cobrar. Dos inscripciones del mismo jugador en salas distintas ya no pasan la comprobación a la vez; la segunda espera o, pasados 10 s, recibe 409 («Tienes otra compra o inscripción en proceso»).
+
+## Cierre de sala sin carreras y privacidad del historial
+
+- **Cerrar una sala (`destroy` / `forceClose`):** antes de reembolsar, `RoomService::claimForClosure` toma la sala bajo candado de fila y la pasa de `waiting` a `cancelling`. El inicio de partida (`canStart`) y la inscripción (exige `waiting`) ya la rechazan, así que ya no puede iniciar el anfitrión ni pagar un jugador entre la lectura del estado y el cierre (antes: sala cerrada con partida en marcha, o cobro sin reembolso). Si la partida ya está en curso responde 409. Si el reembolso falla la sala queda en `cancelling` y `trivia:cancel-stale-rooms` lo reintenta.
+- **Ranking global (`/trivia/leaderboard`):** muestra solo el `username` (`TriviaPlayerName`), igual que la sala de espera y el marcador; antes mostraba nombre y apellido a cualquier usuario autenticado.
+- **Historial (`/trivia/games`):** un jugador solo lista (y cuenta en las tarjetas) las partidas en las que participó, igual que el detalle (`/trivia/games/{id}`); antes veía título, código, ganador y puntaje de cualquier partida, incluidas las de salas privadas. Admin y superadmin ven todas.
