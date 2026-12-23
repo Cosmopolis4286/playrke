@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Domains\Games\Trivia\Events;
 
 use App\Domains\Games\Trivia\DTOs\AnswerResultDTO;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -34,9 +34,9 @@ class AnswerSubmitted implements ShouldBroadcastNow
     public function broadcastOn() : array
     {
         return [
-            new Channel('trivia.game.' . $this->result->gameId),
+            new PrivateChannel('trivia.game.' . $this->result->gameId),
             // Canal privado para el jugador específico (con respuesta correcta)
-            new Channel('trivia.player.' . $this->result->playerId),
+            new PrivateChannel('trivia.player.' . $this->result->playerId),
         ];
     }
 

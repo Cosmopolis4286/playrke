@@ -324,7 +324,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
 
   function subscribe(): void {
     try {
-      echo.channel(roomChannel)
+      echo.private(roomChannel)
         .listen('.trivia.question.sent', (data: WsQuestionSent) => {
           clock.sync(data.server_timestamp)
           const q = toQuestion(data.question as unknown as Record<string, any>)
@@ -377,7 +377,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   }
 
   function unsubscribe(): void {
-    try { echo.leaveChannel(roomChannel) } catch { /* ya cerrado */ }
+    try { echo.leave(roomChannel) } catch { /* ya cerrado */ }
     try { echo.leave(playerChannel) } catch { /* ya cerrado */ }
   }
 

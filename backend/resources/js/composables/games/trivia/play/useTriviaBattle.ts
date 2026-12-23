@@ -149,12 +149,12 @@ export function useTriviaBattle(
     if (!enabled.value) return
     try {
       echo.private(`trivia.player.${playerId}`).listen(EVENT, onState).listen(HINT_EVENT, onHint)
-      echo.channel(`trivia.room.${roomId}`).listen(ANNOUNCE_EVENT, onAnnouncement)
+      echo.private(`trivia.room.${roomId}`).listen(ANNOUNCE_EVENT, onAnnouncement)
     } catch { /* sin tiempo real */ }
   })
   onUnmounted(() => {
     try { echo.private(`trivia.player.${playerId}`).stopListening(EVENT, onState).stopListening(HINT_EVENT, onHint) } catch { /* ya cerrado */ }
-    try { echo.channel(`trivia.room.${roomId}`).stopListening(ANNOUNCE_EVENT, onAnnouncement) } catch { /* ya cerrado */ }
+    try { echo.private(`trivia.room.${roomId}`).stopListening(ANNOUNCE_EVENT, onAnnouncement) } catch { /* ya cerrado */ }
   })
 
   return {

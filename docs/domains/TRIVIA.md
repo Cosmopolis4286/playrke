@@ -153,6 +153,8 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 ## Reglas de no-filtración de respuestas
 
 - El detalle de una partida (`GET /trivia/games/{id}`) solo muestra las preguntas ya **cerradas** mientras la partida sigue en curso; con la pregunta abierta no aparece ni su texto ni `correct_option_index`. Al terminar (`finished`/`cancelled`) se ve el detalle completo. La regla vale también para admin (el anfitrión puede ser jugador de su sala).
+- **Partida en vivo solo para inscritos.** `GET /trivia/play/{gameId}` responde 403 a quien no esté inscrito (ni sea anfitrión o admin); los resultados (`/trivia/play/{gameId}/results`) también exigen haber participado. Regla central: `TriviaRoomAccess` (`canAccessRoom`, `canAccessGame`, `canViewResults`).
+- **Tiempo real por canales privados.** Todos los eventos de Trivia viajan por `trivia.room.{roomId}`, `trivia.game.{gameId}` o `trivia.player.{userId}` como `PrivateChannel`; `routes/channels.php` autoriza con `TriviaRoomAccess`. Nunca usar `new Channel(...)` en eventos de Trivia (lo vigila un test). En la sala de espera el cliente se suscribe al estar inscrito: quien solo mira la sala sin unirse no recibe eventos en vivo hasta inscribirse.
 - Cualquier dato nuevo que incluya la clave de una pregunta debe revelarse solo después de cerrarla (ver también `play()` y `TriviaAnswerResult`). Test: `test_game_detail_does_not_leak_the_correct_answer_while_the_question_is_open`.
 
 ## Comandos de mantenimiento (cron)
