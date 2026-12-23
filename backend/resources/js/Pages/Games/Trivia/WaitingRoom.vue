@@ -161,6 +161,11 @@ const statusLabel = computed(() => ({
           <a href="/trivia/lobby" class="underline">Volver al lobby</a>
         </RoomNotice>
 
+        <RoomNotice v-if="!roomCancelled && (room.minPlayers ?? 1) > 1" title="Mínimo de jugadores">
+          Esta sala inicia con al menos {{ room.minPlayers }} jugadores
+          ({{ players.length }} inscritos). Si no se completa, se cancela y se reembolsa la entrada.
+        </RoomNotice>
+
         <RoomStartCountdown v-if="startLabel && !roomCancelled" :start-label="startLabel" :countdown="countdown" />
 
         <Transition name="slide-down">

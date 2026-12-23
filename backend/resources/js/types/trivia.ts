@@ -22,6 +22,8 @@ export interface Room {
   status: 'waiting' | 'playing' | 'paused' | 'finished' | 'cancelled'
   gameMode?: GameMode
   maxPlayers: number
+  /** Jugadores necesarios para iniciar (sin contar al anfitrión). */
+  minPlayers?: number
   questionCount: number
   timePerQuestion: number
   currentPlayers: number

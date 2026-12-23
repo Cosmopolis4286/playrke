@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Domains\Games\Trivia\Actions\StartGameAction;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
+use App\Domains\Games\Trivia\Services\TriviaRoomRules;
 use App\Services\Commands\CommandService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +67,21 @@ class StartScheduledTriviaRoomsCommand extends Command
                         continue;
                     }
 
+                    // Por debajo del mínimo la sala sigue esperando: si llegan más jugadores arranca sola; si no,
+                    // trivia:cancel-stale-rooms la cancela y reembolsa a los inscritos a los 30 min.
+                    $minPlayers = app(TriviaRoomRules::class)->minPlayers($room);
+                    $eligible = count(array_diff($playerIds, [(string) $room->host_id]));
+                    if ($eligible < $minPlayers) {
+                        $skippedCount++;
+                        Log::info("[Trivia:Scheduled] Sala {$room->code} sin el mínimo de jugadores ({$eligible}/{$minPlayers}) — en espera.", [
+                            'room_id' => $roomId,
+                            'scheduled_at' => $room->scheduled_at,
+                        ]);
+                        $this->warn("  ⚠ Sala {$room->code}: {$eligible}/{$minPlayers} jugadores, en espera.");
+
+                        continue;
+                    }
+
                     // ── Iniciar via StartGameAction (incluye sendNextQuestion) ───
                     $gameState = $startAction->execute(
                         roomId: $roomId,
@@ -93,7 +109,7 @@ class StartScheduledTriviaRoomsCommand extends Command
             }
 
             $total = $rooms->count();
-            $output = "Salas programadas: {$total} encontradas — {$startedCount} iniciadas, {$skippedCount} omitidas (sin jugadores), {$errorCount} con errores.";
+            $output = "Salas programadas: {$total} encontradas — {$startedCount} iniciadas, {$skippedCount} omitidas (sin jugadores suficientes), {$errorCount} con errores.";
         } catch (Throwable $e) {
             $status = 'ERROR';
             $output = "Error general: {$e->getMessage()} en {$e->getFile()}:{$e->getLine()}";

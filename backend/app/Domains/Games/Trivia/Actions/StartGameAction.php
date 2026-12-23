@@ -11,6 +11,7 @@ use App\Domains\Games\Trivia\Exceptions\Game\TriviaGameException;
 use App\Domains\Games\Trivia\Exceptions\Room\TriviaRoomException;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaRoomRefundService;
+use App\Domains\Games\Trivia\Services\TriviaRoomRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -66,6 +67,13 @@ class StartGameAction
 
         if (empty($playerIds)) {
             throw TriviaRoomException::noPlayersRegistered();
+        }
+
+        // Mínimo de jugadores (el anfitrión no cuenta). Con premio exige más para que nadie cobre en solitario.
+        $minPlayers = app(TriviaRoomRules::class)->minPlayers($room);
+        $eligible = count(array_diff(array_map('strval', $playerIds), [(string) $room->host_id]));
+        if ($eligible < $minPlayers) {
+            throw TriviaRoomException::notEnoughPlayers($minPlayers, $eligible);
         }
 
         // ── 4. Iniciar juego y enviar primera pregunta ────────────────────────

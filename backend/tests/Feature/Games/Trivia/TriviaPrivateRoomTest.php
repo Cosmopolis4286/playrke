@@ -319,14 +319,15 @@ class TriviaPrivateRoomTest extends TestCase
     }
 
     #[Test]
-    public function the_host_joins_their_own_private_room_without_a_code() : void
+    public function the_host_cannot_join_their_own_private_room_as_a_player() : void
     {
         $host = $this->makePlayer();
         $room = $this->makeRoom('Sala secreta', private: true, hostId: (string) $host->id);
 
+        // El anfitrión no necesita código, pero tampoco puede jugar su propia sala.
         $this->actingAs($host)->postJson("/trivia-game/room/{$room->id}/join")
-            ->assertOk()
-            ->assertJsonPath('success', true);
+            ->assertForbidden()
+            ->assertJsonPath('success', false);
     }
 
     #[Test]
