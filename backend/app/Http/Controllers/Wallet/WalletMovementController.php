@@ -49,6 +49,9 @@ final class WalletMovementController extends Controller
      * así que un rechazo sin motivo le llega sin ninguna explicación.
      */
     private const PLAYER_MESSAGE_RULES = ['required', 'string', 'min:5', 'max:512'];
+
+    /** Código de motivo opcional (ver WalletMovement::REJECTION_CODES); sin él se guarda 'other'. */
+    private const REASON_CODE_RULES = ['nullable', 'string', 'max:30'];
     private const PAYOUT_REFERENCE_RULES = ['required', 'string', 'min:3', 'max:120'];
 
     public function __construct(
@@ -176,6 +179,7 @@ final class WalletMovementController extends Controller
             'ids.*' => 'string',
             'admin_notes' => self::APPROVE_NOTES_RULES,
             'player_message' => self::PLAYER_MESSAGE_RULES,
+            'reason_code' => self::REASON_CODE_RULES,
         ], [
             'player_message.required' => 'Indica el motivo que recibirá cada jugador.',
             'player_message.min' => 'El motivo para los jugadores debe tener al menos :min caracteres.',
@@ -186,6 +190,7 @@ final class WalletMovementController extends Controller
             trim((string) $request->input('admin_notes', '')) ?: null,
             'reject',
             trim((string) $request->input('player_message')),
+            $request->input('reason_code'),
         ));
     }
 
@@ -339,6 +344,7 @@ final class WalletMovementController extends Controller
         $request->validate([
             'admin_notes' => self::APPROVE_NOTES_RULES,
             'player_message' => self::PLAYER_MESSAGE_RULES,
+            'reason_code' => self::REASON_CODE_RULES,
         ], [
             'player_message.required' => 'Indica el motivo que recibirá el jugador.',
             'player_message.min' => 'El motivo para el jugador debe tener al menos :min caracteres.',
@@ -347,13 +353,14 @@ final class WalletMovementController extends Controller
         return $this->handleServiceJson(function() use ($request, $movement) {
             $adminNotes = trim((string) $request->input('admin_notes', '')) ?: null;
             $playerMessage = trim((string) $request->input('player_message'));
+            $reasonCode = $request->input('reason_code');
 
             $this->assertRequiresApproval($movement);
 
             $updated = match ($movement->type) {
-                WalletMovement::TYPE_DEPOSIT => $this->walletService->rejectDeposit($movement, $adminNotes, $playerMessage),
-                WalletMovement::TYPE_WITHDRAWAL => $this->walletService->rejectWithdrawal($movement, $adminNotes, $playerMessage),
-                default => $this->walletService->rejectGeneric($movement, $adminNotes, $playerMessage),
+                WalletMovement::TYPE_DEPOSIT => $this->walletService->rejectDeposit($movement, $adminNotes, $playerMessage, $reasonCode),
+                WalletMovement::TYPE_WITHDRAWAL => $this->walletService->rejectWithdrawal($movement, $adminNotes, $playerMessage, $reasonCode),
+                default => $this->walletService->rejectGeneric($movement, $adminNotes, $playerMessage, $reasonCode),
             };
 
             $this->movementRepository->loadForAdminPanel($updated);
@@ -613,6 +620,7 @@ final class WalletMovementController extends Controller
             'game_id' => $m->game_id,
             'admin_notes' => $m->admin_notes,
             'player_message' => $m->player_message,
+            'rejection_code' => $m->rejection_code,
             'processed_at' => $m->processed_at?->toISOString(),
             'processed_by' => $m->processedBy ? [
                 'id' => (string) $m->processedBy->id,
@@ -677,7 +685,7 @@ final class WalletMovementController extends Controller
      * retenidos hasta el final del lote. Ahora cada item confirma por separado,
      * que es justo el aislamiento por item que promete el contrato `skipped`.
      */
-    private function processBulk(array $ids, ?string $adminNotes, string $action, ?string $playerMessage = null) : array
+    private function processBulk(array $ids, ?string $adminNotes, string $action, ?string $playerMessage = null, ?string $reasonCode = null) : array
     {
         $ids = array_values(array_unique(array_map('strval', $ids)));
         $updated = 0;
@@ -713,9 +721,9 @@ final class WalletMovementController extends Controller
                     };
                 } else {
                     match ($movement->type) {
-                        WalletMovement::TYPE_DEPOSIT => $this->walletService->rejectDeposit($movement, $adminNotes, $playerMessage),
-                        WalletMovement::TYPE_WITHDRAWAL => $this->walletService->rejectWithdrawal($movement, $adminNotes, $playerMessage),
-                        default => $this->walletService->rejectGeneric($movement, $adminNotes, $playerMessage),
+                        WalletMovement::TYPE_DEPOSIT => $this->walletService->rejectDeposit($movement, $adminNotes, $playerMessage, $reasonCode),
+                        WalletMovement::TYPE_WITHDRAWAL => $this->walletService->rejectWithdrawal($movement, $adminNotes, $playerMessage, $reasonCode),
+                        default => $this->walletService->rejectGeneric($movement, $adminNotes, $playerMessage, $reasonCode),
                     };
                 }
 

@@ -4,6 +4,7 @@ import backendClient from '@js/plugins/axios'
 import { showToast } from '@js/utils/toast'
 import { showToastConfirmAction } from '@js/utils/toastNotify'
 import { buildBulkItemListHtml, reportBulkResult, type BulkResult } from '@js/composables/common/table/useBulkTableActions'
+import { ALL_REASONS } from './rejectionReasons'
 import type { Movement } from '@js/types/wallet/admin-movement'
 
 /** Misma regla que REJECT_NOTES_RULES en WalletMovementController. */
@@ -51,15 +52,23 @@ export function useWalletMovementsBulk(onProcessed: () => void) {
     // el rechazo de KYC (Pages/Roles/Admin/Kyc/Index.vue).
     const result = await Swal.fire({
       title: `¿Rechazar ${pending.length} movimiento(s)?`,
-      html: buildBulkItemListHtml(itemNames(pending)) + nonPendingNotice(movements, pending),
       icon: 'warning',
-      input: 'textarea',
-      inputLabel: 'Motivo del rechazo (lo recibirá cada jugador)',
-      inputPlaceholder: 'Ej.: Pago no recibido en la cuenta destino',
-      inputAttributes: { maxlength: '512' },
-      inputValidator: (value) => (!value || value.trim().length < REJECT_REASON_MIN
-        ? `El motivo es obligatorio (mínimo ${REJECT_REASON_MIN} caracteres)`
-        : undefined),
+      html: `${buildBulkItemListHtml(itemNames(pending)) + nonPendingNotice(movements, pending)
+      }<select id="mv-bulk-code" class="swal2-select" style="display:flex;margin:0.5rem auto;width:80%">` +
+        `<option value="">Motivo (para métricas)…</option>${
+          ALL_REASONS.map(r => `<option value="${r.code}">${r.text}</option>`).join('')
+        }<option value="other">Otro</option></select>` +
+        `<textarea id="mv-bulk-message" class="swal2-textarea" maxlength="512" style="margin:0.5rem auto;width:80%" placeholder="Motivo que recibirá cada jugador (ej.: Pago no recibido en la cuenta destino)"></textarea>`,
+      focusConfirm: false,
+      preConfirm: () => {
+        const message = (document.getElementById('mv-bulk-message') as HTMLTextAreaElement | null)?.value.trim() ?? ''
+        const code = (document.getElementById('mv-bulk-code') as HTMLSelectElement | null)?.value || 'other'
+        if (message.length < REJECT_REASON_MIN) {
+          Swal.showValidationMessage(`El motivo es obligatorio (mínimo ${REJECT_REASON_MIN} caracteres)`)
+          return false
+        }
+        return { message, code }
+      },
       showCancelButton: true,
       confirmButtonText: 'Sí, rechazar',
       cancelButtonText: 'Cancelar',
@@ -68,7 +77,7 @@ export function useWalletMovementsBulk(onProcessed: () => void) {
     })
     if (!result.isConfirmed || !result.value) return false
 
-    return send('/wallet-movements/bulk/reject', pending, null, String(result.value).trim(), 'rechazar', 'rechazados')
+    return send('/wallet-movements/bulk/reject', pending, null, result.value.message, 'rechazar', 'rechazados', result.value.code)
   }
 
   function onlyPending(movements: Movement[]): Movement[] | null {
@@ -94,13 +103,14 @@ export function useWalletMovementsBulk(onProcessed: () => void) {
       : ''
   }
 
-  async function send(url: string, movements: Movement[], adminNotes: string | null, playerMessage: string | null, verb: string, successVerb: string): Promise<boolean> {
+  async function send(url: string, movements: Movement[], adminNotes: string | null, playerMessage: string | null, verb: string, successVerb: string, reasonCode?: string): Promise<boolean> {
     bulkLoading.value = true
     try {
       const { data } = await backendClient.post<BulkResult>(url, {
         ids: movements.map(m => m.id),
         admin_notes: adminNotes,
-        player_message: playerMessage
+        player_message: playerMessage,
+        reason_code: reasonCode
       })
       await reportBulkResult(data, 'movimientos', successVerb)
       onProcessed()

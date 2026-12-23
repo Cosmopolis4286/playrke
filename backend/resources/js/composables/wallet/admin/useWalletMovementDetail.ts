@@ -1,4 +1,5 @@
 import { ref, computed, type Ref } from 'vue'
+import { inferRejectionCode } from './rejectionReasons'
 import Swal from 'sweetalert2'
 import backendClient from '@js/plugins/axios'
 import { showToast } from '@js/utils/toast'
@@ -166,7 +167,8 @@ export function useWalletMovementDetail(
     try {
       const { data } = await backendClient.post(`/wallet-movements/${detail.value.id}/reject`, {
         admin_notes: adminNotes.value.trim() || null,
-        player_message: playerMessage.value.trim()
+        player_message: playerMessage.value.trim(),
+        reason_code: inferRejectionCode(playerMessage.value, detail.value.type)
       })
       onUpdated(data.data)
       adminNotes.value     = ''

@@ -3,29 +3,29 @@ import type { MovementType } from '@js/types/movementType'
 import type { Movement, MovementUser, MovementAdmin } from '@js/types/wallet/admin-movement'
 
 const KNOWN_TYPE_CLASSES: Record<string, string> = {
-  DEPOSIT:      'mv-badge--deposit',
-  WITHDRAWAL:   'mv-badge--withdrawal',
-  PURCHASE:     'mv-badge--purchase',
-  PRIZE:        'mv-badge--prize',
-  TRIVIA_ENTRY: 'mv-badge--trivia-entry',
+  DEPOSIT: 'mv-badge--deposit',
+  WITHDRAWAL: 'mv-badge--withdrawal',
+  PURCHASE: 'mv-badge--purchase',
+  PRIZE: 'mv-badge--prize',
+  TRIVIA_ENTRY: 'mv-badge--trivia-entry'
 }
 
 export const prizeTypeConfig: Record<'DIGITAL' | 'PHYSICAL', { label: string; icon: string }> = {
-  DIGITAL:  { label: 'Digital', icon: 'fas fa-coins' },
-  PHYSICAL: { label: 'Físico',  icon: 'fas fa-gift'  },
+  DIGITAL: { label: 'Digital', icon: 'fas fa-coins' },
+  PHYSICAL: { label: 'Físico',  icon: 'fas fa-gift'  }
 }
 
 export const statusConfig: Record<string, { label: string; cls: string }> = {
-  PENDING:   { label: 'Pendiente',  cls: 'mv-status mv-status--pending'   },
+  PENDING: { label: 'Pendiente',  cls: 'mv-status mv-status--pending'   },
   COMPLETED: { label: 'Completado', cls: 'mv-status mv-status--completed' },
   CANCELLED: { label: 'Cancelado',  cls: 'mv-status mv-status--cancelled' },
-  REJECTED:  { label: 'Rechazado',  cls: 'mv-status mv-status--rejected'  },
+  REJECTED: { label: 'Rechazado',  cls: 'mv-status mv-status--rejected'  }
 }
 
 export const directoryTypeLabel: Record<string, string> = {
   pago_movil: 'Pago Móvil',
-  pix:        'PIX',
-  binance:    'Binance',
+  pix: 'PIX',
+  binance: 'Binance'
 }
 
 export function userName(u: MovementUser | null): string {
@@ -42,7 +42,7 @@ export function adminName(u: MovementAdmin | null): string {
 export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat('es-VE', {
     day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    hour: '2-digit', minute: '2-digit'
   }).format(new Date(iso))
 }
 
@@ -65,12 +65,12 @@ export function ageInfo(createdAt: string): AgeInfo {
   const hours = (Date.now() - new Date(createdAt).getTime()) / 3_600_000
   const level: AgeInfo['level'] =
     hours >= AGE_CRITICAL_HOURS ? 'critical' :
-    hours >= AGE_WARNING_HOURS  ? 'warning'  : 'normal'
+      hours >= AGE_WARNING_HOURS  ? 'warning'  : 'normal'
 
   const label =
     hours < 1  ? 'hace unos minutos' :
-    hours < 24 ? `hace ${Math.floor(hours)}h` :
-    `hace ${Math.floor(hours / 24)}d`
+      hours < 24 ? `hace ${Math.floor(hours)}h` :
+        `hace ${Math.floor(hours / 24)}d`
 
   return { label, level, cls: `mv-age mv-age--${level}` }
 }
@@ -97,12 +97,12 @@ export function resolutionTimeInfo(minutes: number | null): ResolutionTimeInfo {
 
   const level: ResolutionTimeInfo['level'] =
     minutes >= RESOLUTION_CRITICAL_MINUTES ? 'slow' :
-    minutes >= RESOLUTION_SLOW_MINUTES     ? 'normal' : 'fast'
+      minutes >= RESOLUTION_SLOW_MINUTES     ? 'normal' : 'fast'
 
   const label =
     minutes < 60   ? `${Math.round(minutes)} min` :
-    minutes < 1440 ? `${(minutes / 60).toFixed(1)} h` :
-    `${(minutes / 1440).toFixed(1)} d`
+      minutes < 1440 ? `${(minutes / 60).toFixed(1)} h` :
+        `${(minutes / 1440).toFixed(1)} d`
 
   return { label, level }
 }
@@ -119,9 +119,9 @@ export function useMovementFormatters(movementTypes: Ref<MovementType[]> | Movem
       const knownClass = KNOWN_TYPE_CLASSES[type.code]
       map[type.code] = {
         label: type.label,
-        cls:   knownClass ? `mv-badge ${knownClass}` : 'mv-badge',
+        cls: knownClass ? `mv-badge ${knownClass}` : 'mv-badge',
         style: knownClass ? undefined : `background: ${type.color}1a; color: ${type.color}`,
-        icon:  type.icon,
+        icon: type.icon
       }
     }
     return map
@@ -145,7 +145,7 @@ export function useMovementFormatters(movementTypes: Ref<MovementType[]> | Movem
     const sym = mov.currency?.symbol ?? ''
     const val = new Intl.NumberFormat('es-VE', {
       minimumFractionDigits: dp,
-      maximumFractionDigits: dp,
+      maximumFractionDigits: dp
     }).format(mov.amount)
     const sign = isCreditByCode.value[mov.type] ? '+' : '-'
     return `${sign}${sym} ${val}`
@@ -154,6 +154,6 @@ export function useMovementFormatters(movementTypes: Ref<MovementType[]> | Movem
   return {
     typeConfig, isCreditByCode,
     prizeTypeConfig, statusConfig, directoryTypeLabel,
-    userName, adminName, formatAmount, formatDate,
+    userName, adminName, formatAmount, formatDate
   }
 }

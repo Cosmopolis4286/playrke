@@ -147,6 +147,19 @@ onMounted(reload)
               El más antiguo
             </p>
           </div>
+          <div v-if="m.rejected" class="col-12 text-start mt-3">
+            <h6>Motivos de rechazo</h6>
+            <table class="table table-sm mb-0">
+              <tbody>
+                <tr v-for="c in m.rejection_codes.filter(x => x.count)" :key="c.code">
+                  <td>{{ c.label }}</td>
+                  <td class="text-end">
+                    {{ c.count }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </template>

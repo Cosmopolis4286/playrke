@@ -1184,10 +1184,16 @@ final class WalletService
         return $result;
     }
 
+    /** Código de motivo válido o 'other' (nunca guarda texto arbitrario). */
+    private function normalizeRejectionCode(?string $code) : string
+    {
+        return $code !== null && array_key_exists($code, WalletMovement::REJECTION_CODES) ? $code : 'other';
+    }
+
     /**
      * Rechazar un depósito PENDING: no toca el saldo, marca REJECTED.
      */
-    public function rejectDeposit(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null) : WalletMovement
+    public function rejectDeposit(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null, ?string $reasonCode = null) : WalletMovement
     {
         if ($movement->type !== WalletMovement::TYPE_DEPOSIT) {
             throw WalletDomainException::movementNotDeposit();
@@ -1195,7 +1201,7 @@ final class WalletService
 
         $this->guardNotLockedByOther($movement);
 
-        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage) {
+        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage, $reasonCode) {
             $locked = WalletMovement::where('id', $movement->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== WalletMovement::STATUS_PENDING) {
@@ -1207,6 +1213,7 @@ final class WalletService
                 'description' => 'Depósito rechazado',
                 'admin_notes' => $adminNotes,
                 'player_message' => $playerMessage,
+                'rejection_code' => $this->normalizeRejectionCode($reasonCode),
                 'processed_by' => (string) Auth::id(),
                 'processed_at' => now(),
             ]);
@@ -1224,11 +1231,11 @@ final class WalletService
      * saldo fue descontado al solicitarse y se reintegra aquí (igual que
      * WITHDRAWAL); si es true nunca se tocó el saldo y no hay nada que revertir.
      */
-    public function rejectGeneric(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null) : WalletMovement
+    public function rejectGeneric(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null, ?string $reasonCode = null) : WalletMovement
     {
         $this->guardNotLockedByOther($movement);
 
-        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage) {
+        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage, $reasonCode) {
             $locked = WalletMovement::where('id', $movement->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== WalletMovement::STATUS_PENDING) {
@@ -1243,6 +1250,7 @@ final class WalletService
                 'status' => WalletMovement::STATUS_REJECTED,
                 'admin_notes' => $adminNotes,
                 'player_message' => $playerMessage,
+                'rejection_code' => $this->normalizeRejectionCode($reasonCode),
                 'processed_by' => (string) Auth::id(),
                 'processed_at' => now(),
             ]);
@@ -1263,7 +1271,7 @@ final class WalletService
      * así que dos rechazos concurrentes del mismo retiro podían ambos pasar
      * el check y ambos reintegrar el monto (doble crédito).
      */
-    public function rejectWithdrawal(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null) : WalletMovement
+    public function rejectWithdrawal(WalletMovement $movement, ?string $adminNotes = null, ?string $playerMessage = null, ?string $reasonCode = null) : WalletMovement
     {
         if ($movement->type !== WalletMovement::TYPE_WITHDRAWAL) {
             throw WalletDomainException::movementNotWithdrawal();
@@ -1271,7 +1279,7 @@ final class WalletService
 
         $this->guardNotLockedByOther($movement);
 
-        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage) {
+        $updated = DB::transaction(function() use ($movement, $adminNotes, $playerMessage, $reasonCode) {
             $locked = WalletMovement::where('id', $movement->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== WalletMovement::STATUS_PENDING) {
@@ -1285,6 +1293,7 @@ final class WalletService
                 'description' => 'Retiro rechazado — saldo reintegrado',
                 'admin_notes' => $adminNotes,
                 'player_message' => $playerMessage,
+                'rejection_code' => $this->normalizeRejectionCode($reasonCode),
                 'processed_by' => (string) Auth::id(),
                 'processed_at' => now(),
             ]);
