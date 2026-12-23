@@ -27,7 +27,7 @@ const emit = defineEmits<{
   retry: []
   'load-more-audits': []
   'load-more-wallet-movements': []
-  'resolve-suspension': [suspensionId: string, notes: string]
+  'resolve-suspension': [suspensionId: string, notes: string, outcome?: string]
   'suspend-manually': [userId: string, reason: string]
   'load-flags': []
   'load-more-flags': []
@@ -36,19 +36,31 @@ const emit = defineEmits<{
 async function handleResolveSuspension(suspensionId: string) {
   const result = await Swal.fire({
     title: 'Resolver suspensión',
-    input: 'textarea',
-    inputLabel: 'Notas de resolución',
-    inputPlaceholder: 'Motivo por el que se reactiva al jugador...',
-    inputValidator: (value) => (!value || !value.trim() ? 'Las notas son obligatorias' : undefined),
+    html:
+      '<select id="susp-outcome" class="swal2-select" style="display:flex;margin:0.5rem auto;width:80%">' +
+      '<option value="false_positive">Falso positivo (no hizo trampa)</option>' +
+      '<option value="confirmed">Confirmada (trampa o fraude)</option>' +
+      '<option value="other">Otro</option></select>' +
+      '<textarea id="susp-notes" class="swal2-textarea" style="margin:0.5rem auto;width:80%" placeholder="Motivo por el que se reactiva al jugador..."></textarea>',
+    focusConfirm: false,
+    preConfirm: () => {
+      const notes = (document.getElementById('susp-notes') as HTMLTextAreaElement | null)?.value.trim() ?? ''
+      const outcome = (document.getElementById('susp-outcome') as HTMLSelectElement | null)?.value ?? 'other'
+      if (!notes) {
+        Swal.showValidationMessage('Las notas son obligatorias')
+        return false
+      }
+      return { notes, outcome }
+    },
     showCancelButton: true,
     confirmButtonText: 'Reactivar jugador',
     cancelButtonText: 'Cancelar',
     confirmButtonColor: '#16a34a',
-    reverseButtons: true,
+    reverseButtons: true
   })
 
   if (!result.isConfirmed || !result.value) return
-  emit('resolve-suspension', suspensionId, result.value.trim())
+  emit('resolve-suspension', suspensionId, result.value.notes, result.value.outcome)
 }
 
 async function handleSuspendManually() {
@@ -64,7 +76,7 @@ async function handleSuspendManually() {
     confirmButtonText: 'Suspender',
     cancelButtonText: 'Cancelar',
     confirmButtonColor: '#dc2626',
-    reverseButtons: true,
+    reverseButtons: true
   })
 
   if (!result.isConfirmed || !result.value) return
@@ -88,7 +100,7 @@ const walletMovementTypeLabel: Record<string, string> = {
   BONUS_PRIZE: 'Premio bono',
   REFUND: 'Reembolso',
   TRIVIA_ENTRY: 'Entrada trivia',
-  RKE_COMMISSION: 'Comisión RKE',
+  RKE_COMMISSION: 'Comisión RKE'
 }
 
 function formatWalletMovementType(type: string): string {
@@ -99,7 +111,7 @@ const kycStatusLabel: Record<string, string> = {
   NONE: 'Sin verificar',
   PENDING: 'En revisión',
   VERIFIED: 'Verificado',
-  REJECTED: 'Rechazado',
+  REJECTED: 'Rechazado'
 }
 
 const statusLabel: Record<string, string> = {
@@ -107,7 +119,7 @@ const statusLabel: Record<string, string> = {
   INACTIVE: 'Inactivo',
   DELETED: 'Eliminado',
   SUSPENDED: 'Suspendido',
-  PENDING_VERIFICATION: 'Pendiente',
+  PENDING_VERIFICATION: 'Pendiente'
 }
 
 const eventLabel: Record<string, string> = {
@@ -119,7 +131,7 @@ const eventLabel: Record<string, string> = {
   specific_permissions_synced: 'Permisos específicos modificados',
   password_reset_by_admin: 'Contraseña restablecida (admin)',
   wallet_loaded_by_admin: 'Saldo cargado (admin)',
-  xp_granted_by_admin: 'XP otorgado (admin)',
+  xp_granted_by_admin: 'XP otorgado (admin)'
 }
 
 const eventIcon: Record<string, string> = {
@@ -131,7 +143,7 @@ const eventIcon: Record<string, string> = {
   specific_permissions_synced: 'fa-user-shield',
   password_reset_by_admin: 'fa-key',
   wallet_loaded_by_admin: 'fa-wallet',
-  xp_granted_by_admin: 'fa-star',
+  xp_granted_by_admin: 'fa-star'
 }
 
 function formatEventLabel(event: string): string {
@@ -149,15 +161,17 @@ function formatEventLabel(event: string): string {
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="loading" class="ud-loading">
-      <div class="spinner-border spinner-border-sm text-primary me-2"></div>
+      <div class="spinner-border spinner-border-sm text-primary me-2" />
       Cargando ficha del usuario...
     </div>
 
     <div v-else-if="error" class="ud-error">
-      <i class="fas fa-triangle-exclamation ud-error-icon"></i>
-      <p class="ud-error-text">{{ error }}</p>
+      <i class="fas fa-triangle-exclamation ud-error-icon" />
+      <p class="ud-error-text">
+        {{ error }}
+      </p>
       <button type="button" class="ud-close-btn" @click="$emit('retry')">
-        <i class="fas fa-rotate-right mr-1"></i>Reintentar
+        <i class="fas fa-rotate-right mr-1" />Reintentar
       </button>
     </div>
 
@@ -168,31 +182,37 @@ function formatEventLabel(event: string): string {
           {{ (detail.full_name || detail.username).charAt(0).toUpperCase() }}
         </div>
         <div class="ud-header-info">
-          <h3 class="ud-name">{{ detail.full_name || detail.username }}</h3>
-          <p class="ud-username">@{{ detail.username }}</p>
+          <h3 class="ud-name">
+            {{ detail.full_name || detail.username }}
+          </h3>
+          <p class="ud-username">
+            @{{ detail.username }}
+          </p>
         </div>
         <div class="ud-header-badges">
           <RoleBadge :name="detail.role_name" />
           <span class="badge ud-status" :class="`ud-status--${detail.status}`">
-            <span class="ud-status-dot"></span>{{ statusLabel[detail.status] ?? detail.status }}
+            <span class="ud-status-dot" />{{ statusLabel[detail.status] ?? detail.status }}
           </span>
         </div>
       </div>
 
       <!-- Contacto -->
       <div class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-address-card mr-2"></i>Contacto</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-address-card mr-2" />Contacto
+        </h4>
         <div class="ud-grid">
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-envelope"></i>Email</span>
+            <span class="ud-field-label"><i class="fas fa-envelope" />Email</span>
             <span class="ud-field-value ud-field-value--truncate" :title="detail.email">{{ detail.email }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-phone"></i>Teléfono</span>
+            <span class="ud-field-label"><i class="fas fa-phone" />Teléfono</span>
             <span class="ud-field-value">{{ detail.phone_number ?? '—' }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-globe"></i>País</span>
+            <span class="ud-field-label"><i class="fas fa-globe" />País</span>
             <span class="ud-field-value">{{ detail.country ?? '—' }}</span>
           </div>
         </div>
@@ -200,28 +220,30 @@ function formatEventLabel(event: string): string {
 
       <!-- Cuenta -->
       <div class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-shield-halved mr-2"></i>Cuenta</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-shield-halved mr-2" />Cuenta
+        </h4>
         <div class="ud-grid">
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-calendar-plus"></i>Registrado</span>
+            <span class="ud-field-label"><i class="fas fa-calendar-plus" />Registrado</span>
             <span class="ud-field-value">{{ detail.created_at ?? '—' }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-right-to-bracket"></i>Último acceso</span>
+            <span class="ud-field-label"><i class="fas fa-right-to-bracket" />Último acceso</span>
             <span class="ud-field-value">{{ detail.last_login_at ?? 'Nunca' }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-user-shield"></i>Permisos individuales</span>
+            <span class="ud-field-label"><i class="fas fa-user-shield" />Permisos individuales</span>
             <template v-if="detail.has_specific_permissions">
               <button
                 class="ud-permissions-link"
                 @click="$emit('view-permissions', detail.id)"
               >
                 {{ detail.specific_permissions_count }} asignado{{ detail.specific_permissions_count === 1 ? '' : 's' }}
-                <i class="fas fa-arrow-up-right-from-square ml-1"></i>
+                <i class="fas fa-arrow-up-right-from-square ml-1" />
               </button>
               <span v-if="detail.specific_permissions_expiring_soon_count > 0" class="ud-expiring-badge">
-                <i class="fas fa-clock"></i>
+                <i class="fas fa-clock" />
                 {{ detail.specific_permissions_expiring_soon_count }} expira{{ detail.specific_permissions_expiring_soon_count === 1 ? '' : 'n' }} pronto
               </span>
             </template>
@@ -232,14 +254,16 @@ function formatEventLabel(event: string): string {
 
       <!-- Billetera -->
       <div v-if="detail.wallet" class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-wallet mr-2"></i>Billetera</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-wallet mr-2" />Billetera
+        </h4>
         <p class="ud-wallet-balance">
           {{ detail.wallet.currency?.symbol ?? '' }}{{ detail.wallet.balance.toFixed(2) }}
           <span class="text-muted small">{{ detail.wallet.currency?.iso_code }}</span>
         </p>
 
         <div v-if="detail.wallet.recent_movements.length" class="ud-movements">
-          <span class="ud-field-label mb-2"><i class="fas fa-receipt"></i>Movimientos recientes</span>
+          <span class="ud-field-label mb-2"><i class="fas fa-receipt" />Movimientos recientes</span>
           <ul class="ud-movement-list">
             <li v-for="movement in detail.wallet.recent_movements" :key="movement.id" class="ud-movement-item">
               <span class="ud-movement-body">
@@ -257,55 +281,65 @@ function formatEventLabel(event: string): string {
             :disabled="loadingMoreWalletMovements"
             @click="$emit('load-more-wallet-movements')"
           >
-            <span v-if="loadingMoreWalletMovements" class="spinner-border spinner-border-sm me-1"></span>
-            <template v-else>Cargar más</template>
+            <span v-if="loadingMoreWalletMovements" class="spinner-border spinner-border-sm me-1" />
+            <template v-else>
+              Cargar más
+            </template>
           </button>
         </div>
-        <p v-else class="text-muted small mb-0 mt-2">Sin movimientos registrados.</p>
+        <p v-else class="text-muted small mb-0 mt-2">
+          Sin movimientos registrados.
+        </p>
       </div>
 
       <!-- Nivel / XP -->
       <div v-if="detail.level" class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-star mr-2"></i>Nivel / XP</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-star mr-2" />Nivel / XP
+        </h4>
         <div class="ud-level">
           <div class="ud-level-top">
             <span class="ud-level-badge">Nivel {{ detail.level.level }}</span>
             <span class="ud-level-xp">{{ detail.level.current_xp.toLocaleString() }} / {{ (detail.level.current_xp + detail.level.xp_to_next_level).toLocaleString() }} XP</span>
           </div>
           <div class="ud-level-bar">
-            <div class="ud-level-bar-fill" :style="{ width: `${Math.min(100, Math.max(0, detail.level.progress_percentage))}%` }"></div>
+            <div class="ud-level-bar-fill" :style="{ width: `${Math.min(100, Math.max(0, detail.level.progress_percentage))}%` }" />
           </div>
           <p class="ud-level-meta">
             {{ detail.level.total_xp.toLocaleString() }} XP total
-            <template v-if="detail.level.leveled_up_at"> · Último ascenso {{ new Date(detail.level.leveled_up_at).toLocaleDateString('es-VE') }}</template>
+            <template v-if="detail.level.leveled_up_at">
+              · Último ascenso {{ new Date(detail.level.leveled_up_at).toLocaleDateString('es-VE') }}
+            </template>
           </p>
         </div>
       </div>
 
       <!-- Estadísticas de juego -->
       <div v-if="detail.game_stats" class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-gamepad mr-2"></i>Estadísticas de juego</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-gamepad mr-2" />Estadísticas de juego
+        </h4>
         <div class="ud-grid ud-grid--stats">
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-dice"></i>Partidas jugadas</span>
+            <span class="ud-field-label"><i class="fas fa-dice" />Partidas jugadas</span>
             <span class="ud-field-value">{{ detail.game_stats.games_played.toLocaleString() }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-trophy"></i>Partidas ganadas</span>
+            <span class="ud-field-label"><i class="fas fa-trophy" />Partidas ganadas</span>
             <span class="ud-field-value">{{ detail.game_stats.games_won.toLocaleString() }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-sack-dollar"></i>Ganancias totales</span>
+            <span class="ud-field-label"><i class="fas fa-sack-dollar" />Ganancias totales</span>
             <span class="ud-field-value">{{ detail.wallet?.currency?.symbol ?? '' }}{{ detail.game_stats.total_winnings.toLocaleString() }}</span>
           </div>
         </div>
 
         <div v-if="detail.game_stats.achievements.length" class="ud-achievements">
-          <span class="ud-field-label mb-2"><i class="fas fa-medal"></i>Logros desbloqueados ({{ detail.game_stats.achievements_count }})</span>
+          <span class="ud-field-label mb-2"><i class="fas fa-medal" />Logros desbloqueados ({{ detail.game_stats.achievements_count }})</span>
           <ul class="ud-achievement-list">
             <li v-for="achievement in detail.game_stats.achievements" :key="achievement.id" class="ud-achievement-item">
               <span class="ud-achievement-icon" :style="{ background: achievement.badge_color }">
-                <i class="fas" :class="achievement.icon ?? 'fa-medal'"></i>
+                <i class="fas" :class="achievement.icon ?? 'fa-medal'" />
               </span>
               <span class="ud-achievement-body">
                 <span class="ud-achievement-name">{{ achievement.name }}</span>
@@ -314,78 +348,94 @@ function formatEventLabel(event: string): string {
             </li>
           </ul>
         </div>
-        <p v-else class="text-muted small mb-0">Sin logros desbloqueados.</p>
+        <p v-else class="text-muted small mb-0">
+          Sin logros desbloqueados.
+        </p>
       </div>
 
       <!-- KYC -->
       <div v-if="detail.kyc" class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-id-card-clip mr-2"></i>Verificación de identidad (KYC)</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-id-card-clip mr-2" />Verificación de identidad (KYC)
+        </h4>
         <div class="ud-grid">
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-layer-group"></i>Nivel</span>
+            <span class="ud-field-label"><i class="fas fa-layer-group" />Nivel</span>
             <span class="ud-field-value">{{ detail.kyc.level }}</span>
           </div>
           <div class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-check-double"></i>Estado</span>
+            <span class="ud-field-label"><i class="fas fa-check-double" />Estado</span>
             <span class="badge ud-kyc-badge" :class="`ud-kyc-badge--${detail.kyc.status}`">
               {{ kycStatusLabel[detail.kyc.status] ?? detail.kyc.status }}
             </span>
           </div>
           <div v-if="detail.kyc.verified_at" class="ud-field">
-            <span class="ud-field-label"><i class="fas fa-calendar-check"></i>Verificado</span>
+            <span class="ud-field-label"><i class="fas fa-calendar-check" />Verificado</span>
             <span class="ud-field-value">{{ detail.kyc.verified_at }}</span>
           </div>
         </div>
         <p v-if="detail.kyc.rejection_reason" class="ud-kyc-rejection">
-          <i class="fas fa-triangle-exclamation mr-1"></i>{{ detail.kyc.rejection_reason }}
+          <i class="fas fa-triangle-exclamation mr-1" />{{ detail.kyc.rejection_reason }}
         </p>
       </div>
 
       <!-- Seguridad (anti-cheat / suspensiones) -->
       <div v-if="detail.security" class="ud-section">
-        <h4 class="ud-section-title"><i class="fas fa-user-shield mr-2"></i>Seguridad</h4>
+        <h4 class="ud-section-title">
+          <i class="fas fa-user-shield mr-2" />Seguridad
+        </h4>
 
         <div v-if="detail.security.active_suspension" class="ud-suspension-alert">
           <div class="ud-suspension-header">
-            <i class="fas fa-ban"></i>
+            <i class="fas fa-ban" />
             <span>Jugador suspendido</span>
           </div>
-          <p class="ud-suspension-reason">{{ detail.security.active_suspension.reason }}</p>
+          <p class="ud-suspension-reason">
+            {{ detail.security.active_suspension.reason }}
+          </p>
           <p class="ud-suspension-meta">
             {{ detail.security.active_suspension.origin === 'anti_cheat' ? 'Automática (anti-cheat)' : 'Manual' }}
             · {{ detail.security.active_suspension.created_at }}
-            <template v-if="detail.security.active_suspension.suspended_by"> · por {{ detail.security.active_suspension.suspended_by }}</template>
+            <template v-if="detail.security.active_suspension.suspended_by">
+              · por {{ detail.security.active_suspension.suspended_by }}
+            </template>
           </p>
           <button
             class="btn btn-sm btn-success mt-2"
             :disabled="resolvingSuspension"
             @click="handleResolveSuspension(detail.security.active_suspension.id)"
           >
-            <span v-if="resolvingSuspension" class="spinner-border spinner-border-sm me-1"></span>
-            <template v-else><i class="fas fa-unlock mr-1"></i>Resolver suspensión</template>
+            <span v-if="resolvingSuspension" class="spinner-border spinner-border-sm me-1" />
+            <template v-else>
+              <i class="fas fa-unlock mr-1" />Resolver suspensión
+            </template>
           </button>
         </div>
         <div v-else class="ud-suspend-manual">
-          <p class="text-muted small mb-0">Sin suspensiones activas.</p>
+          <p class="text-muted small mb-0">
+            Sin suspensiones activas.
+          </p>
           <button
             class="btn btn-sm btn-outline-danger"
             :disabled="suspendingManually"
             @click="handleSuspendManually"
           >
-            <span v-if="suspendingManually" class="spinner-border spinner-border-sm me-1"></span>
-            <template v-else><i class="fas fa-ban mr-1"></i>Suspender manualmente</template>
+            <span v-if="suspendingManually" class="spinner-border spinner-border-sm me-1" />
+            <template v-else>
+              <i class="fas fa-ban mr-1" />Suspender manualmente
+            </template>
           </button>
         </div>
 
         <div v-if="detail.security.recent_flags_count > 0" class="ud-flags">
           <button class="ud-flags-toggle" @click="toggleFlagsDetail">
-            <i class="fas fa-flag mr-1"></i>{{ detail.security.recent_flags_count }} señal{{ detail.security.recent_flags_count === 1 ? '' : 'es' }} anti-cheat reciente{{ detail.security.recent_flags_count === 1 ? '' : 's' }}
-            <i class="fas ml-1" :class="showFlagsDetail ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+            <i class="fas fa-flag mr-1" />{{ detail.security.recent_flags_count }} señal{{ detail.security.recent_flags_count === 1 ? '' : 'es' }} anti-cheat reciente{{ detail.security.recent_flags_count === 1 ? '' : 's' }}
+            <i class="fas ml-1" :class="showFlagsDetail ? 'fa-chevron-up' : 'fa-chevron-down'" />
           </button>
 
           <div v-if="showFlagsDetail" class="ud-flags-detail">
             <div v-if="loadingFlags && !flags?.length" class="ud-flags-loading">
-              <div class="spinner-border spinner-border-sm me-2"></div>Cargando señales...
+              <div class="spinner-border spinner-border-sm me-2" />Cargando señales...
             </div>
             <ul v-else-if="flags?.length" class="ud-movement-list">
               <li v-for="flag in flags" :key="flag.id" class="ud-movement-item">
@@ -399,15 +449,19 @@ function formatEventLabel(event: string): string {
                 <span class="ud-flag-severity">Sev. {{ flag.severity }}</span>
               </li>
             </ul>
-            <p v-else class="text-muted small mb-0">Sin señales registradas.</p>
+            <p v-else class="text-muted small mb-0">
+              Sin señales registradas.
+            </p>
             <button
               v-if="hasMoreFlags"
               class="btn btn-sm btn-link ud-audit-more"
               :disabled="loadingFlags"
               @click="$emit('load-more-flags')"
             >
-              <span v-if="loadingFlags" class="spinner-border spinner-border-sm me-1"></span>
-              <template v-else>Cargar más</template>
+              <span v-if="loadingFlags" class="spinner-border spinner-border-sm me-1" />
+              <template v-else>
+                Cargar más
+              </template>
             </button>
           </div>
         </div>
@@ -416,35 +470,43 @@ function formatEventLabel(event: string): string {
       <!-- Actividad reciente -->
       <div class="ud-section">
         <div class="ud-section-header">
-          <h4 class="ud-section-title mb-0"><i class="fas fa-history mr-2"></i>Actividad reciente</h4>
+          <h4 class="ud-section-title mb-0">
+            <i class="fas fa-history mr-2" />Actividad reciente
+          </h4>
           <button class="btn btn-sm btn-link p-0" @click="$emit('view-full-history', detail.id)">
-            Ver historial completo <i class="fas fa-arrow-right ml-1"></i>
+            Ver historial completo <i class="fas fa-arrow-right ml-1" />
           </button>
         </div>
         <ul v-if="detail.recent_audits.length" class="ud-audit-list">
           <li v-for="audit in detail.recent_audits" :key="audit.id" class="ud-audit-item">
-            <span class="ud-audit-icon"><i class="fas" :class="eventIcon[audit.event] ?? 'fa-circle-dot'"></i></span>
+            <span class="ud-audit-icon"><i class="fas" :class="eventIcon[audit.event] ?? 'fa-circle-dot'" /></span>
             <span class="ud-audit-body">
               <span class="ud-audit-event">{{ formatEventLabel(audit.event) }}</span>
               <span class="ud-audit-meta">{{ audit.actor }} · {{ audit.date }}</span>
             </span>
           </li>
         </ul>
-        <p v-else class="text-muted small mb-0">Sin actividad registrada.</p>
+        <p v-else class="text-muted small mb-0">
+          Sin actividad registrada.
+        </p>
         <button
           v-if="detail.has_more_audits"
           class="btn btn-sm btn-link ud-audit-more"
           :disabled="loadingMoreAudits"
           @click="$emit('load-more-audits')"
         >
-          <span v-if="loadingMoreAudits" class="spinner-border spinner-border-sm me-1"></span>
-          <template v-else>Cargar más</template>
+          <span v-if="loadingMoreAudits" class="spinner-border spinner-border-sm me-1" />
+          <template v-else>
+            Cargar más
+          </template>
         </button>
       </div>
     </div>
 
     <template #footer>
-      <button type="button" class="ud-close-btn" @click="$emit('update:modelValue', false)">Cerrar</button>
+      <button type="button" class="ud-close-btn" @click="$emit('update:modelValue', false)">
+        Cerrar
+      </button>
     </template>
   </Modal>
 </template>

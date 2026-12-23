@@ -11,6 +11,12 @@ class UserSuspension extends Model
 {
     use SnowflakeId;
 
+    /** Resultado al resolver una suspensión (mide los falsos positivos del anti-cheat). */
+    public const OUTCOMES = [
+        'confirmed' => 'Confirmada (trampa o fraude)',
+        'false_positive' => 'Falso positivo',
+        'other' => 'Otro',
+    ];
     public const ORIGIN_ANTI_CHEAT = 'anti_cheat';
     public const ORIGIN_MANUAL_ADMIN = 'manual_admin';
 
@@ -29,7 +35,7 @@ class UserSuspension extends Model
     protected $fillable = [
         'user_id', 'origin', 'reason', 'notes', 'triggering_flag_id',
         'suspended_by_user_id', 'expires_at', 'resolved_at',
-        'resolved_by_user_id', 'resolution_notes',
+        'resolved_by_user_id', 'resolution_notes', 'outcome',
     ];
 
     protected $table = 'user_suspensions';
@@ -48,11 +54,12 @@ class UserSuspension extends Model
      * ExpireUserSuspensionsCommand) — resolved_by_user_id queda null, el
      * frontend debe mostrar "Automático (expiración)" en ese caso.
      */
-    public function resolve(?User $admin, string $notes) : bool
+    public function resolve(?User $admin, string $notes, ?string $outcome = null) : bool
     {
         $this->resolved_at = now();
         $this->resolved_by_user_id = $admin?->id;
         $this->resolution_notes = $notes;
+        $this->outcome = $outcome !== null && array_key_exists($outcome, self::OUTCOMES) ? $outcome : null;
         $saved = $this->save();
 
         $hasOtherActive = self::where('user_id', $this->user_id)
