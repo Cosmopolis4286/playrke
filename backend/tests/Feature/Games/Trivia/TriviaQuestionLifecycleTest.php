@@ -108,6 +108,23 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertNotNull($row->question_duration_ms);
     }
 
+    public function test_power_up_use_is_recorded_for_metrics() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        \App\Models\Games\Trivia\TriviaParticipant::where('room_id', $this->room->id)->where('user_id', (string) $this->players[0]->id)
+            ->update(['power_ups' => ['fifty_fifty' => 1], 'power_ups_used' => []]);
+
+        $this->actingAs($this->players[0])
+            ->postJson(route('trivia-games.game.power-up', $this->gameId), ['type' => 'fifty_fifty'])->assertOk();
+
+        $use = \Illuminate\Support\Facades\DB::connection('pgsql_trivia')->table('trivia_powerup_uses')->where('game_id', $this->gameId)->first();
+        $this->assertNotNull($use);
+        $this->assertSame('fifty_fifty', $use->type);
+        $this->assertSame('free', $use->source);
+        $this->assertSame($questionId, (string) $use->question_id);
+        $this->assertSame((string) $this->players[0]->id, (string) $use->user_id);
+    }
+
     public function test_answers_and_power_ups_are_rejected_once_the_question_is_closed() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];

@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 import backendClient from '@js/plugins/axios'
 import type {
-  TriviaDisputesMetrics, TriviaEconomyMetrics, TriviaFunnelMetrics, TriviaQuestionsMetrics
+  TriviaAntiCheatMetrics, TriviaDifficultyMetrics, TriviaDisputesMetrics, TriviaEconomyMetrics, TriviaFunnelMetrics,
+  TriviaPowerUpsMetrics, TriviaQuestionsMetrics, TriviaRetentionMetrics
 } from '@js/types/games/trivia/metrics'
 
 /** Métricas de Trivia: cada bloque se carga por separado y falla sin ocultar a los demás. */
@@ -10,8 +11,15 @@ export function useTriviaMetrics() {
   const funnel = ref<TriviaFunnelMetrics | null>(null)
   const economy = ref<TriviaEconomyMetrics | null>(null)
   const disputes = ref<TriviaDisputesMetrics | null>(null)
+  const powerups = ref<TriviaPowerUpsMetrics | null>(null)
+  const retention = ref<TriviaRetentionMetrics | null>(null)
+  const anticheat = ref<TriviaAntiCheatMetrics | null>(null)
+  const difficulty = ref<TriviaDifficultyMetrics | null>(null)
   const loading = ref(false)
-  const errors = ref<Record<string, string | null>>({ questions: null, funnel: null, economy: null, disputes: null })
+  const errors = ref<Record<string, string | null>>({
+    questions: null, funnel: null, economy: null, disputes: null,
+    powerups: null, retention: null, anticheat: null, difficulty: null
+  })
 
   async function fetchOne<T>(name: string, target: { value: T | null }, from: string, to: string): Promise<void> {
     try {
@@ -29,10 +37,14 @@ export function useTriviaMetrics() {
       fetchOne('questions', questions, from, to),
       fetchOne('funnel', funnel, from, to),
       fetchOne('economy', economy, from, to),
-      fetchOne('disputes', disputes, from, to)
+      fetchOne('disputes', disputes, from, to),
+      fetchOne('powerups', powerups, from, to),
+      fetchOne('retention', retention, from, to),
+      fetchOne('anticheat', anticheat, from, to),
+      fetchOne('difficulty', difficulty, from, to)
     ])
     loading.value = false
   }
 
-  return { questions, funnel, economy, disputes, loading, errors, load }
+  return { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, loading, errors, load }
 }

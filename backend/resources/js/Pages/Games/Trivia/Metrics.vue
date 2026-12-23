@@ -1,6 +1,10 @@
 <script setup lang="ts">
 /** Métricas de Trivia: banco de preguntas, embudo y abandono, economía por sala y disputas de premios. */
 import { computed, onMounted, ref } from 'vue'
+import AntiCheatBlock from '@js/Components/games/Trivia/Metrics/AntiCheatBlock.vue'
+import DifficultyBlock from '@js/Components/games/Trivia/Metrics/DifficultyBlock.vue'
+import PowerUpsBlock from '@js/Components/games/Trivia/Metrics/PowerUpsBlock.vue'
+import RetentionBlock from '@js/Components/games/Trivia/Metrics/RetentionBlock.vue'
 import { useTriviaMetrics } from '@js/composables/games/trivia/useTriviaMetrics'
 import type { QuestionFlag } from '@js/types/games/trivia/metrics'
 
@@ -11,7 +15,7 @@ const from = ref(iso(new Date(Date.now() - 29 * 86400000)))
 const to = ref(iso(new Date()))
 const invalidRange = computed(() => !!from.value && !!to.value && from.value > to.value)
 
-const { questions, funnel, economy, disputes, loading, errors, load } = useTriviaMetrics()
+const { questions, funnel, economy, disputes, powerups, retention, anticheat, difficulty, loading, errors, load } = useTriviaMetrics()
 const reload = (): Promise<void> => (invalidRange.value ? Promise.resolve() : load(from.value, to.value))
 
 const pct = (n: number | null | undefined): string => (n === null || n === undefined ? '—' : `${n}%`)
@@ -402,6 +406,11 @@ onMounted(reload)
           </template>
         </div>
       </div>
+
+      <RetentionBlock :data="retention" :error="errors.retention" />
+      <PowerUpsBlock :data="powerups" :error="errors.powerups" />
+      <DifficultyBlock :data="difficulty" :error="errors.difficulty" />
+      <AntiCheatBlock :data="anticheat" :error="errors.anticheat" />
     </template>
   </div>
 </template>

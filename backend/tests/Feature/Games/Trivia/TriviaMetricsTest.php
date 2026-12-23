@@ -137,11 +137,110 @@ class TriviaMetricsTest extends TestCase
         $this->assertSame('wrong_answer_key', $res->json('by_code.0.code'));
     }
 
+
+    #[Test]
+    public function los_powerups_miden_uso_origen_y_acierto_en_la_pregunta() : void
+    {
+        $q = TriviaQuestion::create(['question_text' => 'Q', 'options' => ['A', 'B', 'C', 'D'], 'correct_option_index' => 0, 'is_active' => true]);
+        $room = $this->room();
+        $game = TriviaGame::create(['room_id' => $room->id, 'game_code' => 'PU' . strtoupper(substr(uniqid(), -4)), 'status' => 'finished', 'total_questions' => 1, 'time_per_question' => 15, 'player_count' => 2]);
+        $pg = DB::connection('pgsql_trivia');
+        foreach (['1' => true, '2' => false] as $uid => $correct) {
+            TriviaParticipant::create(['room_id' => $room->id, 'user_id' => $uid, 'status' => $correct ? 'winner' : 'playing', 'prize_won' => $correct ? 5 : 0]);
+            $pg->table('trivia_answers')->insert([
+                'id' => TriviaGame::generateSnowflakeId(), 'game_id' => $game->id, 'player_id' => $uid, 'question_id' => $q->id,
+                'selected_option_index' => $correct ? 0 : 1, 'is_correct' => $correct, 'points_earned' => 0, 'response_time_ms' => 1500,
+                'is_late' => false, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $pg->table('trivia_powerup_uses')->insert([
+            ['id' => TriviaGame::generateSnowflakeId(), 'game_id' => $game->id, 'room_id' => $room->id, 'user_id' => '1', 'question_id' => $q->id, 'type' => 'fifty_fifty', 'source' => 'free', 'created_at' => now()],
+            ['id' => TriviaGame::generateSnowflakeId(), 'game_id' => $game->id, 'room_id' => $room->id, 'user_id' => '1', 'question_id' => $q->id, 'type' => 'double_points', 'source' => 'ticket', 'created_at' => now()],
+        ]);
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/powerups')->assertOk();
+        $this->assertSame(2, $res->json('total_uses'));
+        $this->assertEquals(50.0, $res->json('ticket_pct'));
+        $fifty = collect($res->json('by_type'))->firstWhere('type', 'fifty_fifty');
+        $this->assertEquals(100.0, $fifty['correct_pct']);
+        $this->assertEquals(50.0, $fifty['lift_pts']);
+        $this->assertSame(1, $res->json('players_vs_winners.used.players'));
+        $this->assertEquals(100.0, $res->json('players_vs_winners.used.win_pct'));
+        $this->assertEquals(0.0, $res->json('players_vs_winners.not_used.win_pct'));
+    }
+
+    #[Test]
+    public function la_retencion_cuenta_jugadores_nuevos_y_si_volvieron() : void
+    {
+        $r1 = $this->room();
+        $r2 = $this->room();
+        $mk = fn (string $uid, TriviaRoom $room, $at, float $paid = 0) => tap(TriviaParticipant::create(['room_id' => $room->id, 'user_id' => $uid, 'status' => 'playing', 'paid_amount_usd' => $paid]),
+            fn ($p) => DB::connection('pgsql_trivia')->table('trivia_participants')->where('id', $p->id)->update(['created_at' => $at]));
+        $mk('10', $r1, now()->subDays(20), 2);   // vuelve a los 3 días
+        $mk('10', $r2, now()->subDays(17));
+        $mk('11', $r1, now()->subDays(20));      // nunca vuelve
+        $mk('12', $r1, now()->subDays(2));       // aún no cumple los 7 días
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/retention?from=' . now()->subDays(30)->toDateString())->assertOk();
+        $this->assertSame(3, $res->json('totals.new_players'));
+        $this->assertSame(2, $res->json('totals.d7.eligible'));
+        $this->assertSame(1, $res->json('totals.d7.returned'));
+        $this->assertEquals(50.0, $res->json('totals.d7.pct'));
+        $this->assertEquals(33.3, $res->json('totals.paid_first_pct'));
+    }
+
+    #[Test]
+    public function el_anticheat_de_trivia_resume_senales_y_jugadores_sospechosos() : void
+    {
+        $u = User::factory()->create();
+        DB::table('anti_cheat_flags')->insert([
+            'id' => \App\Models\Role::generateSnowflakeId(), 'user_id' => $u->id, 'game_slug' => 'trivia', 'game_id' => 'g1', 'signal_type' => 'INSTANT_RESPONSE',
+            'severity' => 3, 'triggered_suspension' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('anti_cheat_flags')->insert([
+            'id' => \App\Models\Role::generateSnowflakeId(), 'user_id' => $u->id, 'game_slug' => 'bingo', 'game_id' => 'g2', 'signal_type' => 'OTHER',
+            'severity' => 1, 'triggered_suspension' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $q = TriviaQuestion::create(['question_text' => 'Q', 'options' => ['A', 'B', 'C', 'D'], 'correct_option_index' => 0, 'is_active' => true]);
+        $room = $this->room(['status' => 'playing']);
+        $games = [];
+        for ($g = 0; $g < 3; $g++) {
+            $games[] = (string) TriviaGame::create(['room_id' => $room->id, 'game_code' => 'AC' . $g . strtoupper(substr(uniqid(), -4)), 'status' => 'finished', 'total_questions' => 1, 'time_per_question' => 15, 'player_count' => 1])->id;
+        }
+        $rows = [];
+        for ($i = 0; $i < 21; $i++) {
+            $rows[] = ['id' => TriviaGame::generateSnowflakeId(), 'game_id' => $games[$i % 3], 'player_id' => (string) $u->id, 'question_id' => $q->id . '',
+                'selected_option_index' => 0, 'is_correct' => true, 'points_earned' => 100, 'response_time_ms' => 600, 'is_late' => false, 'created_at' => now(), 'updated_at' => now()];
+            // la clave única exige pregunta distinta por partida
+            $rows[$i]['question_id'] = TriviaQuestion::create(['question_text' => "Q{$i}", 'options' => ['A', 'B'], 'correct_option_index' => 0, 'is_active' => true])->id;
+        }
+        DB::connection('pgsql_trivia')->table('trivia_answers')->insert($rows);
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/anticheat')->assertOk();
+        $this->assertSame(1, $res->json('flags.total'));
+        $this->assertSame('INSTANT_RESPONSE', $res->json('flags.by_signal.0.signal'));
+        $this->assertSame($u->username, $res->json('fast_accurate_players.0.username'));
+        $this->assertEquals(100.0, $res->json('fast_accurate_players.0.correct_pct'));
+    }
+
+    #[Test]
+    public function la_dificultad_real_contrasta_con_la_declarada() : void
+    {
+        $q = TriviaQuestion::create(['question_text' => 'Dice ser difícil', 'options' => ['A', 'B', 'C', 'D'], 'correct_option_index' => 0, 'is_active' => true, 'category' => 'Ciencia', 'difficulty' => 'hard']);
+        $this->answers((string) $q->id, 40, 0, true);
+
+        $res = $this->actingAs($this->admin())->getJson('/trivia/metrics/difficulty')->assertOk();
+        $this->assertSame(1, $res->json('mismatch_count'));
+        $this->assertSame('hard', $res->json('mismatches.0.declared'));
+        $this->assertSame('easy', $res->json('mismatches.0.real'));
+        $this->assertSame('Ciencia', $res->json('matrix.0.category'));
+    }
+
     #[Test]
     public function los_jugadores_no_acceden_a_las_metricas_de_gestion() : void
     {
         $player = User::factory()->create();
-        foreach (['questions', 'funnel', 'economy', 'disputes'] as $ep) {
+        foreach (['questions', 'funnel', 'economy', 'disputes', 'powerups', 'retention', 'anticheat', 'difficulty'] as $ep) {
             $this->actingAs($player)->getJson("/trivia/metrics/{$ep}")->assertStatus(403);
         }
     }
