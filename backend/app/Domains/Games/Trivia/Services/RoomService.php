@@ -480,12 +480,23 @@ class RoomService implements RoomServiceInterface
      */
     public function updateRoomConfig(string $roomId, array $config) : RoomDTO
     {
-        $room = TriviaRoom::findOrFail($roomId);
+        // La sala se bloquea mientras se edita: una inscripción o un inicio simultáneos esperan a que termine
+        // y ven la configuración ya guardada (y el estado real) en vez de una a medias.
+        return DB::connection('pgsql_trivia')->transaction(fn () => $this->applyRoomConfig($roomId, $config));
+    }
+
+    private function applyRoomConfig(string $roomId, array $config) : RoomDTO
+    {
+        $room = TriviaRoom::lockForUpdate()->findOrFail($roomId);
 
         // Solo permitir si está en espera
         if ($room->status !== 'waiting') {
             throw TriviaRoomException::notEditableWhileActive();
         }
+
+        $enrolled = (int) DB::connection('pgsql_trivia')->table('trivia_participants')
+            ->where('room_id', (string) $room->id)->whereNull('deleted_at')->where('status', '!=', 'abandoned')->count();
+        $this->assertEconomyUnchangedWithEnrolledPlayers($room, $config, $enrolled);
 
         // Reglas efectivas tras la actualización: lo que llega, o lo que ya tiene la sala.
         $ruleset = isset($config['ruleset'])
@@ -575,6 +586,58 @@ class RoomService implements RoomServiceInterface
     }
 
     /**
+     * Con jugadores ya inscritos (y su entrada pagada) la economía de la sala queda fija: cambiar cuota, moneda,
+     * reparto o equipos después de que pagaron cambia lo que aceptaron. Solo se permite lo que no los perjudica:
+     * subir el premio o bajar la comisión de la plataforma.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function assertEconomyUnchangedWithEnrolledPlayers(TriviaRoom $room, array $config, int $enrolled) : void
+    {
+        if ($enrolled === 0) {
+            return;
+        }
+
+        $locked = [
+            'entry_fee' => 'la cuota de entrada', 'entry_currency_id' => 'la moneda de entrada',
+            'fee_by_currency' => 'las cuotas por moneda', 'prize_type' => 'el tipo de premio',
+            'prize_currency_id' => 'la moneda del premio', 'prize_model' => 'el modelo de premio',
+            'prize_payouts' => 'el reparto del premio', 'teams_config' => 'los equipos',
+        ];
+        $changed = [];
+        foreach ($locked as $field => $label) {
+            // prize_payouts llega null cuando el formulario no lo envía (modelo garantizado): no es un cambio.
+            if ($field === 'prize_payouts' && ($config[$field] ?? null) === null) {
+                continue;
+            }
+            if (array_key_exists($field, $config) && $this->canonical($config[$field]) !== $this->canonical($room->{$field})) {
+                $changed[] = $label;
+            }
+        }
+
+        // Solo se aceptan cambios a favor de los inscritos: más premio o menos comisión.
+        foreach (['prize_amount' => 'el premio', 'sponsor_prize' => 'el premio del patrocinador'] as $field => $label) {
+            if (array_key_exists($field, $config) && (float) $config[$field] < (float) $room->{$field} - 0.00000001) {
+                $changed[] = "{$label} (solo se puede subir)";
+            }
+        }
+        if (array_key_exists('platform_rake_percent', $config) && (float) $config['platform_rake_percent'] > (float) $room->platform_rake_percent + 0.00000001) {
+            $changed[] = 'la comisión de la plataforma (solo se puede bajar)';
+        }
+        if (isset($config['ruleset']) && $this->resolveRuleset($config['ruleset'])->value !== ($room->isBattle() ? TriviaRuleset::BATTLE->value : TriviaRuleset::CLASSIC->value)) {
+            $changed[] = 'las reglas del juego';
+        }
+
+        if ($changed !== []) {
+            throw TriviaRoomException::economyLockedWithPlayers($enrolled, $changed);
+        }
+
+        if (isset($config['max_players']) && (int) $config['max_players'] < $enrolled) {
+            throw TriviaRoomException::maxPlayersBelowEnrolled($enrolled);
+        }
+    }
+
+    /**
      * Battle no admite dinero: sin cuota, premio ni sponsor, y solo si está
      * activado en el entorno. Classic no tiene restricciones nuevas.
      */
@@ -597,6 +660,25 @@ class RoomService implements RoomServiceInterface
             || ! empty($config['prize_payouts'])) {
             throw TriviaRoomException::battleMustBeFree();
         }
+    }
+
+    /** Forma comparable de un valor de configuración (números como tales, mapas sin importar el orden). */
+    private function canonical(mixed $value) : string
+    {
+        $normalize = function(mixed $v) use (&$normalize) {
+            if (is_array($v)) {
+                $v = array_map($normalize, $v);
+                if (! array_is_list($v)) {
+                    ksort($v);
+                }
+
+                return $v;
+            }
+
+            return is_numeric($v) ? round((float) $v, 8) : ($v === '' ? null : $v);
+        };
+
+        return json_encode($normalize($value instanceof \Illuminate\Contracts\Support\Arrayable ? $value->toArray() : $value));
     }
 
     /**

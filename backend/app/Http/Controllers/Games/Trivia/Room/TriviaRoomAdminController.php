@@ -119,6 +119,9 @@ final class TriviaRoomAdminController extends Controller
 
         return Inertia::render('Games/Trivia/Admin/RoomsEdit', [
             'room' => $room,
+            // Con inscritos la economía (cuotas, monedas, reparto, equipos) queda fija: el aviso evita el rechazo al guardar.
+            'enrolledPlayers' => (int) DB::connection('pgsql_trivia')->table('trivia_participants')
+                ->where('room_id', (string) $room->id)->whereNull('deleted_at')->where('status', '!=', 'abandoned')->count(),
             'gameModes' => $this->availableGameModes(),
             'categories' => $this->availableCategories(),
             'currencies' => $this->availableCurrencies(),

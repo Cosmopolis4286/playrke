@@ -20,6 +20,7 @@ const props = defineProps({
   categories: Array as () => string[],
   currencies: { type: Array as () => Currency[], default: () => [] },
   battleEnabled: { type: Boolean, default: false },
+  enrolledPlayers: { type: Number, default: 0 },
   errors: Object
 })
 
@@ -222,6 +223,13 @@ const submit = () => {
               <p v-if="form.errors.category" class="mt-1 text-sm text-red-600">
                 {{ form.errors.category }}
               </p>
+            </div>
+
+            <div v-if="enrolledPlayers > 0" class="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+              Ya hay {{ enrolledPlayers }} jugador(es) inscrito(s). Para no cambiarles lo que aceptaron al pagar,
+              no se puede modificar la cuota, la moneda, el modelo ni el reparto del premio, los equipos ni las reglas;
+              sí puedes subir el premio, bajar la comisión o ampliar el máximo de jugadores.
+              Si necesitas otro cambio, cierra la sala (se reembolsa a todos) y crea una nueva.
             </div>
 
             <RoomVisibilityField v-model="form.visibility" :changes-code="!wasPrivate" />
