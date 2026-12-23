@@ -137,10 +137,13 @@ final class KycAdminController extends Controller
     {
         $this->authorize('manage', KycPolicy::class);
 
-        $request->validate(['reason' => 'required|string|max:500']);
+        $request->validate([
+            'reason' => 'required|string|max:500',
+            'reason_code' => 'nullable|string|in:' . implode(',', array_keys(KycDocument::REJECTION_CODES)),
+        ]);
 
         return $this->handleServiceJson(function() use ($document, $request) {
-            $this->service->reject($document, $request->input('reason'));
+            $this->service->reject($document, $request->input('reason'), $request->input('reason_code'));
 
             return ['message' => 'Documento rechazado.'];
         });

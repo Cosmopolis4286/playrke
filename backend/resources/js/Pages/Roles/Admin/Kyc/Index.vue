@@ -1,187 +1,199 @@
 <script setup lang="ts">
-  import { ref, computed, watch } from 'vue'
-  import Swal from 'sweetalert2'
+import { ref, computed, watch } from 'vue'
+import Swal from 'sweetalert2'
 
-  import TableWithFilterBridge from '@js/Components/Common/Table/TableWithFilterBridge.vue'
-  import PageHeader from '@/js/Components/Common/PageHeader/PageHeader.vue'
-  import StatTile from '@/js/Components/Common/StatTile/StatTile.vue'
-  import Modal from '@/js/Components/Common/Modal/Modal.vue'
+import TableWithFilterBridge from '@js/Components/Common/Table/TableWithFilterBridge.vue'
+import PageHeader from '@/js/Components/Common/PageHeader/PageHeader.vue'
+import StatTile from '@/js/Components/Common/StatTile/StatTile.vue'
+import Modal from '@/js/Components/Common/Modal/Modal.vue'
 
-  import { useAdminKyc } from '@/js/composables/roles/admin/kyc/useAdminKyc'
+import { useAdminKyc } from '@/js/composables/roles/admin/kyc/useAdminKyc'
 
-  import type { KycPageProps } from '@/js/types/roles/admin/kyc'
-  import type { TableFilterInterface } from '@/js/types/common/table/table-filter'
-  import type { ServerQuery } from '@/js/composables/common/table/useTableController'
-  import type { ExtraButton } from '@/js/types/common/table/extra-buttons'
+import { KYC_REJECTION_CODES } from '@/js/types/roles/admin/kyc'
+import type { KycPageProps } from '@/js/types/roles/admin/kyc'
+import type { TableFilterInterface } from '@/js/types/common/table/table-filter'
+import type { ServerQuery } from '@/js/composables/common/table/useTableController'
+import type { ExtraButton } from '@/js/types/common/table/extra-buttons'
 
-  /* -------------------------------------------------------------------------- */
-  /* Props                                                                       */
-  /* -------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Props                                                                       */
+/* -------------------------------------------------------------------------- */
 
-  const props = defineProps<KycPageProps>()
+const props = defineProps<KycPageProps>()
 
-  /* -------------------------------------------------------------------------- */
-  /* Composable                                                                  */
-  /* -------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Composable                                                                  */
+/* -------------------------------------------------------------------------- */
 
-  const {
-    loading, documents, stats, detail, detailLoading, approving, rejecting,
-    setInitialDocuments, setInitialStats, lastQuery, onQueryChange, fetchDetail, clearDetail, approve, reject,
-  } = useAdminKyc()
+const {
+  loading, documents, stats, detail, detailLoading, approving, rejecting,
+  setInitialDocuments, setInitialStats, lastQuery, onQueryChange, fetchDetail, clearDetail, approve, reject
+} = useAdminKyc()
 
-  setInitialDocuments(props.documents)
-  setInitialStats(props.stats)
+setInitialDocuments(props.documents)
+setInitialStats(props.stats)
 
-  /* -------------------------------------------------------------------------- */
-  /* Tabla                                                                       */
-  /* -------------------------------------------------------------------------- */
+/* -------------------------------------------------------------------------- */
+/* Tabla                                                                       */
+/* -------------------------------------------------------------------------- */
 
-  const rows = computed(() => documents.value.rows)
+const rows = computed(() => documents.value.rows)
 
-  const DOCUMENT_TYPE_LABELS: Record<string, string> = {
-    dni:               'Cédula',
-    passport:          'Pasaporte',
-    driving_license:   'Licencia de conducir',
-    residence_permit:  'Permiso de residencia',
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  dni: 'Cédula',
+  passport: 'Pasaporte',
+  driving_license: 'Licencia de conducir',
+  residence_permit: 'Permiso de residencia'
+}
+
+function documentTypeLabel(type: string): string {
+  return DOCUMENT_TYPE_LABELS[type] ?? type
+}
+
+const filters = computed<readonly TableFilterInterface[]>(() => [
+  {
+    key: 'status',
+    label: 'Estado',
+    options: [
+      { label: 'Pendientes',  value: 'pending' },
+      { label: 'Aprobados',   value: 'approved' },
+      { label: 'Rechazados',  value: 'rejected' },
+      { label: 'Todos',       value: 'all' }
+    ]
+  },
+  {
+    key: 'document_type',
+    label: 'Tipo de documento',
+    options: Object.entries(DOCUMENT_TYPE_LABELS).map(([value, label]) => ({ label, value }))
   }
+])
 
-  function documentTypeLabel(type: string): string {
-    return DOCUMENT_TYPE_LABELS[type] ?? type
+async function handleQueryChange(query: ServerQuery): Promise<void> {
+  await onQueryChange(query)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Export CSV                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function handleExport(): void {
+  const params = new URLSearchParams()
+  if (lastQuery.value.search) params.set('search', lastQuery.value.search)
+  if (lastQuery.value.filters.status) params.set('status', lastQuery.value.filters.status)
+  if (lastQuery.value.filters.document_type) params.set('document_type', lastQuery.value.filters.document_type)
+  window.location.href = `/admin/kyc/export?${params.toString()}`
+}
+
+const extraButtons: ExtraButton[] = [
+  {
+    icon: 'fas fa-file-csv',
+    class: 'btn-outline-secondary',
+    title: 'Exportar documentos filtrados a CSV',
+    onClick: handleExport
   }
+]
 
-  const filters = computed<readonly TableFilterInterface[]>(() => [
-    {
-      key:   'status',
-      label: 'Estado',
-      options: [
-        { label: 'Pendientes',  value: 'pending' },
-        { label: 'Aprobados',   value: 'approved' },
-        { label: 'Rechazados',  value: 'rejected' },
-        { label: 'Todos',       value: 'all' },
-      ],
-    },
-    {
-      key:   'document_type',
-      label: 'Tipo de documento',
-      options: Object.entries(DOCUMENT_TYPE_LABELS).map(([value, label]) => ({ label, value })),
-    },
-  ])
+/* -------------------------------------------------------------------------- */
+/* Detalle / revisión                                                          */
+/* -------------------------------------------------------------------------- */
 
-  async function handleQueryChange(query: ServerQuery): Promise<void> {
-    await onQueryChange(query)
-  }
+const showDetail = ref(false)
 
-  /* -------------------------------------------------------------------------- */
-  /* Export CSV                                                                  */
-  /* -------------------------------------------------------------------------- */
+async function openDetail(id: string): Promise<void> {
+  const ok = await fetchDetail(id)
+  if (ok) showDetail.value = true
+}
 
-  function handleExport(): void {
-    const params = new URLSearchParams()
-    if (lastQuery.value.search) params.set('search', lastQuery.value.search)
-    if (lastQuery.value.filters.status) params.set('status', lastQuery.value.filters.status)
-    if (lastQuery.value.filters.document_type) params.set('document_type', lastQuery.value.filters.document_type)
-    window.location.href = `/admin/kyc/export?${params.toString()}`
-  }
+watch(showDetail, isOpen => {
+  if (!isOpen) clearDetail()
+})
 
-  const extraButtons: ExtraButton[] = [
-    {
-      icon: 'fas fa-file-csv',
-      class: 'btn-outline-secondary',
-      title: 'Exportar documentos filtrados a CSV',
-      onClick: handleExport,
-    },
-  ]
-
-  /* -------------------------------------------------------------------------- */
-  /* Detalle / revisión                                                          */
-  /* -------------------------------------------------------------------------- */
-
-  const showDetail = ref(false)
-
-  async function openDetail(id: string): Promise<void> {
-    const ok = await fetchDetail(id)
-    if (ok) showDetail.value = true
-  }
-
-  watch(showDetail, isOpen => {
-    if (!isOpen) clearDetail()
+async function handleApprove(): Promise<void> {
+  if (!detail.value) return
+  const confirmed = await Swal.fire({
+    title: '¿Aprobar documento?',
+    html: `Se marcará a <b>${detail.value.user.full_name}</b> como verificado.`,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, aprobar',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#16a34a',
+    reverseButtons: true
   })
+  if (!confirmed.isConfirmed) return
 
-  async function handleApprove(): Promise<void> {
-    if (!detail.value) return
-    const confirmed = await Swal.fire({
-      title: '¿Aprobar documento?',
-      html: `Se marcará a <b>${detail.value.user.full_name}</b> como verificado.`,
-      icon: 'question',
-      showCancelButton: true,
-      confirmButtonText: 'Sí, aprobar',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#16a34a',
-      reverseButtons: true,
-    })
-    if (!confirmed.isConfirmed) return
+  const ok = await approve(detail.value.id)
+  if (ok) showDetail.value = false
+}
 
-    const ok = await approve(detail.value.id)
-    if (ok) showDetail.value = false
-  }
+async function handleReject(): Promise<void> {
+  if (!detail.value) return
+  const result = await Swal.fire({
+    title: 'Rechazar documento',
+    html:
+      `<select id="kyc-reject-code" class="swal2-select" style="display:flex;margin:0.5rem auto;width:80%">${
+        Object.entries(KYC_REJECTION_CODES).map(([code, label]) => `<option value="${code}">${label}</option>`).join('')
+      }</select>` +
+      `<textarea id="kyc-reject-reason" class="swal2-textarea" style="margin:0.5rem auto;width:80%" placeholder="Explica por qué se rechaza este documento..."></textarea>`,
+    focusConfirm: false,
+    preConfirm: () => {
+      const reason = (document.getElementById('kyc-reject-reason') as HTMLTextAreaElement | null)?.value.trim() ?? ''
+      const code = (document.getElementById('kyc-reject-code') as HTMLSelectElement | null)?.value ?? 'other'
+      if (!reason) {
+        Swal.showValidationMessage('El motivo es obligatorio')
+        return false
+      }
+      return { reason, code }
+    },
+    showCancelButton: true,
+    confirmButtonText: 'Rechazar',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#dc2626',
+    reverseButtons: true
+  })
+  if (!result.isConfirmed || !result.value) return
 
-  async function handleReject(): Promise<void> {
-    if (!detail.value) return
-    const result = await Swal.fire({
-      title: 'Rechazar documento',
-      input: 'textarea',
-      inputLabel: 'Motivo del rechazo',
-      inputPlaceholder: 'Explica por qué se rechaza este documento...',
-      inputValidator: (value) => (!value || !value.trim() ? 'El motivo es obligatorio' : undefined),
-      showCancelButton: true,
-      confirmButtonText: 'Rechazar',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#dc2626',
-      reverseButtons: true,
-    })
-    if (!result.isConfirmed || !result.value) return
+  const ok = await reject(detail.value.id, result.value.reason, result.value.code)
+  if (ok) showDetail.value = false
+}
 
-    const ok = await reject(detail.value.id, result.value.trim())
-    if (ok) showDetail.value = false
-  }
+const statusBadgeClass: Record<string, string> = {
+  pending: 'badge bg-warning text-dark',
+  approved: 'badge bg-success',
+  rejected: 'badge bg-danger'
+}
 
-  const statusBadgeClass: Record<string, string> = {
-    pending:  'badge bg-warning text-dark',
-    approved: 'badge bg-success',
-    rejected: 'badge bg-danger',
-  }
+const statusLabel: Record<string, string> = {
+  pending: 'Pendiente',
+  approved: 'Aprobado',
+  rejected: 'Rechazado'
+}
 
-  const statusLabel: Record<string, string> = {
-    pending:  'Pendiente',
-    approved: 'Aprobado',
-    rejected: 'Rechazado',
-  }
+const kycLevelLabel: Record<number, string> = {
+  0: 'Sin verificar',
+  1: 'Básico',
+  2: 'Completo'
+}
 
-  const kycLevelLabel: Record<number, string> = {
-    0: 'Sin verificar',
-    1: 'Básico',
-    2: 'Completo',
-  }
+function imageUrl(documentId: string, type: 'front' | 'back' | 'selfie'): string {
+  return `/admin/kyc/${documentId}/image/${type}`
+}
 
-  function imageUrl(documentId: string, type: 'front' | 'back' | 'selfie'): string {
-    return `/admin/kyc/${documentId}/image/${type}`
-  }
+/* -------------------------------------------------------------------------- */
+/* Lightbox de imágenes (zoom a pantalla completa)                             */
+/* -------------------------------------------------------------------------- */
 
-  /* -------------------------------------------------------------------------- */
-  /* Lightbox de imágenes (zoom a pantalla completa)                             */
-  /* -------------------------------------------------------------------------- */
+const lightboxUrl = ref<string | null>(null)
+const lightboxLabel = ref<string>('')
 
-  const lightboxUrl = ref<string | null>(null)
-  const lightboxLabel = ref<string>('')
+function openLightbox(documentId: string, type: 'front' | 'back' | 'selfie', label: string): void {
+  lightboxUrl.value = imageUrl(documentId, type)
+  lightboxLabel.value = label
+}
 
-  function openLightbox(documentId: string, type: 'front' | 'back' | 'selfie', label: string): void {
-    lightboxUrl.value = imageUrl(documentId, type)
-    lightboxLabel.value = label
-  }
-
-  function closeLightbox(): void {
-    lightboxUrl.value = null
-  }
+function closeLightbox(): void {
+  lightboxUrl.value = null
+}
 </script>
 
 <template>
@@ -196,10 +208,30 @@
   >
     <template #actions>
       <div class="kyc-stats">
-        <StatTile label="Pendientes" :value="stats.pending" icon="fa-hourglass-half" :variant="stats.pending > 0 ? 'warning' : 'default'" />
-        <StatTile label="Aprobados hoy" :value="stats.approved_today" icon="fa-check" variant="success" />
-        <StatTile label="Rechazados hoy" :value="stats.rejected_today" icon="fa-xmark" variant="danger" />
-        <StatTile label="Tasa de rechazo" :value="`${stats.rejection_rate}%`" icon="fa-chart-line" variant="info" />
+        <StatTile
+          label="Pendientes"
+          :value="stats.pending"
+          icon="fa-hourglass-half"
+          :variant="stats.pending > 0 ? 'warning' : 'default'"
+        />
+        <StatTile
+          label="Aprobados hoy"
+          :value="stats.approved_today"
+          icon="fa-check"
+          variant="success"
+        />
+        <StatTile
+          label="Rechazados hoy"
+          :value="stats.rejected_today"
+          icon="fa-xmark"
+          variant="danger"
+        />
+        <StatTile
+          label="Tasa de rechazo"
+          :value="`${stats.rejection_rate}%`"
+          icon="fa-chart-line"
+          variant="info"
+        />
       </div>
     </template>
   </PageHeader>
@@ -225,8 +257,12 @@
     <!-- Columna: Jugador -->
     <template #cell-player_name="{ row }">
       <div>
-        <div class="fw-semibold">{{ row.player_name }}</div>
-        <div class="text-muted small">@{{ row.player_username }}</div>
+        <div class="fw-semibold">
+          {{ row.player_name }}
+        </div>
+        <div class="text-muted small">
+          @{{ row.player_username }}
+        </div>
       </div>
     </template>
 
@@ -250,17 +286,22 @@
       <div class="d-flex align-items-center justify-content-between gap-2">
         <span>{{ value ?? '—' }}</span>
         <button class="btn btn-xs btn-outline-info" title="Revisar documento" @click="openDetail(row.id)">
-          <i class="fas fa-eye"></i>
+          <i class="fas fa-eye" />
         </button>
       </div>
     </template>
   </TableWithFilterBridge>
 
   <!-- Modal: Revisión de documento -->
-  <Modal v-model="showDetail" title="Revisión de documento KYC" icon="fa-id-card-clip" size="lg">
+  <Modal
+    v-model="showDetail"
+    title="Revisión de documento KYC"
+    icon="fa-id-card-clip"
+    size="lg"
+  >
     <template v-if="detailLoading">
       <div class="text-center py-4">
-        <i class="fas fa-spinner fa-spin fa-2x text-muted"></i>
+        <i class="fas fa-spinner fa-spin fa-2x text-muted" />
       </div>
     </template>
     <template v-else-if="detail">
@@ -306,7 +347,7 @@
       <!-- Alerta de contexto: historial de envíos previos del mismo jugador -->
       <div v-if="detail.history.length > 0" class="kyc-history-alert mb-3">
         <div class="kyc-history-header">
-          <i class="fas fa-clock-rotate-left me-2"></i>
+          <i class="fas fa-clock-rotate-left me-2" />
           Este jugador tiene {{ detail.history.length }} envío{{ detail.history.length === 1 ? '' : 's' }} previo{{ detail.history.length === 1 ? '' : 's' }}
         </div>
         <ul class="kyc-history-list">
@@ -323,36 +364,48 @@
         <div v-if="detail.has_front" class="col-md-4">
           <small class="text-muted d-block mb-1">Frente</small>
           <button type="button" class="kyc-doc-image-btn" @click="openLightbox(detail.id, 'front', 'Frente del documento')">
-            <img :src="imageUrl(detail.id, 'front')" class="kyc-doc-image" alt="Frente del documento" />
-            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus"></i></span>
+            <img :src="imageUrl(detail.id, 'front')" class="kyc-doc-image" alt="Frente del documento">
+            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus" /></span>
           </button>
         </div>
         <div v-if="detail.has_back" class="col-md-4">
           <small class="text-muted d-block mb-1">Reverso</small>
           <button type="button" class="kyc-doc-image-btn" @click="openLightbox(detail.id, 'back', 'Reverso del documento')">
-            <img :src="imageUrl(detail.id, 'back')" class="kyc-doc-image" alt="Reverso del documento" />
-            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus"></i></span>
+            <img :src="imageUrl(detail.id, 'back')" class="kyc-doc-image" alt="Reverso del documento">
+            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus" /></span>
           </button>
         </div>
         <div v-if="detail.has_selfie" class="col-md-4">
           <small class="text-muted d-block mb-1">Selfie</small>
           <button type="button" class="kyc-doc-image-btn" @click="openLightbox(detail.id, 'selfie', 'Selfie de verificación')">
-            <img :src="imageUrl(detail.id, 'selfie')" class="kyc-doc-image" alt="Selfie de verificación" />
-            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus"></i></span>
+            <img :src="imageUrl(detail.id, 'selfie')" class="kyc-doc-image" alt="Selfie de verificación">
+            <span class="kyc-doc-zoom-hint"><i class="fas fa-magnifying-glass-plus" /></span>
           </button>
         </div>
       </div>
     </template>
 
     <template v-if="detail?.status === 'pending'" #footer>
-      <button type="button" class="btn btn-outline-secondary" @click="showDetail = false">Cerrar</button>
-      <button type="button" class="btn btn-danger" :disabled="rejecting || approving" @click="handleReject">
-        <span v-if="rejecting" class="spinner-border spinner-border-sm me-1"></span>
-        <i v-else class="fas fa-times me-1"></i>Rechazar
+      <button type="button" class="btn btn-outline-secondary" @click="showDetail = false">
+        Cerrar
       </button>
-      <button type="button" class="btn btn-success" :disabled="approving || rejecting" @click="handleApprove">
-        <span v-if="approving" class="spinner-border spinner-border-sm me-1"></span>
-        <i v-else class="fas fa-check me-1"></i>Aprobar
+      <button
+        type="button"
+        class="btn btn-danger"
+        :disabled="rejecting || approving"
+        @click="handleReject"
+      >
+        <span v-if="rejecting" class="spinner-border spinner-border-sm me-1" />
+        <i v-else class="fas fa-times me-1" />Rechazar
+      </button>
+      <button
+        type="button"
+        class="btn btn-success"
+        :disabled="approving || rejecting"
+        @click="handleApprove"
+      >
+        <span v-if="approving" class="spinner-border spinner-border-sm me-1" />
+        <i v-else class="fas fa-check me-1" />Aprobar
       </button>
     </template>
   </Modal>
@@ -360,12 +413,19 @@
   <!-- Lightbox: zoom a pantalla completa de una imagen del documento -->
   <Teleport to="body">
     <div v-if="lightboxUrl" class="kyc-lightbox" @click.self="closeLightbox">
-      <button type="button" class="kyc-lightbox-close" title="Cerrar" @click="closeLightbox">
-        <i class="fas fa-times"></i>
+      <button
+        type="button"
+        class="kyc-lightbox-close"
+        title="Cerrar"
+        @click="closeLightbox"
+      >
+        <i class="fas fa-times" />
       </button>
       <figure class="kyc-lightbox-figure">
-        <img :src="lightboxUrl" :alt="lightboxLabel" class="kyc-lightbox-image" />
-        <figcaption class="kyc-lightbox-caption">{{ lightboxLabel }}</figcaption>
+        <img :src="lightboxUrl" :alt="lightboxLabel" class="kyc-lightbox-image">
+        <figcaption class="kyc-lightbox-caption">
+          {{ lightboxLabel }}
+        </figcaption>
       </figure>
     </div>
   </Teleport>

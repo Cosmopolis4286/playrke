@@ -59,9 +59,9 @@ final class AdminKycService
         ];
     }
 
-    public function reject(KycDocument $document, string $reason) : void
+    public function reject(KycDocument $document, string $reason, ?string $code = null) : void
     {
-        $this->kycService->reject($document, Auth::user(), $reason);
+        $this->kycService->reject($document, Auth::user(), $reason, $code);
     }
 
     public function show(KycDocument $document) : array

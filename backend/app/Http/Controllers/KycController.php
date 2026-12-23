@@ -31,10 +31,13 @@ class KycController extends Controller
     /** POST /kyc/{document}/reject  (admin) */
     public function reject(Request $request, KycDocument $document) : JsonResponse
     {
-        $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'reason_code' => ['nullable', 'string', 'in:' . implode(',', array_keys(\App\Models\KycDocument::REJECTION_CODES))],
+        ]);
 
         try {
-            $this->kycService->reject($document, $request->user(), $request->input('reason'));
+            $this->kycService->reject($document, $request->user(), $request->input('reason'), $request->input('reason_code'));
 
             return response()->json(['success' => true, 'message' => 'Documento rechazado.']);
         } catch (Throwable $e) {

@@ -45,13 +45,14 @@ final class KycService
     /**
      * Admin rechaza un documento → kyc_status = REJECTED, kyc_level no cambia.
      */
-    public function reject(KycDocument $document, User $admin, string $reason) : void
+    public function reject(KycDocument $document, User $admin, string $reason, ?string $code = null) : void
     {
         $user = User::findOrFail($document->user_id);
 
         $document->update([
             'status' => KycDocument::STATUS_REJECTED,
             'rejection_reason' => $reason,
+            'rejection_code' => array_key_exists((string) $code, KycDocument::REJECTION_CODES) ? $code : 'other',
             'reviewed_by' => (string) $admin->id,
             'reviewed_at' => now(),
         ]);
