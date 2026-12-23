@@ -40,12 +40,14 @@ export interface UseBingoGameEchoOptions {
   /** Reacción (emoji) de otro jugador de la sala; el payload no trae identidad. */
   onReaction?:       (e: { emoji: string }) => void
   /** Sala En Vivo: el presentador pausó/reanudó, envió un aviso o dejó de responder (auto). */
+  /** Sala En Vivo: el presentador deshizo la última bola (se equivocó). */
+  onNumberUndone?: (e: { number: number; remaining: number }) => void
   onPresenterUpdated?: (e: { status: 'live' | 'paused' | 'auto'; message?: string; stream?: string }) => void
 }
 
 const ROOM_EVENTS = [
   '.RoomUpdated', '.PlayerJoined', '.BingoNumberCalled', '.PlayersProgress',
-  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction', '.BingoPresenterUpdated'
+  '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction', '.BingoPresenterUpdated', '.BingoNumberUndone'
 ] as const
 
 export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
@@ -108,6 +110,12 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
         onNumberCalled(e)
         playNext()
       }
+    })
+
+    channel.listen('.BingoNumberUndone', (e: { number: number; remaining: number }) => {
+      // Sin esto la bola, si el presentador la vuelve a dar, se ignoraría por repetida.
+      calledNumbers.delete(e.number)
+      options.onNumberUndone?.(e)
     })
 
     channel.listen('.PlayersProgress', (e: { players: PlayerProgress[] }) => {

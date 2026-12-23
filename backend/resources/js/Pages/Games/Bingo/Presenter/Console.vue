@@ -71,6 +71,14 @@ async function confirmChip(): Promise<void> {
   if (!errorMessage.value) pendingChip.value = null
 }
 
+/** Deshace la última bola (el presentador se equivocó): se quita del tablero de todos. */
+async function undoLast(): Promise<void> {
+  const last = state.value.last
+  if (last === null || busy.value || finished.value) return
+  if (!window.confirm(`¿Deshacer la bola ${last}? Se quita del tablero de todos los jugadores.`)) return
+  await call('undo')
+}
+
 /** Publica (o quita, si está vacío) la transmisión que ven los jugadores. */
 async function saveStream(): Promise<void> {
   await call('stream', { url: streamUrl.value.trim() || null })
@@ -152,6 +160,13 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
               Reanudar
             </button>
           </div>
+          <button
+            class="btn btn-outline-danger btn-sm mt-3"
+            :disabled="busy || finished || state.last === null"
+            @click="undoLast"
+          >
+            Deshacer bola {{ state.last ?? '' }}
+          </button>
           <p v-if="state.paused" class="text-warning small mt-2 mb-0">
             Sorteo en pausa: los jugadores ven el aviso.
           </p>

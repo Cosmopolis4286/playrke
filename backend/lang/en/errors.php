@@ -172,6 +172,7 @@ return [
     'BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE' => 'The room is not open for calling balls (finished, cancelled or not opened).',
     'BINGO_ROOM_PRESENTER_INVALID_BALL' => 'That ball does not exist in this bingo variant.',
     'BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN' => 'That ball was already drawn this round.',
+    'BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO' => 'There is no ball to undo: none has been drawn yet or the round already has a winner.',
     'BINGO_ROOM_PRESENTER_BALL_PENDING' => 'A ball is on its way. Wait for it to be broadcast before giving the next one.',
     'BINGO_ROOM_PRESENTER_INVALID_STREAM' => 'The stream must be a YouTube, Twitch or Vimeo link.',
     'BINGO_CARD_SPECIAL_NOT_ALLOWED' => 'This room does not sell special cards.',

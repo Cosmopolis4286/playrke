@@ -73,11 +73,17 @@ final class BingoDrawService
      */
     private int $currentChipIndex = 0;
 
+    /** Quién pidió deshacer la bola (la deja awaitHostSignal para auditar en undoLastChip). */
+    private ?string $pendingUndoBy = null;
+
     /** Intervalo entre fichas (segundos) de la corrida activa — usado para calcular el TTL del cache de draw-state. */
     private int $currentInterval = 5;
 
     /** Cache de tasas de cambio activas resuelta por moneda durante la corrida actual. */
     private array $rateCache = [];
+
+    /** Valor que awaitHostSignal() devuelve cuando el presentador pidió deshacer la última bola. */
+    private const HOST_UNDO = -1;
 
     private static function heartbeatKey(string $roomId) : string
     {
@@ -860,6 +866,15 @@ final class BingoDrawService
                 return null;
             }
 
+            // Deshacer la última bola vale incluso en pausa. Antes de la primera bola no hay nada que deshacer.
+            if (is_array($undo = Cache::pull(BingoPresenterService::undoKey($roomId)))) {
+                if (! $first) {
+                    $this->pendingUndoBy = isset($undo['by']) ? (string) $undo['by'] : null;
+
+                    return self::HOST_UNDO;
+                }
+            }
+
             if (Cache::has(BingoPresenterService::pausedKey($roomId))) {
                 // En pausa no corre el reloj de inactividad.
                 $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
@@ -880,6 +895,57 @@ final class BingoDrawService
 
             usleep(300_000);
         }
+    }
+
+    /**
+     * Borra la última bola de la ronda (la pidió el presentador) y avisa a los clientes.
+     * Solo si la ronda aún no tiene premios; devuelve si se deshizo. La caché de
+     * draw-state queda con las bolas restantes para que un resync no la reponga.
+     *
+     * @param int[] $drawnSoFar
+     */
+    private function undoLastChip(BingoRoom $room, string $roundId, array $drawnSoFar) : bool
+    {
+        $by = $this->pendingUndoBy;
+        $this->pendingUndoBy = null;
+
+        if ($drawnSoFar === []) {
+            return false;
+        }
+
+        $last = DB::transaction(function() use ($roundId, $room) {
+            if (\App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists()) {
+                return null;
+            }
+            $draw = BingoDraw::where('room_id', (string) $room->id)->where('round_id', $roundId)
+                ->orderByDesc('time')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
+            $draw?->delete();
+
+            return $draw;
+        });
+
+        if (! $last) {
+            return false;
+        }
+
+        $chip = (int) $last->chip;
+        $remaining = array_slice($drawnSoFar, 0, -1);
+        Cache::put("bingo:draw-state:draw:{$room->id}:{$roundId}", $remaining, max($this->currentInterval + 2, 6));
+        $this->beatHeartbeat((string) $room->id);
+
+        try {
+            $this->broadcastReliably(new \App\Domains\Games\Bingo\Events\BingoNumberUndone($chip, (int) $room->id, count($remaining)));
+        } catch (Throwable $e) {
+            Log::warning('[BingoDrawService] No se pudo emitir el deshacer de la bola', ['room_id' => $room->id, 'chip' => $chip, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_PRESENTER_UNDO, 'presenter', "Bola {$chip} deshecha por el presentador", ['chip' => $chip, 'remaining' => count($remaining)], $by);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return true;
     }
 
     /** Marca de "sigo sorteando" del worker que tiene el lock (se renueva cada ficha). */
@@ -1523,6 +1589,7 @@ final class BingoDrawService
         $this->invalidateActiveCardsCache();
 
         $roomId = $room->id;
+        Cache::forget(BingoPresenterService::undoKey((string) $roomId)); // una señal vieja no debe deshacer nada
 
         // Asegurar que config esté cargada
         if (! $room->relationLoaded('config')) {
@@ -1851,6 +1918,16 @@ final class BingoDrawService
             }
 
             $this->currentChipIndex = $i;
+
+            if ($hostChip === self::HOST_UNDO) {
+                if ($this->undoLastChip($room, $roundId, $drawnSoFar)) {
+                    array_pop($drawnSoFar);
+                }
+                // La siguiente vuelta repite la posición de la bola deshecha.
+                $i = count($drawnSoFar) - 1;
+
+                continue;
+            }
 
             // Sorteo anulado por un superadmin mientras corría (voidStartedDraw):
             // no cantar más fichas ni declarar ganadores.

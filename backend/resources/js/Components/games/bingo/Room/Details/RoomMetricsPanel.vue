@@ -161,6 +161,10 @@ function day(value: string | null): string {
             <span class="detail-label">Avisos a los jugadores</span>
             <span class="detail-value">{{ stats.announcements_count }}</span>
           </div>
+          <div class="detail-item">
+            <span class="detail-label">Bolas deshechas</span>
+            <span class="detail-value">{{ stats.undone_balls ?? 0 }}</span>
+          </div>
         </div>
         <p class="text-muted small mt-2 mb-0">
           El número de espectadores del stream no está disponible: el video se incrusta desde YouTube, Twitch o Vimeo.

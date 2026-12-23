@@ -289,6 +289,7 @@ Route::middleware(['auth', 'verified'])
         Route::get('', 'console')->name('console');
         Route::get('state', 'state')->middleware('throttle:bingo-game-read')->name('state');
         Route::post('next', 'next')->middleware('throttle:60,1')->name('next');
+        Route::post('undo', 'undo')->middleware('throttle:20,1')->name('undo');
         Route::post('pause', 'pause')->middleware('throttle:60,1')->name('pause');
         Route::post('resume', 'resume')->middleware('throttle:60,1')->name('resume');
         Route::post('announce', 'announce')->middleware('throttle:30,1')->name('announce');

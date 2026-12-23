@@ -172,6 +172,7 @@ return [
     'BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE' => 'La sala no está abierta para cantar bolas (terminada, cancelada o sin abrir).',
     'BINGO_ROOM_PRESENTER_INVALID_BALL' => 'Esa bola no existe en esta variante de bingo.',
     'BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN' => 'Esa bola ya salió en esta ronda.',
+    'BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO' => 'No hay una bola que deshacer: aún no salió ninguna o la ronda ya tiene ganador.',
     'BINGO_ROOM_PRESENTER_BALL_PENDING' => 'Hay una bola en camino. Espera a que se emita antes de dar la siguiente.',
     'BINGO_ROOM_PRESENTER_INVALID_STREAM' => 'La transmisión debe ser un enlace de YouTube, Twitch o Vimeo.',
     'BINGO_CARD_SPECIAL_NOT_ALLOWED' => 'Esta sala no vende cartones especiales.',

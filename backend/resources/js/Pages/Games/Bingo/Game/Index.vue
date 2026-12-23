@@ -406,6 +406,10 @@ const { subscribe, unsubscribe, resetCalledNumbers, markNumbersAsSeen, isReconne
     flash(ballFlash, 600) // alineado con la duración de hero-enter (550ms) en DrawnBoard
     if (missedSome) resyncDrawState()
   },
+  onNumberUndone: (e) => {
+    // Reasignar (no mutar) por el mismo motivo que en onNumberCalled.
+    liveDrawn.value = liveDrawn.value.filter(n => n !== e.number)
+  },
   onPlayersProgress: (e) => { if (Array.isArray(e.players)) playersProgress.value = e.players },
   onGameStarted: ()  => {
     gameStarted.value = true

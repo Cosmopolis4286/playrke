@@ -37,6 +37,7 @@ final class BingoRoomStat extends Model
         'pauses_count' => 'integer',
         'paused_seconds' => 'integer',
         'announcements_count' => 'integer',
+        'undone_balls' => 'integer',
     ];
 
     protected $fillable = [
@@ -54,7 +55,7 @@ final class BingoRoomStat extends Model
         'calculated_at',
         'capacity_cards', 'occupancy_pct', 'buyers', 'new_players', 'returning_players',
         'avg_ticket_usd', 'bonus_used_usd', 'refunded_usd', 'surcharge_usd',
-        'host_balls', 'pauses_count', 'paused_seconds', 'announcements_count',
+        'host_balls', 'pauses_count', 'paused_seconds', 'announcements_count', 'undone_balls',
     ];
 
     protected $table = 'bingo_room_stats';

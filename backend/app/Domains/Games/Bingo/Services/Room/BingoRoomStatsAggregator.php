@@ -144,7 +144,7 @@ final class BingoRoomStatsAggregator
     {
         $events = DB::table('bingo_room_audits')
             ->where('room_id', $roomId)
-            ->whereIn('event', ['presenter_ball', 'presenter_paused', 'presenter_resumed', 'presenter_announce'])
+            ->whereIn('event', ['presenter_ball', 'presenter_paused', 'presenter_resumed', 'presenter_announce', 'presenter_undo'])
             ->orderBy('created_at')->orderBy('id')
             ->get(['event', 'created_at']);
 
@@ -167,6 +167,7 @@ final class BingoRoomStatsAggregator
             'pauses_count' => $events->where('event', 'presenter_paused')->count(),
             'paused_seconds' => $pausedSeconds,
             'announcements_count' => $events->where('event', 'presenter_announce')->count(),
+            'undone_balls' => $events->where('event', 'presenter_undo')->count(),
         ];
     }
 }

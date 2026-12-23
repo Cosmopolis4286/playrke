@@ -29,6 +29,7 @@ final class BingoRoomAuditLogger
     public const EVENT_PRESENTER_BALL = 'presenter_ball';
     public const EVENT_PRESENTER_PAUSED = 'presenter_paused';
     public const EVENT_PRESENTER_RESUMED = 'presenter_resumed';
+    public const EVENT_PRESENTER_UNDO = 'presenter_undo';
     public const EVENT_PRIZE_CANCELLED = 'prize_cancelled';
     public const EVENT_PRIZE_CREATED = 'prize_created';
     public const EVENT_PRIZE_PAYMENT_COMPLETED = 'prize_payment_completed';
