@@ -1,0 +1,258 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Enums\StopAnswerStatus;
+use App\Domains\Games\Stop\Enums\StopGameStatus;
+use App\Domains\Games\Stop\Enums\StopRoundStatus;
+use App\Domains\Games\Stop\Exceptions\StopException;
+use App\Domains\Games\Stop\Models\StopAnswer;
+use App\Domains\Games\Stop\Models\StopCategory;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
+use App\Domains\Games\Stop\Models\StopRound;
+use App\Domains\Games\Stop\ValueObjects\StopScoringRules;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Motor de una ronda de Stop, con el servidor como única autoridad del tiempo y
+ * del orden. Toda mutación de la ronda toma el bloqueo de su fila
+ * (`lockForUpdate`), así que dos ¡STOP! casi simultáneos tienen un único ganador
+ * y una respuesta tardía no se cuela durante el cierre. `$now` se inyecta para
+ * poder probar el reloj.
+ */
+final class StopRoundService
+{
+    public function __construct(
+        private readonly StopLetterPicker $letters,
+        private readonly StopAnswerValidator $validator,
+        private readonly StopRoundScorer $scorer,
+    ) {
+    }
+
+    /**
+     * Valida y puntúa la ronda una vez vencido su plazo (reloj o margen tras
+     * STOP). Idempotente: una segunda llamada devuelve el mismo resumen.
+     *
+     * @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int}
+     */
+    public function closeRound(string $roundId, ?CarbonInterface $now = null) : array
+    {
+        $now ??= now();
+
+        return DB::transaction(function() use ($roundId, $now) : array {
+            $round = StopRound::query()->lockForUpdate()->findOrFail($roundId);
+
+            if ($round->status === StopRoundStatus::CLOSED->value) {
+                return $this->summary($round);
+            }
+
+            $deadline = $round->status === StopRoundStatus::STOPPED->value ? $round->grace_ends_at : $round->ends_at;
+            if ($now->lt($deadline)) {
+                throw StopException::notYetClosable();
+            }
+
+            $game = StopGame::query()->findOrFail($round->game_id);
+            $room = StopRoom::query()->findOrFail($game->room_id);
+            $playerIds = StopPlayer::query()->where('game_id', $game->id)->pluck('user_id')->map(fn ($id) => (string) $id)->all();
+
+            $answers = StopAnswer::query()->where('round_id', $round->id)->get()->values();
+            $checked = [];
+            foreach ($answers as $index => $answer) {
+                $result = $this->validator->validate($round->letter, (string) $answer->category_id, $answer->normalized);
+                $checked[$index] = [
+                    'user_id' => (string) $answer->user_id,
+                    'category_id' => (string) $answer->category_id,
+                    'normalized' => $answer->normalized,
+                    'valid' => $result['status'] === StopAnswerStatus::VALID,
+                    'result' => $result,
+                ];
+            }
+
+            $stopper = $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null;
+            $scored = $this->scorer->score(
+                array_map(fn (array $c) => collect($c)->except('result')->all(), $checked),
+                array_map('strval', $round->category_ids),
+                $playerIds,
+                StopScoringRules::fromConfig($room->scoring),
+                $stopper,
+            );
+
+            foreach ($answers as $index => $answer) {
+                $answer->update([
+                    'status' => $checked[$index]['result']['status']->value,
+                    'reason' => $checked[$index]['result']['reason'],
+                    'points' => $scored['answers'][$index],
+                ]);
+            }
+
+            foreach ($scored['totals'] as $userId => $points) {
+                StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->increment('total_score', $points);
+            }
+
+            $round->update([
+                'status' => StopRoundStatus::CLOSED->value,
+                'closed_at' => $now,
+                'stop_adjustment' => $scored['stop_adjustment'],
+            ]);
+
+            return ['round_id' => (string) $round->id, 'totals' => $scored['totals'], 'stopper_id' => $stopper, 'stop_adjustment' => $scored['stop_adjustment']];
+        });
+    }
+
+    /** ¡STOP!: solo con todas las categorías llenas y solo el primero (orden estricto por bloqueo). */
+    public function pressStop(string $roundId, string $userId, ?CarbonInterface $now = null) : StopRound
+    {
+        $now ??= now();
+
+        return DB::transaction(function() use ($roundId, $userId, $now) : StopRound {
+            $round = StopRound::query()->lockForUpdate()->findOrFail($roundId);
+            $this->assertPlayer($round, $userId);
+
+            if ($round->status === StopRoundStatus::STOPPED->value) {
+                throw StopException::alreadyStopped();
+            }
+            if ($round->status !== StopRoundStatus::OPEN->value || ! $this->isAccepting($round, $now)) {
+                throw StopException::roundNotAccepting();
+            }
+
+            $filled = StopAnswer::query()->where('round_id', $round->id)->where('user_id', $userId)->count();
+            if ($filled < count($round->category_ids)) {
+                throw StopException::incompleteAnswers();
+            }
+
+            $grace = (int) StopRoom::query()
+                ->whereKey(StopGame::query()->whereKey($round->game_id)->value('room_id'))
+                ->value('grace_seconds');
+
+            $round->update([
+                'status' => StopRoundStatus::STOPPED->value,
+                'stopped_by_user_id' => $userId,
+                'stopped_at' => $now,
+                'grace_ends_at' => $now->copy()->addSeconds($grace),
+            ]);
+
+            return $round->refresh();
+        });
+    }
+
+    /**
+     * Guarda (o corrige) la respuesta de un jugador. Un texto vacío borra la
+     * respuesta. Idempotente: repetir el mismo texto no cambia nada.
+     */
+    public function saveAnswer(string $roundId, string $userId, string $categoryId, string $raw, ?CarbonInterface $now = null) : void
+    {
+        $now ??= now();
+
+        DB::transaction(function() use ($roundId, $userId, $categoryId, $raw, $now) : void {
+            $round = StopRound::query()->lockForUpdate()->findOrFail($roundId);
+            $this->assertPlayer($round, $userId);
+
+            if (! in_array($categoryId, array_map('strval', $round->category_ids), true)) {
+                throw StopException::categoryNotInRound();
+            }
+            if (! $this->isAccepting($round, $now)) {
+                throw StopException::roundNotAccepting();
+            }
+
+            $raw = mb_substr(trim($raw), 0, 80, 'UTF-8');
+            $normalized = StopWordNormalizer::normalize($raw);
+            $existing = StopAnswer::query()->where(['round_id' => $round->id, 'user_id' => $userId, 'category_id' => $categoryId])->first();
+
+            if ($normalized === '') {
+                $existing?->forceDelete(); // forceDelete: el índice único (ronda, jugador, categoría) no admite borrado lógico
+
+                return;
+            }
+
+            StopAnswer::query()->updateOrCreate(
+                ['round_id' => $round->id, 'user_id' => $userId, 'category_id' => $categoryId],
+                ['raw' => $raw, 'normalized' => $normalized, 'status' => StopAnswerStatus::PENDING->value, 'reason' => null, 'points' => 0],
+            );
+        });
+    }
+
+    public function startRound(StopGame $game, ?CarbonInterface $now = null) : StopRound
+    {
+        $now ??= now();
+
+        return DB::transaction(function() use ($game, $now) : StopRound {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::PLAYING->value) {
+                throw StopException::gameNotPlaying();
+            }
+
+            $room = StopRoom::query()->findOrFail($game->room_id);
+            $categories = StopCategory::query()
+                ->where('is_active', true)
+                ->when(! $room->hard_letters, fn ($q) => $q->where('difficulty', 'normal'))
+                ->inRandomOrder()
+                ->limit($room->categories_per_round)
+                ->pluck('id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+
+            if (count($categories) < $room->categories_per_round) {
+                throw StopException::notEnoughCategories();
+            }
+
+            $used = StopRound::query()->where('game_id', $game->id)->pluck('letter')->all();
+            $startedAt = $now->copy()->addSeconds((int) config('stop.countdown_seconds'));
+
+            $round = StopRound::create([
+                'game_id' => $game->id,
+                'number' => $game->current_round + 1,
+                'letter' => $this->letters->pick($used, (bool) $room->hard_letters),
+                'category_ids' => $categories,
+                'status' => StopRoundStatus::OPEN->value,
+                'started_at' => $startedAt,
+                'ends_at' => $startedAt->copy()->addSeconds($room->round_seconds),
+            ]);
+
+            $game->update(['current_round' => $round->number]);
+
+            return $round;
+        });
+    }
+
+    private function assertPlayer(StopRound $round, string $userId) : void
+    {
+        if (! StopPlayer::query()->where(['game_id' => $round->game_id, 'user_id' => $userId])->exists()) {
+            throw StopException::notInGame();
+        }
+    }
+
+    /** Las respuestas se aceptan entre el fin de la cuenta regresiva y el vencimiento (o el margen tras STOP). */
+    private function isAccepting(StopRound $round, CarbonInterface $now) : bool
+    {
+        if ($now->lt($round->started_at)) {
+            return false;
+        }
+
+        return match ($round->status) {
+            StopRoundStatus::OPEN->value => $now->lte($round->ends_at),
+            StopRoundStatus::STOPPED->value => $now->lte($round->grace_ends_at),
+            default => false,
+        };
+    }
+
+    /** @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int} */
+    private function summary(StopRound $round) : array
+    {
+        $totals = StopPlayer::query()->where('game_id', $round->game_id)->pluck('user_id')->mapWithKeys(fn ($id) => [(string) $id => 0])->all();
+        foreach (StopAnswer::query()->where('round_id', $round->id)->get(['user_id', 'points']) as $answer) {
+            $totals[(string) $answer->user_id] = ($totals[(string) $answer->user_id] ?? 0) + $answer->points;
+        }
+
+        $stopper = $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null;
+        if ($stopper !== null) {
+            $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
+        }
+
+        return ['round_id' => (string) $round->id, 'totals' => $totals, 'stopper_id' => $stopper, 'stop_adjustment' => (int) $round->stop_adjustment];
+    }
+}

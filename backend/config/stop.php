@@ -1,0 +1,42 @@
+<?php
+
+return [
+    /*
+    |--------------------------------------------------------------------------
+    | Stop (Basta / Tutti Frutti)
+    |--------------------------------------------------------------------------
+    | Dominio en construcción: solo reglas y motor de rondas. Sin cuotas ni
+    | premios en dinero hasta resolver la revisión legal (ver docs/domains/STOP.md).
+    */
+
+    // Segundos de cuenta regresiva antes de que corra el reloj de la ronda.
+    'countdown_seconds' => (int) env('STOP_COUNTDOWN_SECONDS', 3),
+
+    // Qué hacer con una palabra que cumple la letra pero no está en el
+    // diccionario: 'pending' (queda pendiente de revisión, puntúa 0) o
+    // 'accept' (se acepta). La votación de jugadores llegará en otra fase.
+    'unknown_word_policy' => env('STOP_UNKNOWN_WORD_POLICY', 'pending'),
+
+    'rooms' => [
+        'min_players' => 2,
+        'max_players' => 50,
+        'rounds' => ['min' => 1, 'max' => 10, 'default' => 5],
+        'categories_per_round' => ['min' => 3, 'max' => 8, 'default' => 6],
+        'round_seconds' => ['min' => 20, 'max' => 120, 'default' => 60],
+        'grace_seconds' => 5,
+    ],
+
+    // Puntuación por categoría (configurable por sala).
+    'scoring' => [
+        'solo' => 150,
+        'unique' => 100,
+        'shared' => 50,
+        'stop_bonus' => 25,
+        'stop_penalty' => 25,
+    ],
+
+    'letters' => [
+        'classic' => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
+        'hard' => ['K', 'Ñ', 'Q', 'W', 'X', 'Y', 'Z'],
+    ],
+];
