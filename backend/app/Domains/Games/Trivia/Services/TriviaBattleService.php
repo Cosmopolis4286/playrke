@@ -337,7 +337,7 @@ final class TriviaBattleService
 
         $opponents = User::query()->whereIn('id', $opponentIds)->get()->map(fn (User $u) => [
             'id' => (string) $u->id,
-            'name' => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
+            'name' => TriviaPlayerName::forUser($u),
         ])->values()->all();
 
         $hint = null;

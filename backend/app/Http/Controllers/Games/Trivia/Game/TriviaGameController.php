@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Games\Trivia\Game;
 use App\Domains\Games\Trivia\Actions\JoinRoomAction;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\RoomService;
+use App\Domains\Games\Trivia\Services\TriviaPlayerName;
 use App\Domains\Games\Trivia\Services\TriviaPrivateRoomAccess;
 use App\Domains\Games\Trivia\Services\TriviaRoomAccess;
 use App\Exceptions\Domain\DomainException;
@@ -48,7 +49,7 @@ final class TriviaGameController extends Controller
 
         $roomId = (string) $room->id;
         $userId = (string) $user->id;
-        $displayName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: ($user->username ?? 'Jugador');
+        $displayName = TriviaPlayerName::forUser($user);
 
         // Verificar si ya está registrado (respuesta rápida, sin cobro)
         $alreadyJoined = DB::connection('pgsql_trivia')
@@ -464,7 +465,7 @@ final class TriviaGameController extends Controller
             'serverNowMs' => (int) round(microtime(true) * 1000),
             'player' => [
                 'id' => (string) $user->id,
-                'name' => trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: ($user->username ?? 'Jugador'),
+                'name' => TriviaPlayerName::forUser($user),
                 'avatar' => $user->avatar ?? null,
             ],
             'powerUps' => $powerUps,
@@ -540,7 +541,7 @@ final class TriviaGameController extends Controller
         if (! empty($playerIds)) {
             $playerNames = DB::table('users')
                 ->whereIn('id', $playerIds)
-                ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
                 ->get()
                 ->pluck('display_name', 'id')
                 ->all();
@@ -588,7 +589,7 @@ final class TriviaGameController extends Controller
             ],
             'player' => [
                 'id' => (string) $user->id,
-                'name' => trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: ($user->username ?? 'Jugador'),
+                'name' => TriviaPlayerName::forUser($user),
                 'avatar' => $user->avatar ?? null,
             ],
             'topPlayers' => $topPlayers,
@@ -618,7 +619,7 @@ final class TriviaGameController extends Controller
         $userIds = $participants->pluck('user_id')->all();
         $names = $userIds
             ? DB::table('users')->whereIn('id', $userIds)
-                ->select('id', DB::raw("TRIM(CONCAT(first_name, ' ', COALESCE(last_name, ''))) as display_name"))
+                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
                 ->get()->pluck('display_name', 'id')->all()
             : [];
 
@@ -675,7 +676,7 @@ final class TriviaGameController extends Controller
         $names = $userIds
             ? DB::table('users')
                 ->whereIn('id', $userIds)
-                ->select('id', DB::raw("TRIM(CONCAT(COALESCE(first_name,''), ' ', COALESCE(last_name,''))) as display_name"))
+                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
                 ->get()->pluck('display_name', 'id')->all()
             : [];
 
