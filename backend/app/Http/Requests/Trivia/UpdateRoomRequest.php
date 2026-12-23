@@ -86,14 +86,18 @@ class UpdateRoomRequest extends FormRequest
 
             // Cada moneda seleccionada para el cobro de entrada debe existir y estar activa
             if ($feeByCurrency->isNotEmpty()) {
+                // PHP convierte las claves numéricas en enteros ("5" => 5) y el id de la moneda llega de BD como
+                // texto: la comparación estricta de enteros contra texto rechazaba TODA moneda con id numérico. Se
+                // comparan ambos como texto.
                 $validIds = \App\Models\Currency::query()
                     ->where('status', 'ACTIVE')
-                    ->whereIn('id', $feeByCurrency->keys()->all())
+                    ->whereIn('id', $feeByCurrency->keys()->map(fn ($id) => (string) $id)->all())
                     ->pluck('id')
+                    ->map(fn ($id) => (string) $id)
                     ->all();
 
                 foreach ($feeByCurrency->keys() as $currencyId) {
-                    if (! in_array($currencyId, $validIds, true)) {
+                    if (! in_array((string) $currencyId, $validIds, true)) {
                         $validator->errors()->add(
                             'fee_by_currency',
                             'Una de las monedas de entrada seleccionadas no está disponible.',
