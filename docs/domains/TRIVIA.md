@@ -233,3 +233,7 @@ construido (WebSocket nativo, endpoints `/api/trivia/*`, componentes
 `Components/Trivia/Room/*` inexistentes). Ese sistema paralelo (`Api\Trivia\*`,
 `routes/trivia.php`, `Game.vue`/`Results.vue`) fue código muerto — nada lo
 renderizaba y llamaba rutas inexistentes — y se eliminó el 2026-08-31.
+
+## Comodín 50/50: una vez por pregunta
+
+El 50/50 se sortea **una sola vez** por jugador y pregunta y el resultado queda en Redis (`trivia:powerup:{partida}:{jugador}:{pregunta}:fifty_fifty`, 120 s). Repetir la petición (doble clic, reintento, o intentar ver otro sorteo) devuelve las mismas opciones ocultas con `repeated: true`, sin gastar otro uso gratis ni otro `TRIVIA_HINT_TICKET`. Antes cada llamada volvía a sortear y, cruzando dos resultados, se deducía la respuesta correcta. Si dos peticiones llegan a la vez, la segunda recibe 409 mientras la primera termina.
