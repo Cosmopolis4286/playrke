@@ -254,3 +254,16 @@ El 50/50 se sortea **una sola vez** por jugador y pregunta y el resultado queda 
 ## Edición de sala: cuota por moneda
 
 `UpdateRoomRequest` valida que cada moneda de `fee_by_currency` exista y esté activa. PHP convierte las claves numéricas del arreglo en enteros (`"5"` → `5`) y el id de la moneda llega de la BD como texto; la comparación estricta entre ambos rechazaba **toda** moneda con id numérico («Una de las monedas de entrada seleccionadas no está disponible»), así que no se podía guardar una sala con cuota por moneda desde el formulario. Ahora se comparan como texto; una moneda inexistente o inactiva sigue rechazándose.
+
+## Reparto de premios: puestos sin dueño y empates
+
+`PrizeDistributionService::planPayouts` es la única fuente de verdad de «quién cobra qué» (la usan el cierre de la partida y `trivia:retry-failed-prize-payouts`, así que ambos calculan lo mismo):
+
+- **Solo cobra quien acertó al menos una pregunta.**
+- **Los puestos sin dueño suben a los demás.** Si hay menos jugadores que puestos pagos, o los de abajo no acertaron nada, esa parte ya no se queda en la casa: se reparte entre los puestos que sí tienen dueño, en proporción a sus porcentajes (60/25/15 con dos ganadores → 70,6 % / 29,4 %; con uno → 100 %). La casa solo se queda con su comisión declarada (`platform_rake_percent`). Si nadie acierta nada no se paga nada.
+- **Los empates se dividen.** Mismos aciertos y mismo tiempo medio de respuesta (en ms): los empatados suman los montos de los puestos que ocupan y los reparten por igual (empate por el 1.º con 60/25/15 → 42,5 y 42,5; el 3.º cobra 15). Distinta racha máxima ya no desempata el pago (sí el orden del ranking).
+- Antes: cada puesto vacío se saltaba y, en pozo, su parte se quedaba en la casa; los empates se pagaban por orden de llegada.
+
+### Aviso de cobertura del premio garantizado
+
+Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en la misma moneda del premio, el formulario muestra cuántos jugadores hacen falta para que las entradas cubran el premio (`useTriviaPrizeCoverage`) y avisa en rojo si ni con la sala llena se cubre. No bloquea: la decisión es del organizador. No aplica a salas gratis (el premio es una promoción), a pozo, a premio acumulado ni a monedas distintas. El aporte del sponsor no cuenta como riesgo de la plataforma.

@@ -203,10 +203,10 @@ class RetryFailedTriviaPrizePayoutsCommandTest extends TestCase
             ->expectsOutputToContain('acreditados: 1')
             ->assertExitCode(0);
 
-        // Split por defecto 60/25/15 (ver PrizeDistributionService::normalizedSplit()):
-        // con un solo ganador en posición 1, solo cobra el 60% del prize_amount.
+        // Split por defecto 60/25/15 (ver PrizeDistributionService::normalizedSplit()): los puestos 2 y 3
+        // no tienen dueño, así que su parte sube al único ganador (planPayouts) y cobra el 100% del premio.
         $wallet->refresh();
-        $this->assertEquals(6.0, (float) $wallet->balance);
+        $this->assertEquals(10.0, (float) $wallet->balance);
 
         $participant = TriviaParticipant::where('room_id', $room->id)->where('user_id', $user->id)->first();
         $this->assertEquals('claimed', $participant->prize_status);
@@ -257,11 +257,11 @@ class RetryFailedTriviaPrizePayoutsCommandTest extends TestCase
             ->assertExitCode(0);
 
         $wallet->refresh();
-        $this->assertEquals(6.0, (float) $wallet->balance);
+        $this->assertEquals(10.0, (float) $wallet->balance);
 
         $participant->refresh();
         $this->assertEquals(1, $participant->final_rank);
-        $this->assertEquals(6.0, (float) $participant->prize_won);
+        $this->assertEquals(10.0, (float) $participant->prize_won);
         $this->assertEquals('claimed', $participant->prize_status);
     }
 

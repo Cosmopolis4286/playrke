@@ -31,7 +31,8 @@ use Illuminate\Support\Facades\Log;
  * ──────────────────────────────
  * • El ranking se determina por: respuestas correctas → tiempo de respuesta promedio
  *   → racha máxima. Nunca por azar.
- * • Un jugador solo puede ganar si contestó ≥ 1 pregunta correcta.
+ * • Un jugador solo puede ganar si contestó ≥ 1 pregunta correcta. La parte de los puestos sin dueño se reparte
+ *   entre los que sí cobran y los empates dividen el premio (ver planPayouts()).
  * • Los pagos son atómicos: o todos se acreditan o ninguno (transacción).
  * • Se registra un movimiento PRIZE (prize_type=DIGITAL) en la wallet de cada ganador.
  */
@@ -65,9 +66,9 @@ final class PrizeDistributionService
             return [];
         }
 
-        $payouts = $this->resolvePrizePayouts($room, count($finalRanks));
+        $plan = $this->planPayouts($room, $finalRanks);
 
-        if (empty($payouts)) {
+        if (empty($plan)) {
             return [];
         }
 
@@ -78,27 +79,8 @@ final class PrizeDistributionService
         // (FSM waiting→processing→claimed + idempotencyKey) — no se envuelve
         // en una transacción conjunta porque trivia_participants (pgsql_trivia)
         // y wallet_movements (mysql) son motores de BD distintos.
-        foreach ($payouts as $payout) {
-            $rank = $finalRanks[$payout['rank'] - 1] ?? null;
-
-            // La posición no existe (menos jugadores que posiciones pagas)
-            if (! $rank) {
-                continue;
-            }
-
-            // No pagar a jugadores sin ninguna respuesta correcta (skill gate)
-            if (($rank['correctAnswers'] ?? 0) === 0) {
-                continue;
-            }
-
-            $userId = $rank['playerId'];
-            $amount = round((float) $payout['amount'], 8);
-
-            if ($amount <= 0) {
-                continue;
-            }
-
-            $result = $this->payoutOne($room, $userId, $payout['rank'], $amount, $currencyId);
+        foreach ($plan as $item) {
+            $result = $this->payoutOne($room, $item['playerId'], $item['position'], $item['amount'], $currencyId);
 
             if ($result) {
                 $results[] = $result;
@@ -174,6 +156,97 @@ final class PrizeDistributionService
             'currencyId' => $currencyId,
             'movementId' => (string) $movementId,
         ];
+    }
+
+    /**
+     * Quién cobra qué, aplicando las reglas del reparto sobre el ranking final. Es la única fuente de verdad:
+     * la usan el cierre de la partida y el reintento de pagos (trivia:retry-failed-prize-payouts), así ambos
+     * calculan los mismos montos.
+     *
+     * Reglas
+     *  - Solo cobra quien acertó al menos una pregunta (barrera de habilidad).
+     *  - La parte de un puesto que nadie ocupa con aciertos (menos jugadores que puestos, o jugadores sin
+     *    aciertos) NO se queda en la casa: se reparte entre los puestos que sí tienen dueño, en proporción a sus
+     *    porcentajes. Si nadie acertó nada no se paga nada.
+     *  - Empate (mismos aciertos y mismo tiempo promedio en ms): los empatados suman los montos de los puestos que
+     *    ocupan y los reparten en partes iguales.
+     *
+     * @param array $ranks [{playerId, position, correctAnswers, avgTimeMs}] en cualquier orden
+     *
+     * @return array [{playerId, position, amount}] solo quienes cobran, con monto > 0
+     */
+    public function planPayouts(TriviaRoom $room, array $ranks) : array
+    {
+        usort($ranks, fn ($a, $b) => (int) $a['position'] <=> (int) $b['position']);
+
+        $slots = $this->resolvePrizePayouts($room, count($ranks));
+
+        if (empty($slots)) {
+            return [];
+        }
+
+        // Importe por puesto (1-based) y bote total repartible.
+        $amountByRank = [];
+        foreach ($slots as $slot) {
+            $amountByRank[(int) $slot['rank']] = (float) $slot['amount'];
+        }
+        $pot = array_sum($amountByRank);
+
+        // Los jugadores con aciertos van siempre primero en el ranking: ocupan los puestos 1..E.
+        $eligible = array_values(array_filter($ranks, fn ($r) => (int) ($r['correctAnswers'] ?? 0) > 0));
+        $eligibleCount = count($eligible);
+
+        if ($eligibleCount === 0 || $pot <= 0) {
+            return [];
+        }
+
+        // Lo que cubren los puestos que sí tienen dueño; el resto del bote se reparte en esa proporción.
+        $covered = 0.0;
+        for ($place = 1; $place <= $eligibleCount; $place++) {
+            $covered += $amountByRank[$place] ?? 0.0;
+        }
+
+        if ($covered <= 0) {
+            return [];
+        }
+
+        $scale = $pot / $covered;
+
+        // Agrupar empates consecutivos (mismos aciertos y mismo tiempo promedio).
+        $groups = [];
+        foreach ($eligible as $index => $rank) {
+            $key = (int) $rank['correctAnswers'] . '|' . (int) round((float) ($rank['avgTimeMs'] ?? 0));
+            if ($groups !== [] && $groups[array_key_last($groups)]['key'] === $key) {
+                $groups[array_key_last($groups)]['players'][] = $rank;
+            } else {
+                $groups[] = ['key' => $key, 'start' => $index + 1, 'players' => [$rank]];
+            }
+        }
+
+        $plan = [];
+        foreach ($groups as $group) {
+            $size = count($group['players']);
+            $sum = 0.0;
+            for ($place = $group['start']; $place < $group['start'] + $size; $place++) {
+                $sum += $amountByRank[$place] ?? 0.0;
+            }
+
+            $each = round($sum * $scale / $size, 8);
+
+            if ($each <= 0) {
+                continue;
+            }
+
+            foreach ($group['players'] as $player) {
+                $plan[] = [
+                    'playerId' => (string) $player['playerId'],
+                    'position' => (int) $player['position'],
+                    'amount' => $each,
+                ];
+            }
+        }
+
+        return $plan;
     }
 
     /**

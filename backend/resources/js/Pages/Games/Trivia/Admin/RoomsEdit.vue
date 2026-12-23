@@ -4,6 +4,7 @@ import { computed, watch } from 'vue'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { utcToLocalInput, localInputToUtc } from '@js/composables/useTimezone'
 import { useTriviaFeeByCurrency, initFeeByCurrencyFromRoom } from '@js/composables/games/trivia/admin/useTriviaFeeByCurrency'
+import { useTriviaPrizeCoverage } from '@js/composables/games/trivia/admin/useTriviaPrizeCoverage'
 import { useTriviaPrizePayouts, initPrizePayoutsFromRoom, type PrizePayout } from '@js/composables/games/trivia/admin/useTriviaPrizePayouts'
 import { useTriviaPrizeRules } from '@js/composables/games/trivia/admin/useTriviaPrizeRules'
 import { useTriviaRoomEditValidation } from '@js/composables/games/trivia/admin/useTriviaRoomEditValidation'
@@ -53,6 +54,9 @@ const form = useForm({
   fee_by_currency: {} as Record<string, number>,
   prize_payouts: null as PrizePayout[] | null
 })
+
+// Aviso (no bloquea): cuánto cubren las entradas del premio garantizado.
+const prizeCoverageNotice = useTriviaPrizeCoverage(form)
 
 // Battle es siempre gratuita: al elegirla se limpian entrada, premio y patrocinio.
 watch(() => form.ruleset, (ruleset) => {
@@ -356,6 +360,7 @@ const submit = () => {
 
               <PrizeConfigSection
                 :prize-model="form.prize_model"
+                :coverage="prizeCoverageNotice"
                 :sponsor-prize="form.sponsor_prize"
                 :platform-rake-percent="form.platform_rake_percent"
                 :prize-payouts="prizePayouts"
