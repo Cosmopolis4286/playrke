@@ -9,6 +9,15 @@ return [
     | premios en dinero hasta resolver la revisión legal (ver docs/domains/STOP.md).
     */
 
+    // Apagado por defecto: las rutas responden 404 hasta activarlo (STOP_ENABLED=true).
+    'enabled' => (bool) env('STOP_ENABLED', false),
+
+    // Cola de los jobs de cierre/avance de ronda (null = la por defecto).
+    'queue' => env('STOP_QUEUE'),
+
+    // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
+    'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
+
     // Segundos de cuenta regresiva antes de que corra el reloj de la ronda.
     'countdown_seconds' => (int) env('STOP_COUNTDOWN_SECONDS', 3),
 

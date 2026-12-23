@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopRound;
+use App\Events\Games\Stop\StopGameEvent;
+use App\Events\Games\Stop\StopGameFinished;
+use App\Events\Games\Stop\StopRoundClosed;
+use App\Events\Games\Stop\StopRoundStarted;
+use App\Events\Games\Stop\StopStopPressed;
+use App\Jobs\Games\Stop\AdvanceStopGame;
+use App\Jobs\Games\Stop\CloseStopRound;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Orquesta una partida en vivo: ejecuta las reglas del dominio (StopGameService
+ * / StopRoundService), avisa a los jugadores por tiempo real y programa los
+ * jobs de cierre y avance. El dominio no sabe de websockets ni de colas.
+ */
+final class StopGameRunner
+{
+    public function __construct(
+        private readonly StopGameService $games,
+        private readonly StopRoundService $rounds,
+        private readonly StopStatePresenter $presenter,
+    ) {
+    }
+
+    /** Siguiente ronda o fin de la partida. Ignora despachos duplicados de una ronda ya superada. */
+    public function advance(string $gameId, int $afterRound, ?CarbonInterface $now = null) : void
+    {
+        $game = StopGame::query()->findOrFail($gameId);
+        if ($game->current_round !== $afterRound || $game->status !== 'playing') {
+            return;
+        }
+
+        $next = $this->games->advance($game, $now);
+
+        if ($next) {
+            $this->announceRound($next);
+
+            return;
+        }
+
+        $this->broadcast(new StopGameFinished($gameId, ['standings' => $this->presenter->standings($gameId)]));
+    }
+
+    /** Cierra la ronda y anuncia la revisión. No repite el aviso si ya estaba cerrada. */
+    public function closeRound(string $roundId, ?CarbonInterface $now = null) : void
+    {
+        $summary = $this->rounds->closeRound($roundId, $now);
+        if ($summary['already_closed']) {
+            return;
+        }
+
+        $round = StopRound::query()->findOrFail($roundId);
+        $this->broadcast(new StopRoundClosed(
+            (string) $round->game_id,
+            $this->presenter->reveal($round, $summary['totals'], $summary['stopper_id'], $summary['stop_adjustment']),
+        ));
+        AdvanceStopGame::dispatch((string) $round->game_id, $round->number)
+            ->delay(now()->addSeconds((int) config('stop.reveal_seconds')));
+    }
+
+    public function pressStop(string $roundId, string $userId, ?CarbonInterface $now = null) : StopRound
+    {
+        $round = $this->rounds->pressStop($roundId, $userId, $now);
+
+        $this->broadcast(new StopStopPressed((string) $round->game_id, [
+            'round_id' => (string) $round->id,
+            'stopped_by_user_id' => (string) $round->stopped_by_user_id,
+            'grace_ends_at_ms' => (int) round($round->grace_ends_at->getPreciseTimestamp(3)),
+        ]));
+        CloseStopRound::dispatch((string) $round->id)->delay($round->grace_ends_at->copy()->addSecond());
+
+        return $round;
+    }
+
+    public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound
+    {
+        $round = $this->games->start($game, $now);
+        $this->announceRound($round);
+
+        return $round;
+    }
+
+    private function announceRound(StopRound $round) : void
+    {
+        $this->broadcast(new StopRoundStarted((string) $round->game_id, ['round' => $this->presenter->round($round)]));
+        CloseStopRound::dispatch((string) $round->id)->delay($round->ends_at->copy()->addSecond());
+    }
+
+    /** Un fallo del tiempo real nunca debe romper el juego: los clientes se resincronizan por HTTP. */
+    private function broadcast(StopGameEvent $event) : void
+    {
+        try {
+            broadcast($event);
+        } catch (Throwable $e) {
+            Log::warning('[Stop] broadcast falló: ' . $e->getMessage(), ['event' => $event::name()]);
+        }
+    }
+}
