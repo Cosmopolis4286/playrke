@@ -11,6 +11,7 @@ use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\Models\StopWordVote;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -53,16 +54,19 @@ final class StopWordModerationService
             if ($word->status !== 'pending') {
                 throw StopException::wordNotPending();
             }
-            if (! $this->canVote($word, $userId)) {
+            $eligible = $this->eligibleVoters($word, $userId);
+            if ($eligible === null) {
                 throw StopException::cannotVote();
             }
+            $this->assertTrustedVoter($word, $userId);
 
             StopWordVote::query()->updateOrCreate(['word_id' => $word->id, 'user_id' => $userId], ['vote' => $vote]);
 
             $word->approvals_count = StopWordVote::query()->where(['word_id' => $word->id, 'vote' => self::VOTE_APPROVE])->count();
             $word->rejections_count = StopWordVote::query()->where(['word_id' => $word->id, 'vote' => self::VOTE_REJECT])->count();
 
-            $needed = max(1, (int) config('stop.moderation.votes_to_decide'));
+            // Sala pequeña: no se exige más de los votantes posibles, pero nunca menos de 2 votos.
+            $needed = max(2, min((int) config('stop.moderation.votes_to_decide'), $eligible));
             if ($word->approvals_count >= $needed && $word->rejections_count * 2 <= $word->approvals_count) {
                 $word->status = 'approved';
             } elseif ($word->rejections_count >= $needed && $word->approvals_count * 2 <= $word->rejections_count) {
@@ -75,24 +79,51 @@ final class StopWordModerationService
     }
 
     /**
-     * Vota quien jugó una ronda ya cerrada donde otro jugador escribió esa palabra en esa categoría.
+     * Cuenta joven o con demasiados votos hoy: no vota (defensa básica contra cuentas múltiples).
+     * Cambiar un voto ya emitido no consume cupo.
      */
-    private function canVote(StopWord $word, string $userId) : bool
+    private function assertTrustedVoter(StopWord $word, string $userId) : void
+    {
+        $user = User::query()->find($userId);
+        $minHours = (int) config('stop.moderation.min_account_age_hours');
+        if (! $user || ($minHours > 0 && $user->created_at?->gt(now()->subHours($minHours)))) {
+            throw StopException::accountTooNew();
+        }
+
+        $isChange = StopWordVote::query()->where(['word_id' => $word->id, 'user_id' => $userId])->exists();
+        $today = StopWordVote::query()->where('user_id', $userId)->where('created_at', '>=', now()->subDay())->count();
+        if (! $isChange && $today >= (int) config('stop.moderation.max_votes_per_day')) {
+            throw StopException::voteLimitReached();
+        }
+    }
+
+    /**
+     * Votantes posibles de la mejor partida donde apareció la palabra, o null si este usuario
+     * no puede votar. Vota quien jugó una ronda ya cerrada donde otro escribió la palabra y
+     * nunca quien la escribió alguna vez (ni en otra partida): así un autor no puede aprobar lo suyo.
+     */
+    private function eligibleVoters(StopWord $word, string $userId) : ?int
     {
         $answers = StopAnswer::query()
             ->where('category_id', $word->category_id)
             ->where('normalized', $word->word)
-            ->where('user_id', '!=', $userId)
             ->whereIn('round_id', StopRound::query()->where('status', StopRoundStatus::CLOSED->value)->select('id'))
-            ->get(['round_id']);
+            ->get(['round_id', 'user_id']);
 
-        foreach ($answers as $answer) {
-            $gameId = StopRound::query()->whereKey($answer->round_id)->value('game_id');
-            if (StopPlayer::query()->where(['game_id' => $gameId, 'user_id' => $userId])->exists()) {
-                return true;
+        $authors = $answers->pluck('user_id')->map(fn ($id) => (string) $id)->unique();
+        if ($authors->contains($userId)) {
+            return null;
+        }
+
+        $best = null;
+        foreach ($answers->pluck('round_id')->unique() as $roundId) {
+            $gameId = StopRound::query()->whereKey($roundId)->value('game_id');
+            $players = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->map(fn ($id) => (string) $id);
+            if ($players->contains($userId)) {
+                $best = max($best ?? 0, $players->diff($authors)->count());
             }
         }
 
-        return false;
+        return $best;
     }
 }

@@ -22,6 +22,7 @@ class SidebarMenuService
         'pendingWalletMovementsCount' => 'pendingWalletMovementsCount',
         'pendingBingoCardPaymentsCount' => 'pendingBingoCardPaymentsCount',
         'pendingUsdtDepositReviewCount' => 'pendingUsdtDepositReviewCount',
+        'pendingStopWordsCount' => 'pendingStopWordsCount',
     ];
     /**
      * Estructura completa del menú con permisos requeridos
@@ -205,6 +206,7 @@ class SidebarMenuService
                     'title' => 'Moderar palabras',
                     'route' => 'stop.admin.words',
                     'permission' => 'games.manage',
+                    'badge_counter' => 'pendingStopWordsCount',
                 ],
             ],
         ],
@@ -878,6 +880,17 @@ class SidebarMenuService
     }
 
     /**
+     * Cuenta los movimientos de billetera pendientes de revisión: cualquier
+     * tipo con requires_approval=true en el catálogo MovementType (incluye
+     * DEPOSIT/WITHDRAWAL y cualquier tipo custom aprobable creado por admin).
+     */
+    /** Palabras de Stop pendientes de decisión (la cola de moderación). */
+    public function pendingStopWordsCount() : int
+    {
+        return \App\Domains\Games\Stop\Models\StopWord::query()->where('status', 'pending')->count();
+    }
+
+    /**
      * Depósitos USDT que esperan a tesorería: órdenes en revisión más
      * transferencias recibidas sin dueño.
      */
@@ -887,11 +900,6 @@ class SidebarMenuService
             + \App\Domains\Payments\Models\UsdtInboundTransfer::where('status', \App\Domains\Payments\Models\UsdtInboundTransfer::STATUS_UNMATCHED)->count();
     }
 
-    /**
-     * Cuenta los movimientos de billetera pendientes de revisión: cualquier
-     * tipo con requires_approval=true en el catálogo MovementType (incluye
-     * DEPOSIT/WITHDRAWAL y cualquier tipo custom aprobable creado por admin).
-     */
     public function pendingWalletMovementsCount() : int
     {
         $approvableTypes = \App\Models\MovementType::catalog()

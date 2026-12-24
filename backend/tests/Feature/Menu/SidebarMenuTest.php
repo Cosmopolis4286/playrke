@@ -97,6 +97,7 @@ class SidebarMenuTest extends TestCase
         $this->assertFalse(app(SidebarMenuService::class)->generateMenu()->has('games_stop'));
 
         config(['stop.enabled' => true]);
+        $this->assertSame(0, app(SidebarMenuService::class)->pendingStopWordsCount());
         $menu = app(SidebarMenuService::class)->generateMenu();
         $this->assertTrue($menu->has('games_stop'));
         $this->assertContains('stop.index', array_column($menu['games_stop']['submenu'], 'route'));

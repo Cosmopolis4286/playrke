@@ -34,7 +34,7 @@ class StopWordVotingTest extends TestCase
     protected function setUp() : void
     {
         parent::setUp();
-        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending', 'stop.moderation.votes_to_decide' => 2]);
+        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending', 'stop.moderation.votes_to_decide' => 2, 'stop.moderation.min_account_age_hours' => 0]);
         Queue::fake();
         Event::fake([StopRoundStarted::class, StopStopPressed::class, StopRoundClosed::class, StopGameFinished::class]);
         $this->withoutMiddleware(RoleMiddleware::class);
@@ -55,6 +55,16 @@ class StopWordVotingTest extends TestCase
 
         $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])
             ->assertOk()->assertJson(['status' => 'rejected', 'approvals' => 0, 'rejections' => 2]);
+    }
+
+    #[Test]
+    public function a_small_room_needs_only_its_possible_voters_but_never_fewer_than_two_votes() : void
+    {
+        config(['stop.moderation.votes_to_decide' => 5]);
+
+        // 3 jugadores, 1 autor → 2 votantes posibles: con 2 votos basta.
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk()->assertJson(['status' => 'pending']);
+        $this->actingAs($this->voterB)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk()->assertJson(['status' => 'approved']);
     }
 
     #[Test]
@@ -81,6 +91,17 @@ class StopWordVotingTest extends TestCase
     }
 
     #[Test]
+    public function brand_new_accounts_cannot_vote() : void
+    {
+        config(['stop.moderation.min_account_age_hours' => 24]);
+
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
+
+        $this->voterA->forceFill(['created_at' => now()->subDays(2)])->save();
+        $this->actingAs($this->voterA->fresh())->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk();
+    }
+
+    #[Test]
     public function enough_votes_decide_the_word_and_the_dictionary_learns_it() : void
     {
         $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])
@@ -98,12 +119,37 @@ class StopWordVotingTest extends TestCase
     }
 
     #[Test]
+    public function someone_who_wrote_the_word_in_any_game_cannot_vote_it() : void
+    {
+        $word = StopWord::findOrFail($this->wordId);
+        $round = StopRound::firstOrFail();
+        // voterB también la escribió (en otra ronda cerrada): ya no puede votarla.
+        \App\Domains\Games\Stop\Models\StopAnswer::create([
+            'round_id' => $round->id, 'user_id' => $this->voterB->id, 'category_id' => $word->category_id,
+            'raw' => $word->word, 'normalized' => $word->word, 'status' => 'pending_review', 'points' => 0,
+        ]);
+
+        $this->actingAs($this->voterB)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
+    }
+
+    #[Test]
     public function the_author_and_outsiders_cannot_vote_and_votes_are_validated() : void
     {
         $this->actingAs($this->author)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
         $this->actingAs(User::factory()->create())->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
         $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'maybe'])->assertStatus(422);
         $this->assertSame(0, StopWord::findOrFail($this->wordId)->approvals_count);
+    }
+
+    #[Test]
+    public function the_daily_vote_cap_applies_but_changing_a_vote_is_free() : void
+    {
+        config(['stop.moderation.max_votes_per_day' => 1]);
+        $other = StopWord::query()->where('id', '!=', $this->wordId)->where('status', 'pending')->firstOrFail();
+
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk();
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $other->id), ['vote' => 'approve'])->assertStatus(429);
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])->assertOk();
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

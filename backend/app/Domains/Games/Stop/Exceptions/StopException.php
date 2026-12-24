@@ -12,6 +12,11 @@ use App\Exceptions\Domain\DomainException;
  */
 final class StopException extends DomainException
 {
+    public static function accountTooNew() : self
+    {
+        return new self('Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.', 403);
+    }
+
     public static function alreadyStopped() : self
     {
         return new self('Otro jugador ya pulsó ¡STOP! en esta ronda.', 409);
@@ -70,6 +75,11 @@ final class StopException extends DomainException
     public static function roundNotAccepting() : self
     {
         return new self('La ronda no admite más respuestas.', 409);
+    }
+
+    public static function voteLimitReached() : self
+    {
+        return new self('Has alcanzado el límite diario de votos.', 429);
     }
 
     public static function wordNotPending() : self

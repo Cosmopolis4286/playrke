@@ -50,6 +50,11 @@ return [
     // cerrada: sirven al diccionario de las siguientes partidas. Un admin puede decidir siempre.
     'moderation' => [
         'votes_to_decide' => (int) env('STOP_VOTES_TO_DECIDE', 3),
+        // En salas pequeñas el umbral baja al número de votantes posibles (mínimo 2 votos);
+        // los votos se acumulan entre partidas, así que una palabra sigue pudiendo decidirse.
+        // Contra cuentas múltiples: la cuenta debe tener esta antigüedad y hay tope diario de votos.
+        'min_account_age_hours' => (int) env('STOP_VOTE_MIN_ACCOUNT_AGE_HOURS', 24),
+        'max_votes_per_day' => (int) env('STOP_VOTE_MAX_PER_DAY', 100),
     ],
 
     // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma
