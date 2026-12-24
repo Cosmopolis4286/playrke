@@ -14,7 +14,8 @@ use App\Domains\Games\Stop\ValueObjects\StopScoringRules;
  *  - Varios válidos con la misma palabra → `shared` (cada uno).
  *  - Vacía, inválida o pendiente de revisión → 0.
  * Quien pulsó ¡STOP!: +bonus si todas sus respuestas son válidas, −penalización
- * si alguna no lo es.
+ * si alguna es inválida o falta, y sin ajuste si solo le quedan palabras pendientes
+ * de revisión (pueden ser reales: el diccionario aún no las conoce).
  *
  * "Solo" significa que nadie más tiene una respuesta VÁLIDA en esa categoría:
  * una respuesta inválida o pendiente de otro jugador no quita el punto extra.
@@ -22,9 +23,9 @@ use App\Domains\Games\Stop\ValueObjects\StopScoringRules;
 final class StopRoundScorer
 {
     /**
-     * @param list<array{user_id: string, category_id: string, normalized: string, valid: bool}> $answers
-     * @param list<string>                                                                       $categoryIds categorías de la ronda
-     * @param list<string>                                                                       $playerIds   jugadores de la partida
+     * @param list<array{user_id: string, category_id: string, normalized: string, valid: bool, pending?: bool}> $answers
+     * @param list<string>                                                                                       $categoryIds categorías de la ronda
+     * @param list<string>                                                                                       $playerIds   jugadores de la partida
      *
      * @return array{answers: array<int, int>, totals: array<string, int>, stop_adjustment: int}
      *                                                                                           `answers`: puntos por índice de respuesta; `totals`: puntos de la ronda por jugador
@@ -42,14 +43,17 @@ final class StopRoundScorer
         $totals = array_fill_keys($playerIds, 0);
         $invalidOf = array_fill_keys($playerIds, false);
         $validCountOf = array_fill_keys($playerIds, 0);
+        $answeredOf = array_fill_keys($playerIds, 0);
 
         foreach ($answers as $index => $answer) {
             $user = $answer['user_id'];
             $totals[$user] ??= 0;
+            $answeredOf[$user] = ($answeredOf[$user] ?? 0) + 1;
 
             if (! $answer['valid']) {
                 $points[$index] = 0;
-                $invalidOf[$user] = true;
+                // Pendiente de revisión: no puntúa, pero tampoco cuenta como error para la penalización de ¡STOP!.
+                $invalidOf[$user] = ($invalidOf[$user] ?? false) || ! ($answer['pending'] ?? false);
 
                 continue;
             }
@@ -69,8 +73,13 @@ final class StopRoundScorer
 
         $adjustment = 0;
         if ($stopperId !== null && isset($totals[$stopperId])) {
-            $allValid = $validCountOf[$stopperId] === count($categoryIds) && ! $invalidOf[$stopperId];
-            $adjustment = $allValid ? $rules->stopBonus : -$rules->stopPenalty;
+            $penalized = $invalidOf[$stopperId] || $answeredOf[$stopperId] < count($categoryIds);
+            $allValid = $validCountOf[$stopperId] === count($categoryIds);
+            $adjustment = match (true) {
+                $penalized => -$rules->stopPenalty,
+                $allValid => $rules->stopBonus,
+                default => 0,
+            };
             $totals[$stopperId] += $adjustment;
         }
 

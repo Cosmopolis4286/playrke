@@ -18,6 +18,8 @@ final class StopAnswerValidator
 {
     public const REASON_EMPTY = 'empty';
     public const REASON_REJECTED_WORD = 'rejected_word';
+    /** Palabra fuera del diccionario que escribieron varios jugadores de la ronda: vale, y queda en cola para votarla. */
+    public const REASON_UNKNOWN_CONSENSUS = 'unknown_word_consensus';
     public const REASON_UNKNOWN_WORD = 'unknown_word';
     public const REASON_WRONG_LETTER = 'wrong_letter';
 

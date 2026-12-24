@@ -34,6 +34,10 @@ return [
     // Segundos de cuenta regresiva antes de que corra el reloj de la ronda.
     'countdown_seconds' => (int) env('STOP_COUNTDOWN_SECONDS', 3),
 
+    // Palabra fuera del diccionario escrita por este número de jugadores distintos de la ronda: vale en esa
+    // ronda (y queda en la cola de votación). 0 o 1 lo desactiva. El diccionario sembrado es corto.
+    'unknown_word_consensus_min' => (int) env('STOP_UNKNOWN_WORD_CONSENSUS_MIN', 2),
+
     // Qué hacer con una palabra que cumple la letra pero no está en el
     // diccionario: 'pending' (queda pendiente de revisión, puntúa 0) o
     // 'accept' (se acepta). La votación de jugadores llegará en otra fase.

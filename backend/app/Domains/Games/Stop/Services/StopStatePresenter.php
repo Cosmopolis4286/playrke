@@ -49,7 +49,7 @@ final class StopStatePresenter
                 'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
                 'category_id' => (string) $a->category_id,
                 'text' => $a->raw,
-                'word_id' => $a->reason === 'unknown_word' ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
+                'word_id' => in_array($a->reason, ['unknown_word', 'unknown_word_consensus'], true) ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
                 'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
                 'points' => $a->points,

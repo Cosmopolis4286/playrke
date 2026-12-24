@@ -79,6 +79,28 @@ class StopInvitationTest extends TestCase
     }
 
     #[Test]
+    public function a_guest_who_accepted_and_left_can_be_invited_again_and_notified() : void
+    {
+        $game = $this->room('Sala secreta', 'private');
+        $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertOk();
+        $id = StopInvitation::query()->value('id');
+        $this->actingAs($this->guest)->postJson(route('stop.invitations.accept', $id))->assertOk();
+        $this->actingAs($this->guest)->postJson(route('stop.games.leave', $game->id))->assertOk();
+        $this->assertSame(1, Notification::query()->where('type', 'STOP_INVITATION')->count());
+
+        // Fuera de la sala y sin código: sin una invitación nueva no puede volver.
+        $this->actingAs($this->guest)->postJson(route('stop.invitations.accept', $id))->assertStatus(404);
+
+        $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertOk();
+
+        $this->assertSame(1, StopInvitation::query()->count(), 'se reabre la misma invitación');
+        $this->assertDatabaseHas('stop_invitations', ['id' => $id, 'status' => 'pending']);
+        $this->assertSame(2, Notification::query()->where('type', 'STOP_INVITATION')->count());
+        $this->actingAs($this->guest)->postJson(route('stop.invitations.accept', $id))->assertOk();
+        $this->assertDatabaseHas('stop_players', ['game_id' => $game->id, 'user_id' => $this->guest->id]);
+    }
+
+    #[Test]
     public function a_private_invitation_never_shows_up_for_anyone_else_nor_in_the_lobby() : void
     {
         $game = $this->room('Sala secreta', 'private');

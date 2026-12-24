@@ -124,7 +124,7 @@ final class StopBalanceReport
 
         $total = array_sum($byStatus);
         $expected = $rounds->sum(fn (StopRound $r) => (int) ($players[$r->game_id] ?? 0) * count($r->category_ids));
-        $unknown = $byReason['unknown_word'] ?? 0;
+        $unknown = ($byReason['unknown_word'] ?? 0) + ($byReason['unknown_word_consensus'] ?? 0);
         $invalid = ($byStatus['invalid'] ?? 0);
 
         return [
@@ -148,7 +148,7 @@ final class StopBalanceReport
         $names = StopCategory::query()->pluck('name', 'id');
         $rows = DB::table('stop_answers')->whereIn('round_id', $rounds->pluck('id')->all())->whereNull('deleted_at')
             ->groupBy('category_id')
-            ->selectRaw("category_id, COUNT(*) as n, SUM(reason = 'unknown_word') as unknown, SUM(status = 'invalid') as invalid")->get();
+            ->selectRaw("category_id, COUNT(*) as n, SUM(reason IN ('unknown_word', 'unknown_word_consensus')) as unknown, SUM(status = 'invalid') as invalid")->get();
 
         $out = [];
         foreach ($rows as $row) {
@@ -175,7 +175,7 @@ final class StopBalanceReport
         $rows = DB::table('stop_answers as a')->join('stop_rounds as r', 'r.id', '=', 'a.round_id')
             ->whereIn('a.round_id', $rounds->pluck('id')->all())->whereNull('a.deleted_at')
             ->groupBy('r.letter')
-            ->selectRaw("r.letter, COUNT(*) as n, SUM(a.reason = 'unknown_word') as unknown, SUM(a.status = 'invalid') as invalid")
+            ->selectRaw("r.letter, COUNT(*) as n, SUM(a.reason IN ('unknown_word', 'unknown_word_consensus')) as unknown, SUM(a.status = 'invalid') as invalid")
             ->orderBy('r.letter')->get();
 
         $out = [];
@@ -257,7 +257,7 @@ final class StopBalanceReport
         $names = StopCategory::query()->pluck('name', 'id');
 
         return DB::table('stop_answers')->whereIn('round_id', $rounds->pluck('id')->all())->whereNull('deleted_at')
-            ->where('reason', 'unknown_word')->groupBy('category_id', 'normalized')
+            ->whereIn('reason', ['unknown_word', 'unknown_word_consensus'])->groupBy('category_id', 'normalized')
             ->selectRaw('category_id, normalized, COUNT(*) as n')->orderByDesc('n')->orderBy('normalized')->limit(10)->get()
             ->map(fn ($r) => ['word' => $r->normalized, 'category' => $names[$r->category_id] ?? (string) $r->category_id, 'times' => (int) $r->n])
             ->all();

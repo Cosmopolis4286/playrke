@@ -24,6 +24,26 @@ class StopRoundScorerTest extends TestCase
     }
 
     #[Test]
+    public function a_pending_review_word_scores_zero_but_does_not_penalize_the_stopper() : void
+    {
+        $pending = (new StopRoundScorer)->score([
+            ['user_id' => 'a', 'category_id' => 'c1', 'normalized' => 'mesa', 'valid' => true],
+            ['user_id' => 'a', 'category_id' => 'c2', 'normalized' => 'zorzal', 'valid' => false, 'pending' => true],
+        ], ['c1', 'c2'], ['a', 'b'], new StopScoringRules, 'a');
+
+        // Sin bonus (no todo es válido) y sin penalización (la palabra puede ser real y solo falta en el diccionario).
+        $this->assertSame(0, $pending['stop_adjustment']);
+        $this->assertSame(150, $pending['totals']['a']);
+
+        // Una respuesta inválida junto a una pendiente sí penaliza.
+        $both = (new StopRoundScorer)->score([
+            ['user_id' => 'a', 'category_id' => 'c1', 'normalized' => 'zorzal', 'valid' => false, 'pending' => true],
+            ['user_id' => 'a', 'category_id' => 'c2', 'normalized' => 'xx', 'valid' => false],
+        ], ['c1', 'c2'], ['a'], new StopScoringRules, 'a');
+        $this->assertSame(-25, $both['stop_adjustment']);
+    }
+
+    #[Test]
     public function it_extracts_the_first_letter_keeping_the_n_tilde() : void
     {
         $this->assertSame('Ñ', StopWordNormalizer::firstLetter('ñandu'));

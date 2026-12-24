@@ -77,6 +77,36 @@ class StopGameFlowTest extends TestCase
     }
 
     #[Test]
+    public function an_unknown_word_written_by_two_players_is_valid_and_still_goes_to_the_vote_queue() : void
+    {
+        [, $round] = $this->startedGame();
+        [$a, $b] = $this->users;
+        $rounds = app(StopRoundService::class);
+        $open = $this->t0->addSeconds(3);
+        [$c1, $c2] = $round->category_ids;
+
+        // c1: los dos escriben la misma palabra que el diccionario no conoce. c2: solo A escribe otra desconocida.
+        foreach ([$a, $b] as $user) {
+            $rounds->saveAnswer($round->id, (string) $user->id, $c1, "{$round->letter}ultima", $open->addSecond());
+        }
+        $rounds->saveAnswer($round->id, (string) $a->id, $c2, "{$round->letter}rara", $open->addSecond());
+        $rounds->closeRound($round->id, $open->addSeconds(61));
+
+        $shared = StopAnswer::where(['round_id' => $round->id, 'category_id' => $c1])->get();
+        $this->assertCount(2, $shared);
+        foreach ($shared as $answer) {
+            $this->assertSame(StopAnswerStatus::VALID->value, $answer->status);
+            $this->assertSame('unknown_word_consensus', $answer->reason);
+            $this->assertSame(50, $answer->points); // misma palabra: compartida
+        }
+        $alone = StopAnswer::where(['round_id' => $round->id, 'category_id' => $c2])->sole();
+        $this->assertSame(StopAnswerStatus::PENDING_REVIEW->value, $alone->status);
+        $this->assertSame(0, $alone->points);
+        // Las dos quedan en la cola de votación del diccionario.
+        $this->assertSame(2, StopWord::where('status', 'pending')->count());
+    }
+
+    #[Test]
     public function answers_are_rejected_before_the_countdown_ends_and_after_the_deadline() : void
     {
         [, $round] = $this->startedGame();
@@ -116,6 +146,32 @@ class StopGameFlowTest extends TestCase
 
         $this->assertSame($first['totals'], $second['totals']);
         $this->assertSame($totalAfterFirst, StopPlayer::where('user_id', $a->id)->value('total_score'));
+    }
+
+    #[Test]
+    public function consensus_needs_a_wordlike_text_and_can_be_switched_off() : void
+    {
+        [, $round] = $this->startedGame();
+        [$a, $b] = $this->users;
+        $rounds = app(StopRoundService::class);
+        $open = $this->t0->addSeconds(3);
+        [$c1, $c2] = $round->category_ids;
+
+        foreach ([$a, $b] as $user) {
+            $rounds->saveAnswer($round->id, (string) $user->id, $c1, "{$round->letter}1234", $open->addSecond()); // con números: no es palabra
+        }
+        $rounds->closeRound($round->id, $open->addSeconds(61));
+        $this->assertSame([StopAnswerStatus::PENDING_REVIEW->value], StopAnswer::where(['round_id' => $round->id, 'category_id' => $c1])->pluck('status')->unique()->all());
+        $this->assertSame(0, StopWord::count(), 'tampoco entra a la cola');
+
+        config(['stop.unknown_word_consensus_min' => 0]);
+        [, $round2] = $this->startedGame();
+        [$c, $d] = $this->users;
+        foreach ([$c, $d] as $user) {
+            $rounds->saveAnswer($round2->id, (string) $user->id, $round2->category_ids[0], "{$round2->letter}ultima", CarbonImmutable::instance($round2->started_at)->addSecond());
+        }
+        $rounds->closeRound($round2->id, CarbonImmutable::instance($round2->ends_at)->addSecond());
+        $this->assertSame([StopAnswerStatus::PENDING_REVIEW->value], StopAnswer::where('round_id', $round2->id)->pluck('status')->unique()->all());
     }
 
     #[Test]

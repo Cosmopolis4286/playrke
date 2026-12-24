@@ -81,11 +81,14 @@ class StopHttpFlowTest extends TestCase
         Event::assertDispatchedTimes(StopRoundClosed::class, 2);
         Event::assertDispatchedTimes(StopRoundStarted::class, 2);
         Event::assertDispatchedTimes(StopGameFinished::class, 1);
-        Event::assertDispatched(StopRoundClosed::class, function(StopRoundClosed $e) {
-            $texts = collect($e->payload['answers'])->pluck('text')->all();
-
-            return $e->payload['stopper_id'] === (string) $this->host->id && count($texts) === 6;
-        });
+        // Los avisos van livianos (Reverb corta a 10 KB): la revisión completa se pide por HTTP.
+        Event::assertDispatched(StopRoundClosed::class, fn (StopRoundClosed $e) => array_keys($e->payload) === ['round_id', 'number']);
+        Event::assertDispatched(StopGameFinished::class, fn (StopGameFinished $e) => $e->payload === []);
+        $last = StopRound::where('game_id', $this->gameId)->where('number', 2)->firstOrFail();
+        $reveal = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->assertOk()->json('reveal');
+        $this->assertSame((string) $this->host->id, $reveal['stopper_id']);
+        $this->assertSame((string) $last->id, $reveal['round']['id']);
+        $this->assertCount(6, $reveal['answers']);
         $this->assertSame('finished', StopGame::find($this->gameId)->status);
     }
 

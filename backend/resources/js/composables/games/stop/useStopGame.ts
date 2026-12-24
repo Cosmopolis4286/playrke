@@ -10,6 +10,9 @@ import type { StopReveal, StopRound, StopSnapshot, StopStanding } from '@js/type
  * pinta el último estado recibido (HTTP al entrar/reconectar, websocket después)
  * y solo calcula cuenta atrás con el reloj alineado al servidor.
  */
+/** Desfase máximo antes de pedir la revisión tras el aviso de cierre (reparte la carga de una sala llena). */
+const REFRESH_JITTER_MS = 1500
+
 export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const clock = useServerClock(null)
   const status = ref<StopSnapshot['game']['status']>('waiting')
@@ -24,7 +27,11 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const stopping = ref(false)
 
   const saveTimers: Record<string, ReturnType<typeof setTimeout>> = {}
+  /** Categorías con texto escrito que aún no llegó al servidor: un resync no debe pisarlas. */
+  const unsaved = new Set<string>()
   let channelName = ''
+  let subscribedOnce = false
+  let revealTimer: ReturnType<typeof setTimeout> | null = null
 
   function applySnapshot(s: StopSnapshot): void {
     clock.sync(s.server_now_ms)
@@ -33,7 +40,9 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     standings.value = s.standings
     round.value = s.round
     reveal.value = s.reveal
-    answers.value = { ...(s.my_answers ?? {}) }
+    const keep: Record<string, string> = {}
+    for (const id of unsaved) if (id in answers.value) keep[id] = answers.value[id]
+    answers.value = { ...(s.my_answers ?? {}), ...keep }
     myVotes.value = { ...(s.my_votes ?? {}) }
   }
 
@@ -65,13 +74,17 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   /** Guarda cada categoría ~400 ms después de dejar de escribir; el servidor valida todo. */
   function setAnswer(categoryId: string, text: string): void {
     answers.value = { ...answers.value, [categoryId]: text }
+    unsaved.add(categoryId)
     clearTimeout(saveTimers[categoryId])
     saveTimers[categoryId] = setTimeout(() => void flush(categoryId), 400)
   }
 
   async function flush(categoryId: string): Promise<void> {
     if (!round.value) return
-    const res = await stopApi.answer(round.value.id, categoryId, answers.value[categoryId] ?? '')
+    const sent = answers.value[categoryId] ?? ''
+    const res = await stopApi.answer(round.value.id, categoryId, sent)
+    // Si mientras tanto siguió escribiendo, sigue pendiente (el siguiente guardado lo enviará).
+    if ((answers.value[categoryId] ?? '') === sent) unsaved.delete(categoryId)
     if (!res.ok && res.status !== 409) error.value = res.data.message ?? t('err.save')
   }
 
@@ -108,6 +121,11 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   function listen(): void {
     channelName = `stop.game.${gameId}`
     getEchoInstance().private(channelName)
+      // Cada reconexión resincroniza: un aviso perdido costaba hasta 15 s de ronda. La primera suscripción no (ya se cargó).
+      .subscribed(() => {
+        if (subscribedOnce) void refresh()
+        subscribedOnce = true
+      })
       .listen('.stop.round.started', (e: { round: StopRound; server_timestamp: number }) => {
         clock.sync(e.server_timestamp)
         status.value = 'playing'
@@ -119,15 +137,23 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
         clock.sync(e.server_timestamp)
         if (round.value) round.value = { ...round.value, status: 'stopped', grace_ends_at_ms: e.grace_ends_at_ms }
       })
-      .listen('.stop.round.closed', (e: StopReveal & { server_timestamp: number }) => {
+      .listen('.stop.round.closed', (e: Partial<StopReveal> & { server_timestamp: number }) => {
         clock.sync(e.server_timestamp)
-        reveal.value = e
-        standings.value = e.standings
         if (round.value) round.value = { ...round.value, status: 'closed' }
+        if (e.answers && e.standings) {
+          // Formato completo (servidores anteriores): la revisión viaja en el propio aviso.
+          reveal.value = e as StopReveal
+          standings.value = e.standings
+        } else {
+          // Aviso liviano: Reverb corta a 10 KB y la revisión de una sala llena lo supera. Se pide por HTTP, con un
+          // pequeño desfase al azar para que 50 clientes no lleguen a la vez.
+          refreshSoon()
+        }
       })
-      .listen('.stop.game.finished', (e: { standings: StopStanding[] }) => {
+      .listen('.stop.game.finished', (e: { standings?: StopStanding[] }) => {
         status.value = 'finished'
-        standings.value = e.standings
+        if (e.standings) standings.value = e.standings
+        else refreshSoon()
       })
   }
 
@@ -139,16 +165,37 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   })
   let resync: ReturnType<typeof setTimeout> | null = null
 
-  /** En la sala de espera nadie avisa por tiempo real quién entra: se consulta cada 4 s; después cada 15 s. */
+  /** Pide el estado completo poco después de un aviso liviano, con desfase al azar. */
+  function refreshSoon(): void {
+    if (revealTimer) clearTimeout(revealTimer)
+    revealTimer = setTimeout(() => void refresh(), Math.random() * REFRESH_JITTER_MS)
+  }
+
+  /**
+   * En la sala de espera nadie avisa por tiempo real quién entra: se consulta cada 4 s. En juego, cada 15 s, o antes si
+   * el vencimiento de la ronda está cerca (por si se perdió el aviso de cierre).
+   */
   function scheduleResync(): void {
     resync = setTimeout(async () => {
       await refresh()
       scheduleResync()
-    }, status.value === 'waiting' ? 4000 : 15000)
+    }, nextResyncMs())
+  }
+
+  function nextResyncMs(): number {
+    if (status.value === 'waiting') return 4000
+    const r = round.value
+    if (r && r.status !== 'closed') {
+      const end = r.grace_ends_at_ms ?? r.ends_at_ms
+      const untilEnd = end - clock.now.value + 2500
+      if (untilEnd > 0) return Math.max(2000, Math.min(15000, untilEnd))
+    }
+    return 15000
   }
 
   onUnmounted(() => {
     if (resync) clearTimeout(resync)
+    if (revealTimer) clearTimeout(revealTimer)
     Object.values(saveTimers).forEach(clearTimeout)
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
