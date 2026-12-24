@@ -30,6 +30,7 @@ final class StopRoundService
     public function __construct(
         private readonly StopLetterPicker $letters,
         private readonly StopAnswerValidator $validator,
+        private readonly StopWordModerationService $moderation,
         private readonly StopRoundScorer $scorer,
     ) {
     }
@@ -71,6 +72,13 @@ final class StopRoundService
                     'valid' => $result['status'] === StopAnswerStatus::VALID,
                     'result' => $result,
                 ];
+            }
+
+            // Palabras fuera del diccionario: quedan pendientes para que los jugadores las voten.
+            foreach ($checked as $item) {
+                if ($item['result']['reason'] === StopAnswerValidator::REASON_UNKNOWN_WORD) {
+                    $this->moderation->registerUnknown($room->locale, $item['category_id'], $item['normalized']);
+                }
             }
 
             $stopper = $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null;

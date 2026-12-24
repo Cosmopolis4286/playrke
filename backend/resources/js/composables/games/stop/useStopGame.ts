@@ -16,6 +16,7 @@ export function useStopGame(gameId: string) {
   const standings = ref<StopStanding[]>([])
   const reveal = ref<StopReveal | null>(null)
   const answers = ref<Record<string, string>>({})
+  const myVotes = ref<Record<string, 'approve' | 'reject'>>({})
   const error = ref<string | null>(null)
   const loading = ref(true)
   const stopping = ref(false)
@@ -30,6 +31,7 @@ export function useStopGame(gameId: string) {
     round.value = s.round
     reveal.value = s.reveal
     answers.value = { ...(s.my_answers ?? {}) }
+    myVotes.value = { ...(s.my_votes ?? {}) }
   }
 
   async function refresh(): Promise<void> {
@@ -78,6 +80,13 @@ export function useStopGame(gameId: string) {
     stopping.value = false
   }
 
+  /** Vota una palabra desconocida; no cambia los puntos de la ronda, enseña al diccionario. */
+  async function vote(wordId: string, value: 'approve' | 'reject'): Promise<void> {
+    const res = await stopApi.vote(wordId, value)
+    if (res.ok) myVotes.value = { ...myVotes.value, [wordId]: value }
+    else error.value = res.data.message ?? 'No se pudo registrar tu voto.'
+  }
+
   async function start(): Promise<void> {
     const res = await stopApi.start(gameId)
     if (!res.ok) error.value = res.data.message ?? 'No se pudo empezar la partida.'
@@ -123,5 +132,5 @@ export function useStopGame(gameId: string) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { status, round, standings, reveal, answers, error, loading, stopping, countdown, remaining, writing, allFilled, setAnswer, pressStop, start, refresh }
+  return { status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, setAnswer, pressStop, start, refresh }
 }

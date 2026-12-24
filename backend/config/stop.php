@@ -44,6 +44,14 @@ return [
         'stop_penalty' => 25,
     ],
 
+    // Moderación del diccionario: una palabra desconocida queda 'pending' y los jugadores la
+    // votan tras la ronda. Se decide cuando alcanza `votes_to_decide` votos y la mitad contraria
+    // o menos (p. ej. 3 a favor y ≤1 en contra). Los votos no cambian los puntos de la ronda ya
+    // cerrada: sirven al diccionario de las siguientes partidas. Un admin puede decidir siempre.
+    'moderation' => [
+        'votes_to_decide' => (int) env('STOP_VOTES_TO_DECIDE', 3),
+    ],
+
     // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma
     // decide el diccionario que valida y las letras que salen. Un idioma solo debe estar
     // en STOP_LOCALES si su diccionario está sembrado (StopDictionarySeeder).
