@@ -44,6 +44,7 @@ class Notification extends Model
         'MISSION_COMPLETED' => 'Misión Diaria Completada',
         'EXCHANGE_RATE' => 'Tasa de Cambio',
         'STOP_INVITATION' => 'Invitación a Stop',
+        'STOP_INVITATION_DECLINED' => 'Invitación a Stop rechazada',
     ];
 
     /**
@@ -136,6 +137,7 @@ class Notification extends Model
             'MISSION_COMPLETED' => '🎯',
             'BINGO_CARD_PURCHASE' => '🎟️',
             'STOP_INVITATION' => '🎮',
+            'STOP_INVITATION_DECLINED' => '🎮',
             default => '📢',
         };
     }

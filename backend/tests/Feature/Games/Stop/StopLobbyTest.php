@@ -75,16 +75,14 @@ class StopLobbyTest extends TestCase
     }
 
     #[Test]
-    public function a_player_can_leave_a_waiting_room_but_the_host_cannot() : void
+    public function a_player_can_leave_a_waiting_room_and_it_is_idempotent() : void
     {
         $game = $this->room('Sala', players: 1);
-        $host = User::findOrFail(StopRoom::findOrFail($game->room_id)->host_id);
         $this->actingAs($this->me)->postJson(route('stop.games.join-public', $game->id))->assertOk();
 
         $this->actingAs($this->me)->postJson(route('stop.games.leave', $game->id))->assertOk();
         $this->assertFalse(StopPlayer::where(['game_id' => $game->id, 'user_id' => $this->me->id])->exists());
         $this->actingAs($this->me)->postJson(route('stop.games.leave', $game->id))->assertOk(); // idempotente
-        $this->actingAs($host)->postJson(route('stop.games.leave', $game->id))->assertStatus(422)->assertJson(['error_code' => 'STOP_HOST_CANNOT_LEAVE']);
     }
 
     #[Test]

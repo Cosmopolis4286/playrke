@@ -27,7 +27,7 @@ export interface StopRound {
   grace_ends_at_ms: number | null
 }
 
-export interface StopStanding { user_id: string; name: string; total_score: number; position: number | null }
+export interface StopStanding { user_id: string; name: string; total_score: number; position: number | null; left?: boolean }
 
 export interface StopRevealAnswer {
   user_id: string

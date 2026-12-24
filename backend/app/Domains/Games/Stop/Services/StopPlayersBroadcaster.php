@@ -20,14 +20,15 @@ final class StopPlayersBroadcaster
     {
     }
 
-    public function changed(StopGame $game) : void
+    /** `$hostChanged`: la sala pasó a otro anfitrión; los clientes vuelven a pedir su estado (botones y código de la sala). */
+    public function changed(StopGame $game, bool $hostChanged = false) : void
     {
         try {
             $players = array_map(
                 fn (array $s) => ['user_id' => $s['user_id'], 'name' => $s['name']],
                 $this->presenter->standings((string) $game->id),
             );
-            broadcast(new StopPlayersChanged((string) $game->id, ['players' => $players]));
+            broadcast(new StopPlayersChanged((string) $game->id, ['players' => $players, 'host_changed' => $hostChanged]));
         } catch (Throwable $e) {
             Log::warning('[Stop] no se pudo avisar del cambio de jugadores: ' . $e->getMessage(), ['game_id' => (string) $game->id]);
         }

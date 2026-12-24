@@ -83,14 +83,10 @@ final class StopGameController extends Controller
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
     }
 
-    /** Un jugador sale de una sala en espera. El anfitrión no sale: cancela. */
+    /** Un jugador sale de la sala (el anfitrión pasa la sala al siguiente) o abandona la partida en curso. */
     public function leave(string $gameId) : JsonResponse
     {
         $game = StopGame::query()->findOrFail($gameId);
-        $room = StopRoom::query()->findOrFail($game->room_id);
-        if ((string) $room->host_id === (string) Auth::id()) {
-            throw StopException::hostCannotLeave();
-        }
 
         $this->games->leave($game, (string) Auth::id());
 

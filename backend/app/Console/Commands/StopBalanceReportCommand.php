@@ -22,7 +22,7 @@ class StopBalanceReportCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->info("Partidas terminadas: {$report['games']} · Canceladas: {$report['cancelled_games']} · Jugadores: {$report['players']} ({$report['avg_players_per_game']} por partida)");
+        $this->info("Partidas terminadas: {$report['games']} · Canceladas: {$report['cancelled_games']} · Jugadores: {$report['players']} ({$report['avg_players_per_game']} por partida) · abandonos en juego: {$report['players_left']}");
         $pct = fn (?float $v) => $v === null ? '—' : round($v * 100) . ' %';
         $i = $report['invitations'];
         $this->line("Invitaciones directas: {$i['sent']} · aceptadas: {$pct($i['acceptance_rate'])} de las respondidas");

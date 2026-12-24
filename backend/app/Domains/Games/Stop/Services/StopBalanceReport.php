@@ -8,6 +8,7 @@ use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use Carbon\CarbonInterface;
@@ -35,6 +36,8 @@ final class StopBalanceReport
             'cancelled_games' => StopGame::query()->where('status', StopGameStatus::CANCELLED->value)
                 ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->count(),
             'players' => 0, 'avg_players_per_game' => 0.0,
+            // Jugadores que abandonaron una partida en curso (solo el recuento, nunca quién).
+            'players_left' => $gameIds === [] ? 0 : StopPlayer::query()->whereIn('game_id', $gameIds)->whereNotNull('left_at')->count(),
             'rounds' => ['closed' => 0, 'stopped_by_player' => 0, 'expired' => 0, 'stop_rate' => null, 'avg_stop_after_seconds' => null,
                 'stop_bonus' => 0, 'stop_penalty' => 0, 'penalty_rate' => null],
             'answers' => ['total' => 0, 'fill_rate' => null, 'by_status' => [], 'by_reason' => [], 'unknown_rate' => null, 'invalid_rate' => null, 'points_distribution' => []],

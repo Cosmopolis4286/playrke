@@ -295,8 +295,13 @@ final class StopRoundService
 
     private function assertPlayer(StopRound $round, string $userId) : void
     {
-        if (! StopPlayer::query()->where(['game_id' => $round->game_id, 'user_id' => $userId])->exists()) {
+        $player = StopPlayer::query()->where(['game_id' => $round->game_id, 'user_id' => $userId])->first(['id', 'left_at']);
+        if (! $player) {
             throw StopException::notInGame();
+        }
+
+        if ($player->left_at !== null) {
+            throw StopException::playerLeft();
         }
     }
 

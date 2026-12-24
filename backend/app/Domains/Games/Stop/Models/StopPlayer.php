@@ -11,6 +11,7 @@ class StopPlayer extends BaseModel
     protected $casts = [
         'total_score' => 'integer',
         'position' => 'integer',
+        'left_at' => 'datetime',
     ];
 
     protected $table = 'stop_players';

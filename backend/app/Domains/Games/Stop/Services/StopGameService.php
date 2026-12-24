@@ -123,20 +123,55 @@ final class StopGameService
         return $player;
     }
 
-    /** Un jugador (no el anfitrión) sale de la sala mientras espera. Idempotente. */
+    /**
+     * Un jugador sale. En la sala de espera deja de ser jugador; si es el anfitrión, la sala pasa al jugador que lleva más
+     * tiempo dentro (o se cierra si no queda nadie). En una partida en curso se marca como ausente: conserva su puntaje
+     * en la clasificación pero ya no responde ni pulsa ¡STOP!. Idempotente.
+     */
     public function leave(StopGame $game, string $userId) : void
     {
-        DB::transaction(function() use ($game, $userId) : void {
+        $outcome = DB::transaction(function() use ($game, $userId) : string {
             $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+
+            if ($game->status === StopGameStatus::PLAYING->value) {
+                StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->whereNull('left_at')->update(['left_at' => now()]);
+
+                return 'left';
+            }
+
             if ($game->status !== StopGameStatus::WAITING->value) {
                 throw StopException::gameNotJoinable();
             }
 
+            $room = StopRoom::query()->lockForUpdate()->findOrFail($game->room_id);
             StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->forceDelete();
+
+            if ((string) $room->host_id !== $userId) {
+                return 'left';
+            }
+
+            $next = StopPlayer::query()->where('game_id', $game->id)->orderBy('id')->first();
+            if (! $next) {
+                $game->update(['status' => StopGameStatus::CANCELLED->value]);
+                $room->update(['status' => StopGameStatus::CANCELLED->value]);
+
+                return 'closed';
+            }
+
+            $room->update(['host_id' => $next->user_id]);
+
+            return 'host_changed';
         });
 
+        // Fuera de la transacción: un fallo de Reverb no revierte la salida.
+        if ($outcome === 'closed') {
+            $this->lobby->roomClosed($game);
+
+            return;
+        }
+
         $this->lobby->roomUpdated($game);
-        $this->players->changed($game);
+        $this->players->changed($game, $outcome === 'host_changed');
     }
 
     public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound
