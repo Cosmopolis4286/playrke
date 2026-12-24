@@ -13,6 +13,7 @@ use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\Models\StopWordVote;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Aprendizaje del diccionario. Una palabra desconocida se registra como `pending`;
@@ -43,6 +44,47 @@ final class StopWordModerationService
         );
 
         return (string) $word->id;
+    }
+
+    /**
+     * Registra las palabras desconocidas de una ronda como pendientes de voto, con topes:
+     * solo palabras con forma de palabra (letras, hasta 3 palabras), un máximo de nuevas por
+     * ronda y un máximo de pendientes por idioma. Lo que no entra a la cola no pierde nada:
+     * su respuesta ya quedó en revisión sin puntos.
+     *
+     * @param list<array{category_id: string, normalized: string}> $items
+     *
+     * @return int palabras nuevas registradas
+     */
+    public function registerUnknownBatch(string $locale, array $items) : int
+    {
+        $unique = [];
+        foreach ($items as $item) {
+            if ($this->looksLikeAWord($item['normalized'])) {
+                $unique[$item['category_id'] . '|' . $item['normalized']] = $item;
+            }
+        }
+        if ($unique === []) {
+            return 0;
+        }
+
+        $existing = StopWord::query()->where('locale', $locale)
+            ->whereIn('category_id', array_column($unique, 'category_id'))->whereIn('word', array_column($unique, 'normalized'))
+            ->get(['category_id', 'word'])->map(fn (StopWord $w) => $w->category_id . '|' . $w->word)->all();
+        $new = array_values(array_diff_key($unique, array_flip($existing)));
+
+        $room = max(0, (int) config('stop.moderation.max_new_words_per_round'));
+        $left = max(0, (int) config('stop.moderation.max_pending_words') - StopWord::query()->where(['locale' => $locale, 'status' => 'pending'])->count());
+        $budget = min($room, $left, count($new));
+
+        foreach (array_slice($new, 0, $budget) as $item) {
+            $this->registerUnknown($locale, $item['category_id'], $item['normalized']);
+        }
+        if ($budget < count($new)) {
+            Log::info('[Stop] palabras nuevas sin registrar por tope: ' . (count($new) - $budget), ['locale' => $locale]);
+        }
+
+        return $budget;
     }
 
     /** @return array{status: string, approvals: int, rejections: int} */
@@ -125,5 +167,12 @@ final class StopWordModerationService
         }
 
         return $best;
+    }
+
+    /** Solo letras, espacios y guion; 2 a 40 caracteres y hasta 3 palabras (sin números ni direcciones). */
+    private function looksLikeAWord(string $normalized) : bool
+    {
+        return mb_strlen($normalized, 'UTF-8') >= 2 && mb_strlen($normalized, 'UTF-8') <= 40
+            && preg_match('/^[a-zñ]+(?:[ -][a-zñ]+){0,2}$/u', $normalized) === 1;
     }
 }

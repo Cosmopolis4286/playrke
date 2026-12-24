@@ -68,6 +68,11 @@ return [
         // Contra cuentas múltiples: la cuenta debe tener esta antigüedad y hay tope diario de votos.
         'min_account_age_hours' => (int) env('STOP_VOTE_MIN_ACCOUNT_AGE_HOURS', 24),
         'max_votes_per_day' => (int) env('STOP_VOTE_MAX_PER_DAY', 100),
+        // Contra el relleno de la cola de moderación: palabras nuevas que una ronda puede dejar
+        // pendientes y tope total de pendientes por idioma. Lo que excede sigue sin puntos
+        // (en revisión) pero no entra a la cola.
+        'max_new_words_per_round' => (int) env('STOP_MAX_NEW_WORDS_PER_ROUND', 8),
+        'max_pending_words' => (int) env('STOP_MAX_PENDING_WORDS', 500),
     ],
 
     // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma

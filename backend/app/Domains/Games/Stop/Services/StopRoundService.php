@@ -81,11 +81,10 @@ final class StopRoundService
             }
 
             // Palabras fuera del diccionario: quedan pendientes para que los jugadores las voten.
-            foreach ($checked as $item) {
-                if ($item['result']['reason'] === StopAnswerValidator::REASON_UNKNOWN_WORD) {
-                    $this->moderation->registerUnknown($room->locale, $item['category_id'], $item['normalized']);
-                }
-            }
+            $this->moderation->registerUnknownBatch($room->locale, array_values(array_map(
+                fn (array $c) => ['category_id' => $c['category_id'], 'normalized' => $c['normalized']],
+                array_filter($checked, fn (array $c) => $c['result']['reason'] === StopAnswerValidator::REASON_UNKNOWN_WORD),
+            )));
 
             $stopper = $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null;
             $scored = $this->scorer->score(

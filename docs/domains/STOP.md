@@ -208,3 +208,12 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - `CloseStopRound` y `AdvanceStopGame`: 3 intentos con espera de 1 y 3 s. Una excepción inesperada (deadlock, conexión) se relanza para que la cola reintente; antes se tragaba y la ronda esperaba al barrido. Las negativas de reglas (`StopException`: "aún no toca", "ya avanzó") siguen siendo un final normal sin reintento. Agotados los intentos se registra `Log::critical` y `stop:sweep` retoma la partida. Ambos jobs son idempotentes, así que reintentar es seguro.
 - **Cola propia opcional:** `STOP_QUEUE=stop` manda los jobs a la cola `stop`. Los workers de `docker-compose.{prod,dev,hybrid}.yml` ya atienden `stop,default` (con `stop` primero). Sin la variable usan `default`, así que activarla no exige nada más. Recomendado en producción para que un atraso de otros jobs (p. ej. Bingo) no retrase el cierre de las rondas.
 - Límite conocido: si el despacho del siguiente job falla *después* de cerrar la ronda, el reintento ve la ronda ya cerrada y no lo repite; `stop:sweep` (cada minuto, tras 15 s de holgura) lo recupera.
+
+## Tope de palabras pendientes
+
+- La cola de moderación ya no se llena con basura: al cerrar una ronda, las palabras desconocidas se registran con `registerUnknownBatch`.
+  - **Forma:** solo letras, espacios o guion; 2 a 40 caracteres y hasta 3 palabras (sin números ni direcciones).
+  - **Por ronda:** como máximo `STOP_MAX_NEW_WORDS_PER_ROUND` (8) palabras *nuevas*; las que ya estaban en la cola no gastan cupo.
+  - **Por idioma:** como máximo `STOP_MAX_PENDING_WORDS` (500) pendientes a la vez; cada idioma tiene su cupo.
+- Lo que no entra a la cola no pierde nada: su respuesta queda en revisión sin puntos, igual que antes; solo no se puede votar. Se deja un `Log::info` con cuántas se descartaron.
+- Límite conocido: un grupo puede seguir llenando el cupo con palabras con forma de palabra (p. ej. «asdfgh»), pero el daño queda acotado a 8 por ronda y 500 en total; un admin vacía la cola rechazando.
