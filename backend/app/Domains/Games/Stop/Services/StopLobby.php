@@ -22,22 +22,24 @@ final class StopLobby
      */
     public function openRooms(?string $locale, string $userId) : array
     {
-        $rooms = StopRoom::query()
-            ->where('visibility', 'public')->where('status', StopGameStatus::WAITING->value)
-            ->when($locale, fn ($q) => $q->where('locale', $locale))
-            ->get()->keyBy('id');
+        // Una sala que ya superó su tiempo de espera no se ofrece aunque stop:sweep aún no la haya cancelado.
+        $oldest = now()->subMinutes((int) config('stop.waiting_ttl_minutes'));
+        $visibleRooms = StopRoom::query()->where('visibility', 'public')->where('status', StopGameStatus::WAITING->value)
+            ->when($locale, fn ($q) => $q->where('locale', $locale))->select('id');
 
-        if ($rooms->isEmpty()) {
+        $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->where('created_at', '>=', $oldest)
+            ->whereIn('room_id', $visibleRooms)->orderByDesc('id')->limit(self::LIMIT * 2)->get(['id', 'room_id']);
+
+        if ($games->isEmpty()) {
             return [];
         }
 
-        $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->whereIn('room_id', $rooms->keys())
-            ->orderByDesc('id')->limit(self::LIMIT * 2)->get(['id', 'room_id']);
+        $rooms = StopRoom::query()->whereIn('id', $games->pluck('room_id'))->get()->keyBy('id');
 
         $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
         $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
         $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
-            (string) $u->id => $u->username ?: self::HOST_FALLBACK,
+            (string) $u->id => StopDisplayName::for($u, self::HOST_FALLBACK),
         ]);
 
         $out = [];
@@ -67,9 +69,9 @@ final class StopLobby
      */
     public function summary(StopRoom $room, StopGame $game, int $players) : array
     {
-        $host = User::query()->whereKey($room->host_id)->value('username');
+        $host = User::query()->find($room->host_id);
 
-        return $this->row($room, $game, $players, $host ?: self::HOST_FALLBACK);
+        return $this->row($room, $game, $players, $host ? StopDisplayName::for($host, self::HOST_FALLBACK) : self::HOST_FALLBACK);
     }
 
     /** @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int} */

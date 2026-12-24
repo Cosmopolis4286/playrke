@@ -19,6 +19,7 @@ export interface StopRound {
   status: 'open' | 'stopped' | 'closed'
   categories: StopCategory[]
   started_at_ms: number
+  stop_allowed_at_ms: number
   ends_at_ms: number
   grace_ends_at_ms: number | null
 }

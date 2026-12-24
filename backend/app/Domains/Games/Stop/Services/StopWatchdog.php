@@ -77,9 +77,13 @@ final class StopWatchdog
         $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->where('created_at', '<', $limit)->get(['id', 'room_id']);
         foreach ($games as $game) {
             $this->attempt($result, 'cancelled', function() use ($game) : void {
-                $game->update(['status' => StopGameStatus::CANCELLED->value]);
-                StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::CANCELLED->value]);
-                $this->lobby->roomClosed($game);
+                // Condicional: si el anfitrión empezó entre la lectura y este punto, no se toca la partida en juego.
+                $cancelled = StopGame::query()->whereKey($game->id)->where('status', StopGameStatus::WAITING->value)
+                    ->update(['status' => StopGameStatus::CANCELLED->value]);
+                if ($cancelled > 0) {
+                    StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::CANCELLED->value]);
+                    $this->lobby->roomClosed($game);
+                }
             });
         }
     }

@@ -49,6 +49,20 @@ final class StopGameService
         });
     }
 
+    /** El anfitrión cancela su sala mientras espera jugadores. */
+    public function cancel(StopGame $game) : void
+    {
+        DB::transaction(function() use ($game) : void {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::WAITING->value) {
+                throw StopException::gameNotJoinable();
+            }
+
+            $game->update(['status' => StopGameStatus::CANCELLED->value]);
+            StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::CANCELLED->value]);
+        });
+    }
+
     public function createGame(StopRoom $room) : StopGame
     {
         return StopGame::create(['room_id' => $room->id, 'status' => StopGameStatus::WAITING->value]);
@@ -81,6 +95,19 @@ final class StopGameService
         }
 
         return $player;
+    }
+
+    /** Un jugador (no el anfitrión) sale de la sala mientras espera. Idempotente. */
+    public function leave(StopGame $game, string $userId) : void
+    {
+        DB::transaction(function() use ($game, $userId) : void {
+            $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
+            if ($game->status !== StopGameStatus::WAITING->value) {
+                throw StopException::gameNotJoinable();
+            }
+
+            StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->forceDelete();
+        });
     }
 
     public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound

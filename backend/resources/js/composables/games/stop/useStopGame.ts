@@ -55,6 +55,9 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     return Math.max(0, Math.ceil((end - clock.now.value) / 1000))
   })
 
+  /** ¡STOP! se habilita pasados unos segundos desde que arranca la ronda (frena a los bots). */
+  const stopReady = computed(() => !!round.value && clock.now.value >= (round.value.stop_allowed_at_ms ?? 0))
+
   const writing = computed(() => !!round.value && round.value.status !== 'closed' && countdown.value === 0 && remaining.value > 0)
 
   const allFilled = computed(() => !!round.value && round.value.categories.every((c) => (answers.value[c.id] ?? '').trim() !== ''))
@@ -95,6 +98,13 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     if (!res.ok) error.value = res.data.message ?? t('err.start')
   }
 
+  /** El anfitrión cancela la sala o un jugador sale de ella; en ambos casos se vuelve a la entrada. */
+  async function leaveRoom(): Promise<void> {
+    const res = room.value?.is_host ? await stopApi.cancel(gameId) : await stopApi.leave(gameId)
+    if (res.ok) window.location.href = '/stop'
+    else error.value = res.data.message ?? t('err.leave')
+  }
+
   function listen(): void {
     channelName = `stop.game.${gameId}`
     getEchoInstance().private(channelName)
@@ -125,15 +135,23 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     await refresh()
     listen()
     // Red de seguridad: si se perdió un evento, se resincroniza cada 15 s.
-    resync = setInterval(() => void refresh(), 15000)
+    scheduleResync()
   })
-  let resync: ReturnType<typeof setInterval> | null = null
+  let resync: ReturnType<typeof setTimeout> | null = null
+
+  /** En la sala de espera nadie avisa por tiempo real quién entra: se consulta cada 4 s; después cada 15 s. */
+  function scheduleResync(): void {
+    resync = setTimeout(async () => {
+      await refresh()
+      scheduleResync()
+    }, status.value === 'waiting' ? 4000 : 15000)
+  }
 
   onUnmounted(() => {
-    if (resync) clearInterval(resync)
+    if (resync) clearTimeout(resync)
     Object.values(saveTimers).forEach(clearTimeout)
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, leaveRoom, setAnswer, pressStop, start, refresh }
 }

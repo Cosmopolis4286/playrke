@@ -70,6 +70,7 @@ final class StopStatePresenter
             'status' => $round->status,
             'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => ($spanish ? ($cats[$id]->name_es ?? null) : null) ?? $cats[$id]->name ?? '', 'name_es' => $cats[$id]->name_es ?? null], $round->category_ids),
             'started_at_ms' => $this->ms($round->started_at),
+            'stop_allowed_at_ms' => $this->ms($round->started_at->copy()->addSeconds((int) config('stop.min_seconds_before_stop'))),
             'ends_at_ms' => $this->ms($round->ends_at),
             'grace_ends_at_ms' => $round->grace_ends_at ? $this->ms($round->grace_ends_at) : null,
         ];
@@ -157,7 +158,7 @@ final class StopStatePresenter
         $ids = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->all();
 
         return User::query()->whereIn('id', $ids)->get()->mapWithKeys(fn (User $u) => [
-            (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
+            (string) $u->id => StopDisplayName::for($u),
         ])->all();
     }
 

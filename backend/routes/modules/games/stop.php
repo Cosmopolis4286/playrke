@@ -22,9 +22,11 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     // Crear sala: solo admin/superadmin, como en Trivia.
     Route::post('/games', [StopGameController::class, 'store'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.store');
     Route::post('/join', [StopGameController::class, 'join'])->middleware('throttle:stop-join')->name('games.join');
-    Route::get('/lobby', [StopGameController::class, 'lobby'])->name('lobby');
+    Route::get('/lobby', [StopGameController::class, 'lobby'])->middleware('throttle:stop-lobby')->name('lobby');
     Route::post('/games/{gameId}/join', [StopGameController::class, 'joinPublic'])->middleware('throttle:stop-join')->name('games.join-public');
-    Route::get('/games/{gameId}', [StopGameController::class, 'show'])->name('games.show');
+    Route::get('/games/{gameId}', [StopGameController::class, 'show'])->middleware('throttle:stop-state')->name('games.show');
+    Route::post('/games/{gameId}/cancel', [StopGameController::class, 'cancel'])->name('games.cancel');
+    Route::post('/games/{gameId}/leave', [StopGameController::class, 'leave'])->name('games.leave');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
 
     Route::put('/rounds/{roundId}/answer', [StopRoundController::class, 'answer'])->middleware('throttle:stop-answer')->name('rounds.answer');

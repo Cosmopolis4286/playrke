@@ -33,6 +33,20 @@ final class StopGameController extends Controller
     ) {
     }
 
+    /** El anfitrión cancela su sala en espera. */
+    public function cancel(string $gameId) : JsonResponse
+    {
+        $game = StopGame::query()->findOrFail($gameId);
+        $room = StopRoom::query()->findOrFail($game->room_id);
+        if ((string) $room->host_id !== (string) Auth::id()) {
+            throw StopException::notHost();
+        }
+
+        $this->games->cancel($game);
+
+        return response()->json(['success' => true]);
+    }
+
     public function join(Request $request) : JsonResponse
     {
         $code = strtoupper($request->validate(['code' => ['required', 'string', 'max:12']])['code']);
@@ -60,6 +74,20 @@ final class StopGameController extends Controller
         $this->games->join($game, (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
+    }
+
+    /** Un jugador sale de una sala en espera. El anfitrión no sale: cancela. */
+    public function leave(string $gameId) : JsonResponse
+    {
+        $game = StopGame::query()->findOrFail($gameId);
+        $room = StopRoom::query()->findOrFail($game->room_id);
+        if ((string) $room->host_id === (string) Auth::id()) {
+            throw StopException::hostCannotLeave();
+        }
+
+        $this->games->leave($game, (string) Auth::id());
+
+        return response()->json(['success' => true]);
     }
 
     /** Salas públicas abiertas (para el lobby; el cliente la consulta cada pocos segundos). */
@@ -111,6 +139,11 @@ final class StopGameController extends Controller
             'hard_letters' => ['nullable', 'boolean'],
             'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
         ]);
+
+        $open = StopRoom::query()->where('host_id', Auth::id())->where('status', StopGameStatus::WAITING->value)->count();
+        if ($open >= (int) config('stop.max_open_rooms_per_host')) {
+            throw StopException::tooManyOpenRooms();
+        }
 
         $room = StopRoom::create([
             'code' => $this->newCode(),

@@ -206,6 +206,9 @@ return [
     'WALLET_UNAVAILABLE' => 'No se pudo acceder a la billetera en este momento. Intenta más tarde.',
 
     // Stop (Basta)
+    'STOP_TOO_EARLY' => 'Es muy pronto para pulsar ¡STOP!: espera :seconds s desde que empieza la ronda.',
+    'STOP_HOST_CANNOT_LEAVE' => 'El anfitrión no puede salir: cancela la sala.',
+    'STOP_TOO_MANY_OPEN_ROOMS' => 'Ya tienes varias salas esperando jugadores: empieza o cancela alguna antes de crear otra.',
     'STOP_ACCOUNT_TOO_NEW' => 'Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.',
     'STOP_ALREADY_STOPPED' => 'Otro jugador ya pulsó ¡STOP! en esta ronda.',
     'STOP_CANNOT_VOTE' => 'No puedes votar esa palabra: solo votan los jugadores que la vieron en una ronda ya cerrada, y no su autor.',
