@@ -26,6 +26,9 @@ final class StopWordModerationService
     public const VOTE_APPROVE = 'approve';
     public const VOTE_REJECT = 'reject';
 
+    /** Partidas más recientes del votante que se miran para saber cuántos votantes posibles hay. */
+    private const VOTER_GAMES_SCANNED = 20;
+
     /** Solo letras, espacios y guion; 2 a 40 caracteres y hasta 3 palabras (sin números ni direcciones). */
     public static function looksLikeAWord(string $normalized) : bool
     {
@@ -156,21 +159,22 @@ final class StopWordModerationService
         $answers = StopAnswer::query()
             ->where('category_id', $word->category_id)
             ->where('normalized', $word->word)
-            ->whereIn('round_id', StopRound::query()->where('status', StopRoundStatus::CLOSED->value)->select('id'))
-            ->get(['round_id', 'user_id']);
+            ->whereIn('round_id', StopRound::query()->where('status', StopRoundStatus::CLOSED->value)->select('id'));
 
-        $authors = $answers->pluck('user_id')->map(fn ($id) => (string) $id)->unique();
-        if ($authors->contains($userId)) {
+        // Solo se trae lo necesario (autores distintos y partidas distintas), no cada respuesta histórica de la palabra:
+        // una palabra muy usada acumula miles. El diccionario crece sin que esto se encarezca.
+        $authors = (clone $answers)->distinct()->pluck('user_id')->map(fn ($id) => (string) $id)->all();
+        if (in_array($userId, $authors, true)) {
             return null;
         }
 
+        $games = StopRound::query()->whereIn('id', (clone $answers)->select('round_id'))->select('game_id');
+        $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games)->orderByDesc('game_id')->limit(self::VOTER_GAMES_SCANNED)->pluck('game_id');
+
         $best = null;
-        foreach ($answers->pluck('round_id')->unique() as $roundId) {
-            $gameId = StopRound::query()->whereKey($roundId)->value('game_id');
-            $players = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->map(fn ($id) => (string) $id);
-            if ($players->contains($userId)) {
-                $best = max($best ?? 0, $players->diff($authors)->count());
-            }
+        foreach ($mine as $gameId) {
+            $others = StopPlayer::query()->where('game_id', $gameId)->whereNotIn('user_id', $authors)->count();
+            $best = max($best ?? 0, $others);
         }
 
         return $best;

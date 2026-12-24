@@ -28,11 +28,21 @@ return [
     // Salas en espera que un mismo anfitrión puede tener a la vez (evita inundar el lobby).
     'max_open_rooms_per_host' => (int) env('STOP_MAX_OPEN_ROOMS_PER_HOST', 3),
 
+    // Rondas seguidas sin ninguna respuesta de nadie tras las que la partida se cancela (0 la desactiva).
+    'afk_rounds' => (int) env('STOP_AFK_ROUNDS', 2),
+
     // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
     'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
 
     // Segundos de cuenta regresiva antes de que corra el reloj de la ronda.
     'countdown_seconds' => (int) env('STOP_COUNTDOWN_SECONDS', 3),
+
+    // Palabras prohibidas (separadas por comas, normalizadas: minúsculas y sin tildes). Una respuesta que coincide es
+    // inválida y no se muestra a los demás jugadores. Vacía por defecto: la define quien opera la plataforma.
+    'blocked_words' => array_values(array_filter(array_map(
+        fn ($w) => \App\Domains\Games\Stop\Services\StopWordNormalizer::normalize($w),
+        explode(',', (string) env('STOP_BLOCKED_WORDS', '')),
+    ))),
 
     // Palabra fuera del diccionario escrita por este número de jugadores distintos de la ronda: vale en esa
     // ronda (y queda en la cola de votación). 0 o 1 lo desactiva. El diccionario sembrado es corto.

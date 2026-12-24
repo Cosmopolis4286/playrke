@@ -224,6 +224,7 @@ return [
     'STOP_ROOM_FULL' => 'La sala está llena.',
     'STOP_ALREADY_IN_GAME' => 'Ese jugador ya está en la sala.',
     'STOP_CANNOT_INVITE_SELF' => 'No puedes invitarte a ti mismo.',
+    'STOP_INVALID_ANSWERS' => 'Alguna respuesta no empieza con la letra de la ronda o es una palabra rechazada. Corrígela antes de pulsar ¡STOP!.',
     'STOP_INVITEE_NOT_FOUND' => 'No existe un usuario con ese nombre.',
     'STOP_INVITATION_DECLINED' => 'Ese jugador rechazó la invitación a esta sala.',
     'STOP_INVITATION_NOT_FOUND' => 'La invitación ya no está disponible.',

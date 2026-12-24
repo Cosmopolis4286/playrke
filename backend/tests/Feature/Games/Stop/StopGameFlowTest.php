@@ -13,6 +13,7 @@ use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopRoundService;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
@@ -77,6 +78,69 @@ class StopGameFlowTest extends TestCase
     }
 
     #[Test]
+    public function a_game_nobody_answers_is_cancelled_after_the_configured_idle_rounds() : void
+    {
+        config(['stop.afk_rounds' => 2]);
+        [$game, $round] = $this->startedGame(roundsCount: 5);
+        $games = app(StopGameService::class);
+        $rounds = app(StopRoundService::class);
+
+        $rounds->closeRound($round->id, CarbonImmutable::instance($round->ends_at)->addSecond());
+        $round = $games->advance($game, CarbonImmutable::instance($round->ends_at)->addSeconds(2));
+        $this->assertNotNull($round, 'una ronda sin respuestas aún no cancela');
+
+        $rounds->closeRound($round->id, CarbonImmutable::instance($round->ends_at)->addSecond());
+        $this->assertNull($games->advance($game, CarbonImmutable::instance($round->ends_at)->addSeconds(2)));
+
+        $this->assertSame('cancelled', $game->refresh()->status);
+        $this->assertSame('cancelled', StopRoom::find($game->room_id)->status);
+    }
+
+    #[Test]
+    public function a_game_that_runs_out_of_categories_mid_game_finishes_instead_of_getting_stuck() : void
+    {
+        config(['stop.afk_rounds' => 0]);
+        [$game, $round] = $this->startedGame(roundsCount: 5);
+        $games = app(StopGameService::class);
+        $rounds = app(StopRoundService::class);
+        [$a] = $this->users;
+        $rounds->saveAnswer($round->id, (string) $a->id, $round->category_ids[0], "{$round->letter}ala", CarbonImmutable::instance($round->started_at)->addSecond());
+        $rounds->closeRound($round->id, CarbonImmutable::instance($round->ends_at)->addSecond());
+
+        StopCategory::query()->update(['is_active' => false]);
+
+        $this->assertNull($games->advance($game, CarbonImmutable::instance($round->ends_at)->addSeconds(2)));
+        $this->assertSame('finished', $game->refresh()->status);
+        $this->assertNotNull(StopPlayer::where('user_id', $a->id)->value('position'));
+    }
+
+    #[Test]
+    public function a_single_answer_keeps_the_game_alive_and_the_check_can_be_switched_off() : void
+    {
+        config(['stop.afk_rounds' => 2]);
+        [$game, $round] = $this->startedGame(roundsCount: 5);
+        $games = app(StopGameService::class);
+        $rounds = app(StopRoundService::class);
+        [$a] = $this->users;
+
+        $rounds->closeRound($round->id, CarbonImmutable::instance($round->ends_at)->addSecond());
+        $round = $games->advance($game, CarbonImmutable::instance($round->ends_at)->addSeconds(2));
+        $rounds->saveAnswer($round->id, (string) $a->id, $round->category_ids[0], "{$round->letter}ala", CarbonImmutable::instance($round->started_at)->addSecond());
+        $rounds->closeRound($round->id, CarbonImmutable::instance($round->ends_at)->addSecond());
+
+        $this->assertNotNull($games->advance($game, CarbonImmutable::instance($round->ends_at)->addSeconds(2)));
+        $this->assertSame('playing', $game->refresh()->status);
+
+        config(['stop.afk_rounds' => 0]);
+        [$game2, $r2] = $this->startedGame(roundsCount: 5);
+        for ($i = 0; $i < 3; $i++) {
+            $rounds->closeRound($r2->id, CarbonImmutable::instance($r2->ends_at)->addSecond());
+            $r2 = $games->advance($game2, CarbonImmutable::instance($r2->ends_at)->addSeconds(2));
+            $this->assertNotNull($r2, 'con el control apagado la partida sigue');
+        }
+    }
+
+    #[Test]
     public function an_unknown_word_written_by_two_players_is_valid_and_still_goes_to_the_vote_queue() : void
     {
         [, $round] = $this->startedGame();
@@ -122,6 +186,32 @@ class StopGameFlowTest extends TestCase
                 $this->assertSame(409, $e->httpStatus());
             }
         }
+    }
+
+    #[Test]
+    public function closing_a_round_updates_answers_in_batches_not_one_by_one() : void
+    {
+        [, $round] = $this->startedGame();
+        $rounds = app(StopRoundService::class);
+        $open = $this->t0->addSeconds(3);
+        foreach ($this->users as $user) {
+            foreach ($round->category_ids as $categoryId) {
+                $rounds->saveAnswer($round->id, (string) $user->id, (string) $categoryId, "{$round->letter}comun", $open->addSecond());
+            }
+        }
+
+        $updates = 0;
+        DB::listen(function($query) use (&$updates) : void {
+            if (str_starts_with(strtolower($query->sql), 'update `stop_answers`') || str_starts_with(strtolower($query->sql), 'update "stop_answers"')) {
+                $updates++;
+            }
+        });
+        $rounds->closeRound($round->id, $open->addSeconds(61));
+
+        $answers = StopAnswer::where('round_id', $round->id)->get();
+        $this->assertCount(2 * count($round->category_ids), $answers);
+        $this->assertSame(1, $updates, 'todas comparten estado, motivo y puntos: un solo UPDATE');
+        $this->assertSame([50], $answers->pluck('points')->unique()->values()->all());
     }
 
     #[Test]
@@ -225,7 +315,7 @@ class StopGameFlowTest extends TestCase
         $rounds = app(StopRoundService::class);
         $a = StopPlayer::query()->where('game_id', $game->id)->firstOrFail();
         foreach ($round->category_ids as $categoryId) {
-            $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $categoryId, 'x', $round->started_at->addSeconds(1));
+            $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $categoryId, "{$round->letter}x", $round->started_at->addSeconds(1));
         }
 
         try {
@@ -236,6 +326,39 @@ class StopGameFlowTest extends TestCase
         }
 
         $this->assertSame('stopped', $rounds->pressStop($round->id, (string) $a->user_id, $round->started_at->addSeconds(8))->status);
+    }
+
+    #[Test]
+    public function stop_is_refused_with_an_answer_that_is_surely_invalid_but_allowed_with_unknown_words() : void
+    {
+        config(['stop.min_seconds_before_stop' => 0]);
+        [$game, $round] = $this->startedGame();
+        $rounds = app(StopRoundService::class);
+        $a = StopPlayer::query()->where('game_id', $game->id)->firstOrFail();
+        $at = $round->started_at->addSeconds(1);
+        [$first, $second] = $round->category_ids;
+
+        foreach ($round->category_ids as $categoryId) {
+            $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $categoryId, "{$round->letter}palabranueva", $at);
+        }
+        // Otra letra: basura segura para cortar la ronda a los demás.
+        $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $first, $round->letter === 'zzz' ? 'abc' : 'zzz', $at);
+
+        try {
+            $rounds->pressStop($round->id, (string) $a->user_id, $at);
+            $this->fail('STOP con una respuesta de otra letra no debería pasar.');
+        } catch (StopException $e) {
+            $this->assertSame('STOP_INVALID_ANSWERS', $e->errorCode());
+        }
+
+        // Una palabra que el diccionario rechazó tampoco sirve.
+        StopWord::create(['category_id' => $first, 'letter' => $round->letter, 'word' => mb_strtolower("{$round->letter}veto"), 'status' => 'rejected']);
+        $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $first, "{$round->letter}veto", $at);
+        $this->assertSame('STOP_INVALID_ANSWERS', $this->stopError($rounds, $round->id, (string) $a->user_id, $at));
+
+        // Con palabras desconocidas (el diccionario es corto) sí puede cortar.
+        $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $first, "{$round->letter}nuevisima", $at);
+        $this->assertSame('stopped', $rounds->pressStop($round->id, (string) $a->user_id, $at)->status);
     }
 
     #[Test]
@@ -360,5 +483,16 @@ class StopGameFlowTest extends TestCase
         }
 
         return [$game, $games->start($game, $this->t0)];
+    }
+
+    private function stopError(StopRoundService $rounds, string $roundId, string $userId, \Carbon\CarbonInterface $at) : ?string
+    {
+        try {
+            $rounds->pressStop($roundId, $userId, $at);
+        } catch (StopException $e) {
+            return $e->errorCode();
+        }
+
+        return null;
     }
 }

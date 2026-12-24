@@ -7,18 +7,23 @@ namespace App\Domains\Games\Stop\Services;
 use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Exceptions\StopException;
+use App\Domains\Games\Stop\Models\StopAnswer;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /** Ciclo de vida de una partida de Stop: crear, unirse, empezar, avanzar de ronda y terminar. */
 final class StopGameService
 {
-    public function __construct(private readonly StopRoundService $rounds, private readonly StopLobbyBroadcaster $lobby)
-    {
+    public function __construct(
+        private readonly StopRoundService $rounds,
+        private readonly StopLobbyBroadcaster $lobby,
+        private readonly StopPlayersBroadcaster $players,
+    ) {
     }
 
     /**
@@ -45,7 +50,27 @@ final class StopGameService
                 return null;
             }
 
-            return $this->rounds->startRound($game, $now);
+            // Todos ausentes: nadie contestó las últimas rondas. Se cancela en vez de gastar jobs hasta la última ronda.
+            if ($this->everyoneIsAway($game)) {
+                Log::info('[Stop] partida cancelada por inactividad de todos los jugadores', ['game_id' => (string) $game->id]);
+                $this->cancelPlaying($game, $room);
+
+                return null;
+            }
+
+            try {
+                return $this->rounds->startRound($game, $now);
+            } catch (StopException $e) {
+                if ($e->errorCode() !== 'STOP_NOT_ENOUGH_CATEGORIES') {
+                    throw $e;
+                }
+
+                // Se desactivaron categorías a mitad de partida: sin esto la partida quedaba atascada para siempre.
+                Log::error('[Stop] sin categorías suficientes para la siguiente ronda: se termina la partida con la clasificación actual', ['game_id' => (string) $game->id]);
+                $this->finish($game, $room, $now);
+
+                return null;
+            }
         });
     }
 
@@ -92,6 +117,7 @@ final class StopGameService
         // Fuera de la transacción (ya confirmada): el lobby ve el recuento real y un fallo de Reverb no revierte nada.
         if ($player->wasRecentlyCreated) {
             $this->lobby->roomUpdated($game);
+            $this->players->changed($game);
         }
 
         return $player;
@@ -108,6 +134,9 @@ final class StopGameService
 
             StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->forceDelete();
         });
+
+        $this->lobby->roomUpdated($game);
+        $this->players->changed($game);
     }
 
     public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound
@@ -132,6 +161,29 @@ final class StopGameService
         $this->lobby->roomClosed($game);
 
         return $round;
+    }
+
+    private function cancelPlaying(StopGame $game, StopRoom $room) : void
+    {
+        $game->update(['status' => StopGameStatus::CANCELLED->value]);
+        $room->update(['status' => StopGameStatus::CANCELLED->value]);
+    }
+
+    /** Las últimas `stop.afk_rounds` rondas cerradas no tienen ni una respuesta (0 lo desactiva). */
+    private function everyoneIsAway(StopGame $game) : bool
+    {
+        $n = (int) config('stop.afk_rounds');
+        if ($n < 1 || $game->current_round < $n) {
+            return false;
+        }
+
+        $recent = StopRound::query()->where('game_id', $game->id)->where('status', StopRoundStatus::CLOSED->value)
+            ->orderByDesc('number')->limit($n)->pluck('id');
+        if ($recent->count() < $n) {
+            return false;
+        }
+
+        return ! StopAnswer::query()->whereIn('round_id', $recent)->exists();
     }
 
     private function finish(StopGame $game, StopRoom $room, ?CarbonInterface $now) : void

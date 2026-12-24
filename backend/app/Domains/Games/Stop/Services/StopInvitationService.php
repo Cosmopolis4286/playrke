@@ -71,7 +71,10 @@ final class StopInvitationService
             throw StopException::gameNotJoinable();
         }
 
-        $invitee = User::query()->whereRaw('LOWER(username) = ?', [mb_strtolower(trim($username))])->first();
+        // Exacto primero (usa el índice de username); la comparación sin distinguir mayúsculas solo se hace si no acierta.
+        $name = trim($username);
+        $invitee = User::query()->where('username', $name)->first()
+            ?? User::query()->whereRaw('LOWER(username) = ?', [mb_strtolower($name)])->first();
         if (! $invitee) {
             throw StopException::inviteeNotFound();
         }

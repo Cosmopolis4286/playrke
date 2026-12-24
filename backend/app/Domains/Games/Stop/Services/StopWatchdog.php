@@ -61,8 +61,13 @@ final class StopWatchdog
         try {
             $action();
             $result[$key]++;
-        } catch (StopException) {
-            // Otro camino ya la resolvió (job normal u otro barrido): no cuenta como error.
+        } catch (StopException $e) {
+            // Otro camino ya la resolvió (job normal u otro barrido): no cuenta como error. Cualquier otro error de
+            // reglas sí: antes se tragaba y la partida quedaba atascada en silencio.
+            if (! in_array($e->errorCode(), ['STOP_GAME_NOT_PLAYING', 'STOP_NOT_YET_CLOSABLE'], true)) {
+                $result['errors']++;
+                Log::error('[Stop] watchdog: ' . $e->errorCode());
+            }
         } catch (Throwable $e) {
             $result['errors']++;
             Log::error('[Stop] watchdog: ' . $e->getMessage());

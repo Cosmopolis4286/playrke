@@ -150,10 +150,16 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
           refreshSoon()
         }
       })
-      .listen('.stop.game.finished', (e: { standings?: StopStanding[] }) => {
-        status.value = 'finished'
+      .listen('.stop.game.finished', (e: { standings?: StopStanding[]; status?: string }) => {
+        // `cancelled`: la partida se canceló por inactividad de todos (no hay ranking que mostrar).
+        status.value = e.status === 'cancelled' ? 'cancelled' : 'finished'
         if (e.standings) standings.value = e.standings
         else refreshSoon()
+      })
+      // Sala de espera: entra o sale alguien. El aviso trae la lista de nombres; no hace falta consultar.
+      .listen('.stop.players.changed', (e: { players: Array<{ user_id: string; name: string }> }) => {
+        if (status.value !== 'waiting') return
+        standings.value = e.players.map((p) => ({ ...p, total_score: 0, position: null }))
       })
   }
 
@@ -172,8 +178,9 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   }
 
   /**
-   * En la sala de espera nadie avisa por tiempo real quién entra: se consulta cada 4 s. En juego, cada 15 s, o antes si
-   * el vencimiento de la ronda está cerca (por si se perdió el aviso de cierre).
+   * La sala de espera se mantiene con los avisos de entrada y salida; la consulta cada 15 s es solo la red de seguridad
+   * (antes era cada 4 s por jugador). En juego, cada 15 s, o antes si el vencimiento de la ronda está cerca (por si se
+   * perdió el aviso de cierre).
    */
   function scheduleResync(): void {
     resync = setTimeout(async () => {
@@ -183,7 +190,6 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   }
 
   function nextResyncMs(): number {
-    if (status.value === 'waiting') return 4000
     const r = round.value
     if (r && r.status !== 'closed') {
       const end = r.grace_ends_at_ms ?? r.ends_at_ms
