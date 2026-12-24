@@ -80,15 +80,17 @@ final class StopRoundService
                 ];
             }
 
-            // Palabras fuera del diccionario: quedan pendientes para que los jugadores las voten.
+            $checked = $this->applyUnknownConsensus($checked);
+
+            // Palabras fuera del diccionario (también las aceptadas por consenso): quedan pendientes para que los jugadores las voten.
             $this->moderation->registerUnknownBatch($room->locale, array_values(array_map(
                 fn (array $c) => ['category_id' => $c['category_id'], 'normalized' => $c['normalized']],
-                array_filter($checked, fn (array $c) => $c['result']['reason'] === StopAnswerValidator::REASON_UNKNOWN_WORD),
+                array_filter($checked, fn (array $c) => in_array($c['result']['reason'], [StopAnswerValidator::REASON_UNKNOWN_WORD, StopAnswerValidator::REASON_UNKNOWN_CONSENSUS], true)),
             )));
 
             $stopper = $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null;
             $scored = $this->scorer->score(
-                array_map(fn (array $c) => collect($c)->except('result')->all(), $checked),
+                array_map(fn (array $c) => collect($c)->except('result')->all() + ['pending' => $c['result']['status'] === StopAnswerStatus::PENDING_REVIEW], $checked),
                 array_map('strval', $round->category_ids),
                 $playerIds,
                 StopScoringRules::fromConfig($room->scoring),
@@ -234,6 +236,40 @@ final class StopRoundService
 
             return $round;
         });
+    }
+
+    /**
+     * Una palabra fuera del diccionario que escriben al menos `stop.unknown_word_consensus_min` jugadores distintos en la
+     * misma categoría vale en esta ronda: el diccionario es corto y una palabra real no debe quedarse en 0 puntos para todos.
+     * Debe tener forma de palabra (letras, hasta 3 palabras). Sigue en la cola de votación para aprenderla.
+     *
+     * @param array<int, array{user_id: string, category_id: string, normalized: string, valid: bool, result: array{status: StopAnswerStatus, reason: ?string}}> $checked
+     *
+     * @return array<int, array{user_id: string, category_id: string, normalized: string, valid: bool, result: array{status: StopAnswerStatus, reason: ?string}}>
+     */
+    private function applyUnknownConsensus(array $checked) : array
+    {
+        $min = (int) config('stop.unknown_word_consensus_min');
+        if ($min < 2) {
+            return $checked;
+        }
+
+        $writers = [];
+        foreach ($checked as $c) {
+            if ($c['result']['status'] === StopAnswerStatus::PENDING_REVIEW && $c['result']['reason'] === StopAnswerValidator::REASON_UNKNOWN_WORD
+                && StopWordModerationService::looksLikeAWord($c['normalized'])) {
+                $writers[$c['category_id'] . '|' . $c['normalized']][$c['user_id']] = true;
+            }
+        }
+
+        foreach ($checked as $index => $c) {
+            if (count($writers[$c['category_id'] . '|' . $c['normalized']] ?? []) >= $min && $c['result']['status'] === StopAnswerStatus::PENDING_REVIEW) {
+                $checked[$index]['valid'] = true;
+                $checked[$index]['result'] = ['status' => StopAnswerStatus::VALID, 'reason' => StopAnswerValidator::REASON_UNKNOWN_CONSENSUS];
+            }
+        }
+
+        return $checked;
     }
 
     private function assertPlayer(StopRound $round, string $userId) : void

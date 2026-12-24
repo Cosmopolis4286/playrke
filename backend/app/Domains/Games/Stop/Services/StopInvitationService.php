@@ -94,6 +94,13 @@ final class StopInvitationService
                     throw StopException::invitationDeclined();
                 }
 
+                // Aceptó, salió de la sala y el anfitrión lo reinvita (ya comprobamos que no está dentro): se reabre y se avisa.
+                if ($existing->status !== StopInvitation::PENDING) {
+                    $existing->update(['status' => StopInvitation::PENDING, 'responded_at' => null]);
+
+                    return [$existing, true];
+                }
+
                 return [$existing, false];
             }
 

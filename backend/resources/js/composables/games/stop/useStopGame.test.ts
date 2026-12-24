@@ -12,8 +12,10 @@ vi.mock('vue', async (orig) => ({
 // Echo falso: guarda los listeners por evento para emitirlos desde la prueba.
 const handlers: Record<string, (payload: unknown) => void> = {}
 const leave = vi.fn()
+let onSubscribed: (() => void) | null = null
 const channel = {
-  listen(event: string, fn: (payload: unknown) => void) { handlers[event] = fn; return channel }
+  listen(event: string, fn: (payload: unknown) => void) { handlers[event] = fn; return channel },
+  subscribed(fn: () => void) { onSubscribed = fn; return channel }
 }
 const privateChannel = vi.fn(() => channel)
 vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave }) }))
@@ -59,6 +61,7 @@ describe('useStopGame', () => {
     mounted.length = 0
     unmounted.length = 0
     Object.keys(handlers).forEach((k) => delete handlers[k])
+    onSubscribed = null
     Object.values(api).forEach((m) => m.mockReset())
     leave.mockReset()
     privateChannel.mockClear()
@@ -171,6 +174,58 @@ describe('useStopGame', () => {
     handlers['.stop.round.closed']({ ...reveal, server_timestamp: NOW + 22_000 })
     expect(g.round.value?.status).toBe('closed')
     expect(g.reveal.value?.round_totals.u1).toBe(250)
+  })
+
+  it('con el aviso liviano de cierre bloquea la ronda y pide la revisión por HTTP con desfase', async () => {
+    const g = await mountGame()
+    const reveal = { round: round({ status: 'closed' }), stopper_id: 'u1', stop_adjustment: 25, round_totals: { u1: 250 }, standings: [], answers: [] }
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ round: round({ status: 'closed' }), reveal }) })
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    api.show.mockClear()
+
+    handlers['.stop.round.closed']({ round_id: 'r1', number: 1, server_timestamp: NOW + 22_000 })
+
+    expect(g.round.value?.status).toBe('closed')
+    expect(g.reveal.value).toBeNull()
+    expect(api.show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(800) // 0.5 × 1500 ms de desfase
+    expect(api.show).toHaveBeenCalledTimes(1)
+    expect(g.reveal.value?.round_totals.u1).toBe(250)
+    vi.restoreAllMocks()
+  })
+
+  it('el aviso liviano de fin de partida pide el ranking final por HTTP', async () => {
+    const g = await mountGame()
+    api.show.mockClear()
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'finished', current_round: 3 }, standings: [{ user_id: 'u1', name: 'Ana', total_score: 450, position: 1 }] }) })
+
+    handlers['.stop.game.finished']({ server_timestamp: NOW })
+    expect(g.status.value).toBe('finished')
+    await vi.advanceTimersByTimeAsync(1600)
+
+    expect(g.standings.value[0].total_score).toBe(450)
+  })
+
+  it('al reconectar el canal resincroniza; la primera suscripción no repite la carga', async () => {
+    await mountGame()
+    api.show.mockClear()
+
+    onSubscribed?.() // primera suscripción: ya se cargó al montar
+    expect(api.show).not.toHaveBeenCalled()
+    onSubscribed?.() // reconexión
+    expect(api.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('un resync no pisa lo que se está escribiendo y aún no se guardó', async () => {
+    const g = await mountGame()
+
+    g.setAnswer('c1', 'antílope') // el servidor aún tiene "ant"
+    await g.refresh()
+    expect(g.answers.value.c1).toBe('antílope')
+
+    await vi.advanceTimersByTimeAsync(500) // se guarda
+    await g.refresh()
+    expect(g.answers.value.c1).toBe('ant') // ya no hay nada pendiente: manda el servidor
   })
 
   it('al terminar la partida muestra el ranking final', async () => {

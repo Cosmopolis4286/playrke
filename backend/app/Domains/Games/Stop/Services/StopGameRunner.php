@@ -47,7 +47,8 @@ final class StopGameRunner
             return;
         }
 
-        $this->broadcast(new StopGameFinished($gameId, ['standings' => $this->presenter->standings($gameId)]));
+        // Aviso liviano: el ranking final lo pide cada cliente por HTTP (50 jugadores no caben en un mensaje de Reverb).
+        $this->broadcast(new StopGameFinished($gameId, []));
     }
 
     /** Cierra la ronda y anuncia la revisión. No repite el aviso si ya estaba cerrada. */
@@ -59,10 +60,9 @@ final class StopGameRunner
         }
 
         $round = StopRound::query()->findOrFail($roundId);
-        $this->broadcast(new StopRoundClosed(
-            (string) $round->game_id,
-            $this->presenter->reveal($round, $summary['totals'], $summary['stopper_id'], $summary['stop_adjustment']),
-        ));
+        // Aviso liviano: la revisión con las respuestas de todos pesa decenas de KB en una sala llena y Reverb corta
+        // a 10 KB; cada cliente la pide por HTTP (snapshot) con un pequeño desfase.
+        $this->broadcast(new StopRoundClosed((string) $round->game_id, ['round_id' => (string) $round->id, 'number' => (int) $round->number]));
         AdvanceStopGame::dispatch((string) $round->game_id, $round->number)
             ->delay(now()->addSeconds((int) config('stop.reveal_seconds')));
     }

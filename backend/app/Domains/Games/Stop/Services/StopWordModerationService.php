@@ -26,6 +26,13 @@ final class StopWordModerationService
     public const VOTE_APPROVE = 'approve';
     public const VOTE_REJECT = 'reject';
 
+    /** Solo letras, espacios y guion; 2 a 40 caracteres y hasta 3 palabras (sin números ni direcciones). */
+    public static function looksLikeAWord(string $normalized) : bool
+    {
+        return mb_strlen($normalized, 'UTF-8') >= 2 && mb_strlen($normalized, 'UTF-8') <= 40
+            && preg_match('/^[a-zñ]+(?:[ -][a-zñ]+){0,2}$/u', $normalized) === 1;
+    }
+
     /** Decisión de un administrador: aprueba o rechaza sin importar los votos. */
     public function moderate(string $wordId, string $status) : StopWord
     {
@@ -60,7 +67,7 @@ final class StopWordModerationService
     {
         $unique = [];
         foreach ($items as $item) {
-            if ($this->looksLikeAWord($item['normalized'])) {
+            if (self::looksLikeAWord($item['normalized'])) {
                 $unique[$item['category_id'] . '|' . $item['normalized']] = $item;
             }
         }
@@ -167,12 +174,5 @@ final class StopWordModerationService
         }
 
         return $best;
-    }
-
-    /** Solo letras, espacios y guion; 2 a 40 caracteres y hasta 3 palabras (sin números ni direcciones). */
-    private function looksLikeAWord(string $normalized) : bool
-    {
-        return mb_strlen($normalized, 'UTF-8') >= 2 && mb_strlen($normalized, 'UTF-8') <= 40
-            && preg_match('/^[a-zñ]+(?:[ -][a-zñ]+){0,2}$/u', $normalized) === 1;
     }
 }
