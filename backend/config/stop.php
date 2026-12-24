@@ -44,8 +44,9 @@ return [
         'stop_penalty' => 25,
     ],
 
+    // El diccionario base es en inglés: sin Ñ. Cuando haya diccionario en español, se añade.
     'letters' => [
         'classic' => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
-        'hard' => ['K', 'Ñ', 'Q', 'W', 'X', 'Y', 'Z'],
+        'hard' => ['K', 'Q', 'W', 'X', 'Y', 'Z'],
     ],
 ];

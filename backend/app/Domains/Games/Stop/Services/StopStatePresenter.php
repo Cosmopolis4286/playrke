@@ -10,6 +10,7 @@ use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRound;
+use App\Domains\Games\Stop\Models\StopWord;
 use App\Models\User;
 use Carbon\CarbonInterface;
 
@@ -30,6 +31,7 @@ final class StopStatePresenter
     public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment) : array
     {
         $names = $this->playerNames((string) $round->game_id);
+        $translations = $this->translations($round);
 
         return [
             'round' => $this->round($round),
@@ -42,6 +44,7 @@ final class StopStatePresenter
                 'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
                 'category_id' => (string) $a->category_id,
                 'text' => $a->raw,
+                'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
                 'points' => $a->points,
             ])->all(),
@@ -51,14 +54,14 @@ final class StopStatePresenter
     /** @return array<string, mixed> */
     public function round(StopRound $round) : array
     {
-        $names = StopCategory::query()->whereIn('id', $round->category_ids)->pluck('name', 'id');
+        $cats = StopCategory::query()->whereIn('id', $round->category_ids)->get(['id', 'name', 'name_es'])->keyBy('id');
 
         return [
             'id' => (string) $round->id,
             'number' => $round->number,
             'letter' => $round->letter,
             'status' => $round->status,
-            'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => $names[$id] ?? ''], $round->category_ids),
+            'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => $cats[$id]->name ?? '', 'name_es' => $cats[$id]->name_es ?? null], $round->category_ids),
             'started_at_ms' => $this->ms($round->started_at),
             'ends_at_ms' => $this->ms($round->ends_at),
             'grace_ends_at_ms' => $round->grace_ends_at ? $this->ms($round->grace_ends_at) : null,
@@ -124,5 +127,19 @@ final class StopStatePresenter
         return User::query()->whereIn('id', $ids)->get()->mapWithKeys(fn (User $u) => [
             (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
         ])->all();
+    }
+
+    /**
+     * Traducción al español de las palabras del diccionario usadas en la ronda.
+     *
+     * @return array<string, ?string> clave "categoryId|palabraNormalizada"
+     */
+    private function translations(StopRound $round) : array
+    {
+        $normalized = StopAnswer::query()->where('round_id', $round->id)->pluck('normalized')->unique()->all();
+
+        return StopWord::query()->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)
+            ->whereNotNull('translation_es')->get()
+            ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => $w->translation_es])->all();
     }
 }

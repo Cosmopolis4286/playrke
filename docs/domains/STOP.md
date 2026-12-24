@@ -114,3 +114,11 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 
 1. ¿Se arranca con el MVP de la Fase 1 (Clásico con premios en la billetera)?
 2. ¿Los primeros torneos llevan cuota y premio en dinero, o son gratuitos con premios patrocinados mientras se valida lo legal?
+
+## Diccionario base (inglés + traducción al español)
+
+- `php artisan db:seed --class=StopDictionarySeeder` siembra 8 categorías (animal, país, ciudad, nombre, fruta/verdura, color, objeto, profesión) y ~500 palabras en inglés con su traducción en `stop_words.translation_es` (y `stop_categories.name_es`). Datos en `database/seeders/data/stop_dictionary_en.php`.
+- Es idempotente y no revive palabras que la moderación rechazó.
+- La revisión de la ronda muestra la traducción junto a cada palabra; el nombre de la categoría sale en ambos idiomas.
+- El juego es en inglés: se quitó la Ñ de las letras difíciles. Un diccionario en español sería un segundo juego de datos (y la Ñ volvería).
+- Cobertura parcial: letras raras (Q, X, Z, K...) tienen pocas palabras; lo que falte cae en la política de palabras desconocidas.

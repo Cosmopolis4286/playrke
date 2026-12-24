@@ -76,7 +76,7 @@ function answersFor(categoryId: string) {
 
       <div v-if="g.round.value.status !== 'closed'" class="flex flex-col gap-2">
         <label v-for="c in g.round.value.categories" :key="c.id" class="flex flex-col">
-          <span class="font-semibold">{{ c.name }}</span>
+          <span class="font-semibold">{{ c.name }}<small v-if="c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-gray-500">({{ c.name_es }})</small></span>
           <input
             :value="g.answers.value[c.id] ?? ''"
             :disabled="!g.writing.value"
@@ -109,7 +109,7 @@ function answersFor(categoryId: string) {
           </h2>
           <ul>
             <li v-for="a in answersFor(c.id)" :key="a.user_id" class="flex justify-between">
-              <span>{{ a.user_name }}: {{ a.text }} <small>({{ STATUS_LABEL[a.status] }})</small></span><strong>{{ a.points }}</strong>
+              <span>{{ a.user_name }}: {{ a.text }}<em v-if="a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()"> = {{ a.translation_es }}</em> <small>({{ STATUS_LABEL[a.status] }})</small></span><strong>{{ a.points }}</strong>
             </li>
           </ul>
         </div>

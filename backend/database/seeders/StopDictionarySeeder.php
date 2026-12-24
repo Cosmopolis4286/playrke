@@ -1,0 +1,66 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Domains\Games\Stop\Models\StopCategory;
+use App\Domains\Games\Stop\Models\StopWord;
+use App\Domains\Games\Stop\Services\StopWordNormalizer;
+use Illuminate\Database\Seeder;
+
+/**
+ * Siembra las categorías y el diccionario base de Stop en inglés, con traducción
+ * al español. Idempotente: se puede correr de nuevo (actualiza traducciones,
+ * no pisa palabras que la moderación ya rechazó).
+ *
+ *   php artisan db:seed --class=StopDictionarySeeder
+ */
+class StopDictionarySeeder extends Seeder
+{
+    /**
+     * "A: ant=hormiga, ape=simio\nB: bear" → [['ant','hormiga'],['ape','simio'],['bear',null]]
+     *
+     * @return list<array{0: string, 1: ?string}>
+     */
+    public static function parse(string $block) : array
+    {
+        $pairs = [];
+        foreach (preg_split('/\R/', trim($block)) as $line) {
+            [, $list] = array_pad(explode(':', $line, 2), 2, '');
+            foreach (array_filter(array_map('trim', explode(',', $list))) as $item) {
+                [$word, $translation] = array_pad(explode('=', $item, 2), 2, null);
+                $pairs[] = [trim($word), $translation !== null ? trim($translation) : null];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /** @return array{categories: int, words: int} */
+    public function run() : array
+    {
+        $categories = 0;
+        $words = 0;
+
+        foreach ((array) require __DIR__ . '/data/stop_dictionary_en.php' as $slug => $def) {
+            $category = StopCategory::withTrashed()->firstOrNew(['slug' => $slug]);
+            $category->fill(['name' => $def['name'], 'name_es' => $def['name_es'], 'difficulty' => $def['difficulty'], 'is_active' => true]);
+            $category->deleted_at = null;
+            $category->save();
+            $categories++;
+
+            foreach (self::parse($def['words']) as [$word, $translation]) {
+                $normalized = StopWordNormalizer::normalize($word);
+                $entry = StopWord::withTrashed()->firstOrNew(['category_id' => $category->id, 'word' => $normalized]);
+                $entry->letter = StopWordNormalizer::firstLetter($normalized);
+                $entry->translation_es = $translation;
+                $entry->status = $entry->exists ? $entry->status : 'approved';
+                $entry->save();
+                $words++;
+            }
+        }
+
+        $this->command?->info("Stop: {$categories} categorías y {$words} palabras.");
+
+        return ['categories' => $categories, 'words' => $words];
+    }
+}
