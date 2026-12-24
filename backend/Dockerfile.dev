@@ -20,8 +20,19 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     pdo_mysql pdo_pgsql mbstring exif pcntl bcmath \
     gd zip intl opcache pdo_sqlite xsl xml xmlwriter simplexml gmp
 
+# pecl descarga cada extension de pecl.php.net; en conexiones lentas o inestables la descarga puede llegar truncada
+# ("unable to unpack /tmp/pear/download/redis-x.tgz"). Se reintenta cada extension, limpiando la descarga a medias.
 RUN apk add --no-cache $PHPIZE_DEPS \
- && pecl install redis xdebug \
+ && for ext in redis xdebug; do \
+        ok=0; \
+        for attempt in 1 2 3 4; do \
+            rm -rf /tmp/pear; \
+            if pecl install "$ext"; then ok=1; break; fi; \
+            echo "pecl install $ext fallo (intento $attempt/4); reintentando..."; \
+            sleep 5; \
+        done; \
+        [ "$ok" = 1 ] || exit 1; \
+    done \
  && docker-php-ext-enable redis xdebug \
  && apk del $PHPIZE_DEPS
 
