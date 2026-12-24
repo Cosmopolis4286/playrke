@@ -112,3 +112,25 @@ docker-compose*.yml
 **/.env
 **/.env.*
 !**/.env.example
+
+# ============================================
+# NO NECESARIO EN LA IMAGEN DE PRODUCCION
+# (Dockerfile.prod usa la raiz como contexto: todo lo de aqui abajo se enviaba al daemon y acababa en una capa)
+# ============================================
+frontend
+docs
+scripts
+backend/tests
+backend/docs
+backend/phpunit.xml
+backend/.phpunit.cache
+backend/dump.rdb
+**/*.rdb
+backend/public/build
+backend/public/hot
+backend/storage/framework/testing
+backend/storage/debugbar
+backend/storage/api-docs
+backend/*.bat
+backend/test-docker.sh
+backend/deploy.sh
