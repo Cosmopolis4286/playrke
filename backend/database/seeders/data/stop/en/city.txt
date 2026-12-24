@@ -1,0 +1,397 @@
+aberdeen
+abu dhabi
+abuja
+acre
+adelaide
+aden
+akron
+albany
+albuquerque
+aleppo
+alexandria
+amsterdam
+anaheim
+anchorage
+ankara
+ann arbor
+annapolis
+antwerp
+arlington
+athens
+atlanta
+auckland
+augusta
+austin
+baghdad
+bakersfield
+bale
+baltimore
+bangalore
+bangkok
+barcelona
+basel
+baton rouge
+beaumont
+beijing
+beirut
+belgrade
+benghazi
+bergen
+berkeley
+berlin
+bern
+beverly hills
+billings
+birmingham
+bismarck
+boise
+bologna
+bombay
+bonn
+bordeaux
+boston
+brighton
+brisbane
+bristol
+brunswick
+brussels
+bucharest
+budapest
+buenos aires
+buffalo
+burlington
+cairo
+calais
+calcutta
+calgary
+cali
+cambridge
+camden
+canberra
+cannes
+canton
+cape town
+caracas
+casper
+cebu
+cedar rapids
+charleston
+charlotte
+chattanooga
+chennai
+chernobyl
+chester
+cheyenne
+chicago
+chihuahua
+christchurch
+cincinnati
+cleveland
+cologne
+colombo
+colorado springs
+columbia
+columbus
+concord
+constantinople
+copenhagen
+cork
+corpus christi
+coventry
+dallas
+damascus
+darwin
+davenport
+dayton
+decatur
+delhi
+denver
+des moines
+detroit
+dhaka
+doha
+donetsk
+dortmund
+dover
+dresden
+dubai
+dublin
+duluth
+dunkirk
+durban
+durham
+edmonton
+el paso
+erie
+eugene
+fargo
+flint
+florence
+fort lauderdale
+fort wayne
+fort worth
+frankfurt
+fresno
+galway
+garland
+gary
+geneva
+genoa
+gent
+georgetown
+glasgow
+gloucester
+granada
+grand rapids
+green bay
+greensboro
+greenville
+guangzhou
+guantanamo
+halifax
+halle
+hamburg
+hamilton
+hanoi
+hanover
+harrisburg
+hartford
+havana
+helena
+helsinki
+hiroshima
+hobart
+hong kong
+honolulu
+houston
+hull
+huntington
+hyderabad
+indianapolis
+islamabad
+istanbul
+jackson
+jacksonville
+jakarta
+jerusalem
+johannesburg
+kabul
+karachi
+kathmandu
+kiev
+kingston
+knoxville
+kobe
+kolkata
+kuala lumpur
+kuwait
+kyoto
+la paz
+lagos
+lahore
+lancaster
+lansing
+las vegas
+leeds
+leicester
+leipzig
+leon
+lexington
+lima
+lincoln
+lisbon
+little rock
+liverpool
+london
+long beach
+los angeles
+louisville
+lucknow
+lund
+luxembourg
+lyon
+lyons
+macon
+madison
+madras
+madrid
+manchester
+manila
+marseille
+medina
+melbourne
+memphis
+mesa
+miami
+miami beach
+milan
+milano
+milwaukee
+minneapolis
+minsk
+montgomery
+montreal
+moscow
+mosul
+mumbai
+munich
+nairobi
+nancy
+naples
+napoli
+nashville
+nassau
+new delhi
+new haven
+new orleans
+new york
+newark
+newcastle
+newport
+newport news
+niagara falls
+nice
+norfolk
+northampton
+oakland
+odessa
+old delhi
+olympia
+omaha
+orlando
+orleans
+osaka
+oslo
+ottawa
+oxford
+palermo
+paris
+pasadena
+paterson
+pearl harbor
+peking
+peoria
+perm
+perth
+peshawar
+philadelphia
+phoenix
+pierre
+pisa
+pittsburgh
+port arthur
+port louis
+port sudan
+portland
+porto
+porto novo
+portsmouth
+prague
+pretoria
+providence
+pueblo
+pyongyang
+quebec
+raleigh
+regina
+reno
+richmond
+rio
+riverside
+riyadh
+rochester
+rockford
+roma
+rome
+rotterdam
+sacramento
+saigon
+saint augustine
+saint john
+saint louis
+saint paul
+saint petersburg
+salem
+salisbury
+san antonio
+san bernardino
+san diego
+san francisco
+san jose
+san juan
+san marino
+san salvador
+san sebastian
+santa ana
+santa clara
+santa cruz
+santa fe
+santiago
+santo domingo
+santos
+sao louis
+sao paulo
+sao tome
+sarajevo
+savannah
+seattle
+seoul
+sevilla
+seville
+shanghai
+sheffield
+singapore
+sioux falls
+sofia
+south bend
+spokane
+springfield
+stockholm
+strasbourg
+stuttgart
+suez
+sunderland
+swansea
+sydney
+syracuse
+tacoma
+taipei
+tallahassee
+tampa
+tehran
+tel aviv
+the hague
+thunder bay
+tokyo
+toledo
+topeka
+toronto
+toulouse
+tours
+trent
+trenton
+tripoli
+troy
+tucson
+tulsa
+turin
+tyre
+valencia
+vancouver
+venice
+verona
+versailles
+vienna
+virginia beach
+warsaw
+washington
+wellington
+wheeling
+wichita
+wichita falls
+wilmington
+winchester
+windsor
+winnipeg
+worcester
+zurich
