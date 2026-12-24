@@ -100,3 +100,21 @@ auth()->login(\$user);
 echo \$menu->has('dashboard') ? 'VISIBLE (fallo)' : 'OCULTO (ok)';
 "
 ```
+
+## Estructura del sidebar: grupos y menús (reorganización)
+
+- **Grupos dentro de cada submenú.** Cada subitem puede llevar `'group' => 'Nombre'`; el sidebar pinta un encabezado entre grupos. Los submenús grandes están ordenados por tarea:
+  - **Bingo:** Jugar · Venta · Caja y pagos · Administración · Reportes.
+  - **Trivia:** Jugar · Administración · Análisis.
+  - **Stop:** Jugar · Administración.
+  - **Mi Cuenta:** General · Mi rol.
+  - **Negocio:** Mi red · Operación · Finanzas.
+  - **Billetera:** Mi dinero · Revisión · Configuración.
+  - **Marketplace:** Comprar y vender · Administración.
+  - **Usuarios:** Gestión · Por tipo de usuario · Accesos.
+  - **Sistema:** Operación · Personalización · Usuarios y seguridad · Negocio · Infraestructura.
+- **Reglas de los grupos** (las vigila `SidebarMenuStructureTest`): dentro de un submenú, o todos los ítems llevan grupo o ninguno; cada grupo es un tramo contiguo; el encabezado solo se muestra si el usuario ve más de un grupo en ese submenú; el filtro del sidebar muestra el grupo completo al buscar su nombre.
+- **Las claves no se mueven.** Favoritos y visibilidad por rol guardan `padre.hijo`: los ítems existentes conservan su clave y su padre (solo cambió su orden natural y su grupo). La prueba `item_keys_that_users_may_have_as_favorites…` lista las claves que no pueden desaparecer.
+- **Menú nuevo «Informes»** (`reports`): vistas de análisis de superadmin que antes solo se alcanzaban desde el tablero o por URL (resumen económico, billeteras y movimientos de la plataforma, conciliación, tasas, RKE, jerarquía comercial, ranking de vendedores, actividad de jugadores, resumen de Trivia).
+- **Ítems nuevos en menús existentes:** Bingo (salas automáticas, patrones, configuración) · Stop (métricas) · Mi Cuenta (perfil y seguridad, notificaciones, oportunidades) · Negocio (tasas de la red) · Billetera (órdenes de pago) · Marketplace (mis órdenes) · Usuarios (administradores, jugadores, vendedores, comercios, clientes, tesoreros, historial de suplantaciones) · Sistema (monedas, secciones de la portada, salud del sistema, jobs fallidos).
+- **Permisos de los ítems nuevos:** cada uno exige el permiso que ya protege su ruta; las rutas solo de superadmin exigen `superadmin.access` (la prueba comprueba que ninguna ruta `role:superadmin` quede sin esa exigencia). Para dar o quitar un ítem a un rol sigue sirviendo la matriz de «Menú del Sidebar».

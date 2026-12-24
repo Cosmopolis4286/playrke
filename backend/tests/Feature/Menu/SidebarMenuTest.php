@@ -22,6 +22,23 @@ class SidebarMenuTest extends TestCase
         $this->seedRoles();
     }
 
+    public function test_a_player_does_not_see_admin_or_superadmin_only_entries() : void
+    {
+        $player = User::factory()->create();
+        $player->assignRole('player');
+        $this->actingAs($player);
+
+        $menu = app(SidebarMenuService::class)->generateMenu();
+        $routes = $menu->flatMap(fn ($item) => array_column($item['submenu'] ?? [], 'route'))->all();
+
+        $this->assertFalse($menu->has('reports'));
+        foreach (['bingo-patterns.index', 'bingo-automatic-rooms.index', 'bingo.config.index', 'superadmin.system-health', 'admins.index', 'admin.impersonation.history.page', 'payments-orders.index'] as $route) {
+            $this->assertNotContains($route, $routes, "Un jugador no debe ver {$route}");
+        }
+        // Lo de uso general sí le llega.
+        $this->assertContains('notifications.index', $routes);
+    }
+
     public function test_dashboard_renders_sidebar_with_filter_and_favorite_controls() : void
     {
         $user = $this->makeSuperadmin();
@@ -66,6 +83,24 @@ class SidebarMenuTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Tablero');
+    }
+
+    public function test_sidebar_groups_related_items_under_headers_and_lists_the_new_reports_menu() : void
+    {
+        $user = $this->makeSuperadmin();
+
+        $response = $this->actingAs($user)->get('/dashboard');
+
+        $response->assertOk();
+        foreach (['sidebar-submenu-group-header', 'Caja y pagos', 'Administración', 'Informes', 'Resumen económico'] as $text) {
+            $response->assertSee($text, false);
+        }
+
+        $menu = app(SidebarMenuService::class);
+        $this->actingAs($user);
+        $generated = $menu->generateMenu();
+        $this->assertSame(['Jugar', 'Venta', 'Caja y pagos', 'Administración', 'Reportes'], array_values(array_unique(array_column($generated['games_bingo']['submenu'], 'group'))));
+        $this->assertArrayHasKey('reports', $generated->all());
     }
 
     public function test_sort_order_override_reorders_root_menu_for_role() : void
