@@ -1,4 +1,4 @@
-export interface StopCategory { id: string; name: string }
+export interface StopCategory { id: string; name: string; name_es: string | null }
 
 export interface StopRound {
   id: string
@@ -18,6 +18,7 @@ export interface StopRevealAnswer {
   user_name: string
   category_id: string
   text: string
+  translation_es: string | null
   status: 'valid' | 'invalid' | 'pending_review' | 'pending'
   points: number
 }
