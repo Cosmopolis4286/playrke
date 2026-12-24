@@ -22,6 +22,9 @@ return [
     // Minutos que una sala puede esperar jugadores antes de cancelarse (stop:sweep).
     'waiting_ttl_minutes' => (int) env('STOP_WAITING_TTL_MINUTES', 60),
 
+    // Salas en espera que un mismo anfitrión puede tener a la vez (evita inundar el lobby).
+    'max_open_rooms_per_host' => (int) env('STOP_MAX_OPEN_ROOMS_PER_HOST', 3),
+
     // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
     'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
 

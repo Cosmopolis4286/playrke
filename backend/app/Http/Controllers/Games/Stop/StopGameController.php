@@ -112,6 +112,11 @@ final class StopGameController extends Controller
             'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
         ]);
 
+        $open = StopRoom::query()->where('host_id', Auth::id())->where('status', StopGameStatus::WAITING->value)->count();
+        if ($open >= (int) config('stop.max_open_rooms_per_host')) {
+            throw StopException::tooManyOpenRooms();
+        }
+
         $room = StopRoom::create([
             'code' => $this->newCode(),
             'title' => $data['title'],

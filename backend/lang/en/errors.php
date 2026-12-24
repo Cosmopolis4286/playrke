@@ -206,6 +206,7 @@ return [
     'WALLET_UNAVAILABLE' => 'We could not reach the wallet right now. Please try again later.',
 
     // Stop (Basta)
+    'STOP_TOO_MANY_OPEN_ROOMS' => 'You already have several rooms waiting for players: start or cancel one before creating another.',
     'STOP_ACCOUNT_TOO_NEW' => 'Your account is too new to vote on words. Try again later.',
     'STOP_ALREADY_STOPPED' => 'Another player already pressed STOP! in this round.',
     'STOP_CANNOT_VOTE' => 'You cannot vote on that word: only players who saw it in a closed round can vote, and never its author.',

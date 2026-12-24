@@ -186,3 +186,10 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - **Interfaz:** `composables/games/stop/stopText.ts` (es/en) con el idioma de la aplicación (`uiLocale`, enviado por el servidor). Una prueba comprueba que ambos idiomas tienen las mismas claves y parámetros. Las ayudas en español (nombre de categoría y traducción de la palabra) solo salen en la interfaz en español.
 - **No confundir:** el idioma de la interfaz es el de la aplicación; el idioma de la *sala* (`en`/`es`) decide el diccionario del juego.
 - **Fuera de alcance:** el menú lateral (títulos "Stop / Jugar / Moderar palabras") sigue el mecanismo del resto del menú, que no está traducido. La aplicación no tiene selector de idioma por usuario: sigue `APP_LOCALE`.
+
+## Privacidad y límites (auditoría de fugas)
+
+- **Nombre visible:** `StopDisplayName` muestra el *usuario* (o el nombre de pila), nunca nombre y apellido reales, en el lobby y en las partidas. Las salas públicas las ve cualquiera con sesión.
+- **Lobby acotado:** solo salas con menos de `STOP_WAITING_TTL_MINUTES` de antigüedad (aunque `stop:sweep` no corra), consulta limitada a 60 partidas y `throttle:stop-lobby` (30/min por usuario).
+- **Salas abiertas por anfitrión:** máximo `STOP_MAX_OPEN_ROOMS_PER_HOST` (3) en espera a la vez; evita inundar el lobby. Error `STOP_TOO_MANY_OPEN_ROOMS` (429).
+- **Ya cubierto antes:** respuestas ajenas solo tras cerrar la ronda; código de invitación solo para el anfitrión; salas privadas ocultas (404 al entrar por id); canal privado solo para jugadores y anfitrión.

@@ -87,6 +87,11 @@ final class StopException extends DomainException
         return new self('STOP_ROUND_NOT_ACCEPTING', 409);
     }
 
+    public static function tooManyOpenRooms() : self
+    {
+        return new self('STOP_TOO_MANY_OPEN_ROOMS', 429);
+    }
+
     public static function voteLimitReached() : self
     {
         return new self('STOP_VOTE_LIMIT_REACHED', 429);

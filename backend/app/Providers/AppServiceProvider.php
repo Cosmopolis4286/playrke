@@ -123,6 +123,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(20)->by($request->user()?->id ?? $request->ip());
         });
 
+        // El lobby se consulta por sondeo (cada 10 s por pestaña): holgura para varias pestañas, no para un bucle.
+        RateLimiter::for('stop-lobby', function(Request $request) {
+            return Limit::perMinute(30)->by($request->user()?->id ?? $request->ip());
+        });
+
         RateLimiter::for('trivia-power-up', function(Request $request) {
             return Limit::perMinute(20)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
         });
