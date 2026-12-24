@@ -228,6 +228,30 @@ describe('useStopGame', () => {
     expect(g.answers.value.c1).toBe('ant') // ya no hay nada pendiente: manda el servidor
   })
 
+  it('en la sala de espera el aviso de jugadores actualiza la lista sin consultar', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null, standings: [{ user_id: 'u1', name: 'Ana', total_score: 0, position: null }] }) })
+    const g = await mountGame()
+    api.show.mockClear()
+
+    handlers['.stop.players.changed']({ players: [{ user_id: 'u1', name: 'Ana' }, { user_id: 'u2', name: 'Beto' }] })
+
+    expect(g.standings.value.map((s) => s.name)).toEqual(['Ana', 'Beto'])
+    expect(api.show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5000) // ya no se consulta cada 4 s
+    expect(api.show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_500)
+    expect(api.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('una partida cancelada por inactividad pasa a cancelada, no a terminada', async () => {
+    const g = await mountGame()
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'cancelled', current_round: 2 } }) })
+
+    handlers['.stop.game.finished']({ status: 'cancelled', server_timestamp: NOW })
+
+    expect(g.status.value).toBe('cancelled')
+  })
+
   it('al terminar la partida muestra el ranking final', async () => {
     const g = await mountGame()
 
@@ -275,20 +299,23 @@ describe('useStopGame', () => {
     expect(game.stopReady.value).toBe(true)
   })
 
-  it('en la sala de espera resincroniza cada 4 s, y cada 15 s una vez empezada la partida', async () => {
+  it('en la sala de espera resincroniza cada 15 s, y en juego antes si el vencimiento de la ronda está cerca', async () => {
     api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null }) })
     await mountGame()
     api.show.mockClear()
 
-    await vi.advanceTimersByTimeAsync(4_100)
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(api.show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_100)
     expect(api.show).toHaveBeenCalledTimes(1)
 
-    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot() })
-    await vi.advanceTimersByTimeAsync(4_100) // esta consulta ya trae la partida en juego
+    // En juego con la ronda a 6 s de vencer: la siguiente consulta cae justo después del vencimiento (6 s + 2,5 s), no a los 15 s.
+    await vi.advanceTimersByTimeAsync(14_000)
+    const at = Date.now() + 1_000 // cuando se dispare la consulta
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ server_now_ms: at, round: round({ ends_at_ms: at + 6_000 }) }) })
+    await vi.advanceTimersByTimeAsync(1_100) // esta consulta ya trae la partida en juego
     api.show.mockClear()
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(api.show).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(6_000)
+    await vi.advanceTimersByTimeAsync(9_000)
     expect(api.show).toHaveBeenCalledTimes(1)
   })
 })

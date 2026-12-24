@@ -97,12 +97,20 @@ final class StopRoundService
                 $stopper,
             );
 
+            // Por lotes: una sala llena son cientos de respuestas, pero pocas combinaciones distintas de estado, motivo y
+            // puntos. Un UPDATE por combinación en vez de uno por respuesta, con la fila de la ronda bloqueada todo el rato.
+            $groups = [];
             foreach ($answers as $index => $answer) {
-                $answer->update([
+                $key = $checked[$index]['result']['status']->value . '|' . ($checked[$index]['result']['reason'] ?? '') . '|' . $scored['answers'][$index];
+                $groups[$key]['ids'][] = $answer->id;
+                $groups[$key]['values'] = [
                     'status' => $checked[$index]['result']['status']->value,
                     'reason' => $checked[$index]['result']['reason'],
                     'points' => $scored['answers'][$index],
-                ]);
+                ];
+            }
+            foreach ($groups as $group) {
+                StopAnswer::query()->whereIn('id', $group['ids'])->update($group['values']);
             }
 
             foreach ($scored['totals'] as $userId => $points) {
@@ -140,14 +148,26 @@ final class StopRoundService
                 throw StopException::stopTooEarly($min);
             }
 
-            $filled = StopAnswer::query()->where('round_id', $round->id)->where('user_id', $userId)->count();
-            if ($filled < count($round->category_ids)) {
+            $mine = StopAnswer::query()->where('round_id', $round->id)->where('user_id', $userId)->get(['category_id', 'normalized']);
+            if ($mine->count() < count($round->category_ids)) {
                 throw StopException::incompleteAnswers();
             }
 
-            $grace = (int) StopRoom::query()
-                ->whereKey(StopGame::query()->whereKey($round->game_id)->value('room_id'))
-                ->value('grace_seconds');
+            $room = StopRoom::query()->whereKey(StopGame::query()->whereKey($round->game_id)->value('room_id'))->first(['locale', 'grace_seconds']);
+            $grace = (int) ($room?->grace_seconds ?? 0);
+
+            // Contra quien rellena basura para cortar la ronda a los demás: ninguna respuesta puede ser ya inválida de
+            // forma segura (otra letra, o palabra rechazada por el diccionario). Las desconocidas sí valen: el diccionario es corto.
+            $checks = $this->validator->validateMany(
+                $round->letter,
+                $mine->map(fn (StopAnswer $a) => ['category_id' => (string) $a->category_id, 'normalized' => $a->normalized])->all(),
+                $room?->locale,
+            );
+            foreach ($checks as $check) {
+                if ($check['status'] === StopAnswerStatus::INVALID) {
+                    throw StopException::invalidAnswers();
+                }
+            }
 
             $round->update([
                 'status' => StopRoundStatus::STOPPED->value,
@@ -169,7 +189,9 @@ final class StopRoundService
         $now ??= now();
 
         DB::transaction(function() use ($roundId, $userId, $categoryId, $raw, $now) : void {
-            $round = StopRound::query()->lockForUpdate()->findOrFail($roundId);
+            // Bloqueo compartido: los jugadores que escriben a la vez no se serializan entre sí, pero siguen esperando a
+            // ¡STOP! y al cierre (que toman el bloqueo exclusivo), así que una respuesta tardía no se cuela.
+            $round = StopRound::query()->sharedLock()->findOrFail($roundId);
             $this->assertPlayer($round, $userId);
 
             if (! in_array($categoryId, array_map('strval', $round->category_ids), true)) {
@@ -181,10 +203,9 @@ final class StopRoundService
 
             $raw = mb_substr(trim($raw), 0, 80, 'UTF-8');
             $normalized = StopWordNormalizer::normalize($raw);
-            $existing = StopAnswer::query()->where(['round_id' => $round->id, 'user_id' => $userId, 'category_id' => $categoryId])->first();
-
             if ($normalized === '') {
-                $existing?->forceDelete(); // forceDelete: el índice único (ronda, jugador, categoría) no admite borrado lógico
+                // forceDelete: el índice único (ronda, jugador, categoría) no admite borrado lógico
+                StopAnswer::withTrashed()->where(['round_id' => $round->id, 'user_id' => $userId, 'category_id' => $categoryId])->forceDelete();
 
                 return;
             }

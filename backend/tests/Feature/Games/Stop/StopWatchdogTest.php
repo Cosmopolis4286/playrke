@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionMethod;
 use Tests\TestCase;
 
 /** Barrido: retoma partidas cuando un job se perdió y cancela salas abandonadas. */
@@ -95,6 +96,27 @@ class StopWatchdogTest extends TestCase
         }
 
         $this->assertSame(429, $last);
+    }
+
+    #[Test]
+    public function only_the_benign_rule_errors_are_silent_any_other_counts_and_is_logged() : void
+    {
+        \Illuminate\Support\Facades\Log::spy();
+        $attempt = new ReflectionMethod(StopWatchdog::class, 'attempt');
+        $watchdog = app(StopWatchdog::class);
+        $result = ['closed' => 0, 'errors' => 0];
+
+        foreach ([\App\Domains\Games\Stop\Exceptions\StopException::gameNotPlaying(), \App\Domains\Games\Stop\Exceptions\StopException::notYetClosable()] as $benign) {
+            $args = [&$result, 'closed', fn () => throw $benign];
+            $attempt->invokeArgs($watchdog, $args);
+        }
+        $this->assertSame(['closed' => 0, 'errors' => 0], $result, 'ya resuelto por otro camino: ni error ni cuenta');
+
+        $args = [&$result, 'closed', fn () => throw \App\Domains\Games\Stop\Exceptions\StopException::notEnoughCategories()];
+        $attempt->invokeArgs($watchdog, $args);
+
+        $this->assertSame(1, $result['errors']);
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('error')->once();
     }
 
     #[Test]

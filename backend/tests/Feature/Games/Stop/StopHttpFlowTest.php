@@ -83,7 +83,7 @@ class StopHttpFlowTest extends TestCase
         Event::assertDispatchedTimes(StopGameFinished::class, 1);
         // Los avisos van livianos (Reverb corta a 10 KB): la revisión completa se pide por HTTP.
         Event::assertDispatched(StopRoundClosed::class, fn (StopRoundClosed $e) => array_keys($e->payload) === ['round_id', 'number']);
-        Event::assertDispatched(StopGameFinished::class, fn (StopGameFinished $e) => $e->payload === []);
+        Event::assertDispatched(StopGameFinished::class, fn (StopGameFinished $e) => $e->payload === ['status' => 'finished']);
         $last = StopRound::where('game_id', $this->gameId)->where('number', 2)->firstOrFail();
         $reveal = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->assertOk()->json('reveal');
         $this->assertSame((string) $this->host->id, $reveal['stopper_id']);
@@ -167,6 +167,25 @@ class StopHttpFlowTest extends TestCase
     }
 
     #[Test]
+    public function pressing_stop_with_garbage_is_refused_over_http_with_a_translated_message() : void
+    {
+        $this->lobby(rounds: 1);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+        $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
+        $this->travelTo($round->started_at->addSeconds(5));
+        foreach ($round->category_ids as $categoryId) {
+            $this->actingAs($this->host)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => (string) $categoryId, 'text' => $round->letter === 'Z' ? 'abc' : 'zzz'])->assertOk();
+        }
+
+        app()->setLocale('es');
+        $response = $this->actingAs($this->host)->postJson(route('stop.rounds.stop', $round->id))->assertStatus(422)->json();
+
+        $this->assertSame('STOP_INVALID_ANSWERS', $response['error_code']);
+        $this->assertStringContainsString('letra de la ronda', $response['message']);
+        $this->assertSame('open', $round->refresh()->status);
+    }
+
+    #[Test]
     public function spanish_rooms_show_category_names_in_spanish() : void
     {
         StopCategory::query()->update(['name_es' => 'Categoría']);
@@ -233,6 +252,36 @@ class StopHttpFlowTest extends TestCase
         (new AdvanceStopGame($this->gameId, 1))->handle($runner);
         (new AdvanceStopGame($this->gameId, 1))->handle($runner);
         $this->assertSame(2, StopRound::where('game_id', $this->gameId)->count());
+    }
+
+    #[Test]
+    public function the_reveal_hides_blocked_words_and_non_word_text_from_everyone_but_their_author() : void
+    {
+        $this->lobby(rounds: 1);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+        $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
+        [$c1, $c2, $c3] = $round->category_ids;
+        config(['stop.blocked_words' => [mb_strtolower($round->letter) . 'grosero']]);
+        $this->travelTo($round->started_at->addSeconds(5));
+
+        $put = fn (User $u, string $cat, string $text) => $this->actingAs($u)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => (string) $cat, 'text' => $text])->assertOk();
+        $put($this->guest, $c1, $round->letter . 'grosero'); // prohibida
+        $put($this->guest, $c2, $round->letter . 'http://spam.example/1'); // no parece una palabra
+        $put($this->guest, $c3, $round->letter . 'inocente'); // palabra normal, desconocida
+        StopWord::query()->where('word', mb_strtolower($round->letter . 'grosero'))->delete();
+
+        $this->travelTo($round->ends_at->addSeconds(2));
+        app(StopGameRunner::class)->closeRound($round->id);
+
+        $forHost = collect($this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->json('reveal.answers'))->keyBy('category_id');
+        $this->assertSame('•••', $forHost[(string) $c1]['text']);
+        $this->assertSame('invalid', $forHost[(string) $c1]['status']);
+        $this->assertSame('•••', $forHost[(string) $c2]['text']);
+        $this->assertSame($round->letter . 'inocente', $forHost[(string) $c3]['text']);
+
+        $forAuthor = collect($this->actingAs($this->guest)->getJson(route('stop.games.show', $this->gameId))->json('reveal.answers'))->keyBy('category_id');
+        $this->assertSame($round->letter . 'grosero', $forAuthor[(string) $c1]['text']);
+        $this->assertStringContainsString('spam.example', $forAuthor[(string) $c2]['text']);
     }
 
     #[Test]

@@ -16,6 +16,7 @@ use App\Domains\Games\Stop\Models\StopWord;
  */
 final class StopAnswerValidator
 {
+    public const REASON_BLOCKED_WORD = 'blocked_word';
     public const REASON_EMPTY = 'empty';
     public const REASON_REJECTED_WORD = 'rejected_word';
     /** Palabra fuera del diccionario que escribieron varios jugadores de la ronda: vale, y queda en cola para votarla. */
@@ -70,6 +71,11 @@ final class StopAnswerValidator
 
         if (StopWordNormalizer::firstLetter($normalized) !== $upperLetter) {
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_WRONG_LETTER];
+        }
+
+        // Lista de palabras prohibidas (configurable): nunca puntúan y no se enseñan a los demás jugadores.
+        if (in_array($normalized, (array) config('stop.blocked_words'), true)) {
+            return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_BLOCKED_WORD];
         }
 
         if ($dictionaryStatus === 'approved') {

@@ -224,6 +224,7 @@ return [
     'STOP_ROOM_FULL' => 'The room is full.',
     'STOP_ALREADY_IN_GAME' => 'That player is already in the room.',
     'STOP_CANNOT_INVITE_SELF' => 'You cannot invite yourself.',
+    'STOP_INVALID_ANSWERS' => 'An answer does not start with the round letter or is a rejected word. Fix it before pressing STOP!.',
     'STOP_INVITEE_NOT_FOUND' => 'There is no user with that name.',
     'STOP_INVITATION_DECLINED' => 'That player declined the invitation to this room.',
     'STOP_INVITATION_NOT_FOUND' => 'The invitation is no longer available.',

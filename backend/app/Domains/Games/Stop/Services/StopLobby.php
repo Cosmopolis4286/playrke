@@ -44,8 +44,9 @@ final class StopLobby
             ->when($term !== '', function($q) use ($term) {
                 // Los comodines del usuario (% _ \) se escapan: se busca el texto tal cual.
                 $like = '%' . addcslashes($term, '\\%_') . '%';
+                // El anfitrión se busca por sala (clave primaria de users), no recorriendo todos los usuarios con un LIKE.
                 $q->where(fn ($w) => $w->where('stop_rooms.title', 'like', $like)
-                    ->orWhereIn('stop_rooms.host_id', User::query()->where('username', 'like', $like)->select('id')));
+                    ->orWhereExists(fn ($e) => $e->from('users')->whereColumn('users.id', 'stop_rooms.host_id')->where('users.username', 'like', $like)));
             })
             // Una sala llena no se ofrece, salvo a quien ya está dentro (para volver a ella).
             ->where(fn ($q) => $q

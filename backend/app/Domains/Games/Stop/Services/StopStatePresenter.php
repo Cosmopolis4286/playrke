@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domains\Games\Stop\Services;
 
+use App\Domains\Games\Stop\Enums\StopAnswerStatus;
 use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Models\StopAnswer;
 use App\Domains\Games\Stop\Models\StopCategory;
@@ -30,7 +31,7 @@ final class StopStatePresenter
      *
      * @return array<string, mixed>
      */
-    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment) : array
+    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment, ?string $viewerId = null) : array
     {
         $names = $this->playerNames((string) $round->game_id);
         // La traducción al español acompaña a las palabras en inglés; en salas en español no aplica.
@@ -48,7 +49,7 @@ final class StopStatePresenter
                 'user_id' => (string) $a->user_id,
                 'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
                 'category_id' => (string) $a->category_id,
-                'text' => $a->raw,
+                'text' => $this->visibleText($a, $viewerId),
                 'word_id' => in_array($a->reason, ['unknown_word', 'unknown_word_consensus'], true) ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
                 'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
@@ -112,7 +113,7 @@ final class StopStatePresenter
                     $stopper = (string) $round->stopped_by_user_id;
                     $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
                 }
-                $snapshot['reveal'] = $this->reveal($round, $totals, $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null, (int) $round->stop_adjustment);
+                $snapshot['reveal'] = $this->reveal($round, $totals, $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null, (int) $round->stop_adjustment, $userId);
             }
         }
 
@@ -181,5 +182,21 @@ final class StopStatePresenter
         return StopWord::query()->where('locale', 'en')->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)
             ->whereNotNull('translation_es')->get()
             ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => $w->translation_es])->all();
+    }
+
+    /**
+     * Lo que se enseña de una respuesta en la revisión. Su autor siempre ve la suya; los demás no ven una palabra
+     * prohibida ni un texto desconocido que no parece una palabra (números, enlaces, frases): ahí cabe cualquier cosa.
+     */
+    private function visibleText(StopAnswer $a, ?string $viewerId) : string
+    {
+        if ($viewerId !== null && (string) $a->user_id === $viewerId) {
+            return $a->raw;
+        }
+
+        $hidden = $a->reason === StopAnswerValidator::REASON_BLOCKED_WORD
+            || ($a->status === StopAnswerStatus::PENDING_REVIEW->value && ! StopWordModerationService::looksLikeAWord($a->normalized));
+
+        return $hidden ? '•••' : $a->raw;
     }
 }

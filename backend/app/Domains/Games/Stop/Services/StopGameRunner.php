@@ -48,7 +48,7 @@ final class StopGameRunner
         }
 
         // Aviso liviano: el ranking final lo pide cada cliente por HTTP (50 jugadores no caben en un mensaje de Reverb).
-        $this->broadcast(new StopGameFinished($gameId, []));
+        $this->broadcast(new StopGameFinished($gameId, ['status' => (string) StopGame::query()->whereKey($gameId)->value('status')]));
     }
 
     /** Cierra la ronda y anuncia la revisión. No repite el aviso si ya estaba cerrada. */

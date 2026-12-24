@@ -62,6 +62,11 @@ final class StopException extends DomainException
         return new self('STOP_INCOMPLETE_ANSWERS', 422);
     }
 
+    public static function invalidAnswers() : self
+    {
+        return new self('STOP_INVALID_ANSWERS', 422);
+    }
+
     public static function invitationDeclined() : self
     {
         return new self('STOP_INVITATION_DECLINED', 409);

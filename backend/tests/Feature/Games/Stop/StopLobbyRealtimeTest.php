@@ -11,6 +11,7 @@ use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopWatchdog;
 use App\Events\Games\Stop\StopLobbyChanged;
+use App\Events\Games\Stop\StopPlayersChanged;
 use App\Http\Middleware\RoleMiddleware;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -80,6 +81,37 @@ class StopLobbyRealtimeTest extends TestCase
 
         $this->assertTrue(StopPlayer::query()->whereKey($player->id)->exists());
         Log::shouldHaveReceived('warning')->once();
+    }
+
+    #[Test]
+    public function joining_announces_the_names_to_the_waiting_room_even_if_private_and_stays_small() : void
+    {
+        Event::fake([StopPlayersChanged::class]);
+        [$game] = $this->room('Sala secreta', 'private');
+        StopRoom::query()->update(['max_players' => 50]);
+        foreach (range(1, 49) as $i) {
+            app(StopGameService::class)->join($game, (string) User::factory()->create(['username' => 'jugador_' . $i])->id);
+        }
+
+        Event::assertDispatchedTimes(StopPlayersChanged::class, 49);
+        $last = collect(Event::dispatched(StopPlayersChanged::class))->last()[0];
+        $this->assertCount(50, $last->payload['players']);
+        $this->assertSame(['user_id', 'name'], array_keys($last->payload['players'][0]));
+        $this->assertLessThan(10_000, strlen(json_encode($last->broadcastWith())), 'cabe en un mensaje de Reverb (10 KB)');
+    }
+
+    #[Test]
+    public function leaving_a_waiting_room_updates_the_lobby_count_and_the_players_list() : void
+    {
+        [$game, , $host] = $this->room('Sala abierta');
+        $guest = User::factory()->create();
+        app(StopGameService::class)->join($game, (string) $guest->id);
+        Event::fake([StopLobbyChanged::class, StopPlayersChanged::class]);
+
+        app(StopGameService::class)->leave($game, (string) $guest->id);
+
+        Event::assertDispatched(StopLobbyChanged::class, fn (StopLobbyChanged $e) => $e->broadcastWith()['room']['players'] === 1);
+        Event::assertDispatched(StopPlayersChanged::class, fn (StopPlayersChanged $e) => array_column($e->payload['players'], 'user_id') === [(string) $host->id]);
     }
 
     #[Test]
