@@ -228,3 +228,16 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - `php artisan stop:prune --dry-run` solo cuenta lo que se borraría.
 - **Efecto en el informe:** `stop:report` solo ve las partidas que aún existen; con `--days=0` es «todo lo retenido». Con 90 días de retención la ventana por defecto (30 días) queda cubierta.
 - **Al desplegar:** ejecutar `php artisan db:seed --class=ScheduledCommandSeeder` para que aparezca `stop:prune` en el panel.
+
+## Salud y métricas (`stop:health`)
+
+- **Comando cada 5 min** (entrada en el panel de tareas vía `ScheduledCommandSeeder`; `--json` para ver el detalle). Con alertas sale con error y deja un `Log::critical`, que recoge el monitoreo de logs; sin alertas dice «sin alertas».
+- **Qué mide:**
+  - **En juego:** partidas, jugadores y salas en espera.
+  - **Atascos:** rondas sin cerrar pasados `STOP_HEALTH_STUCK_SECONDS` (45) de su vencimiento (reloj o margen tras ¡STOP!), partidas que no avanzan tras la revisión y salas en espera que `stop:sweep` no canceló.
+  - **Retraso de cierre (última hora):** media, p95 y máximo de segundos entre el vencimiento y el cierre real. Alerta si p95 supera `STOP_HEALTH_CLOSE_P95_SECONDS` (10): señal de que la cola de jobs va con retraso.
+  - **Cola:** tamaño de la cola de Stop (`STOP_QUEUE`, o `default`); alerta sobre `STOP_HEALTH_QUEUE_BACKLOG` (50). Si el driver no informa el tamaño, no alerta.
+  - **Moderación:** pendientes por idioma frente al tope; alerta al 90 %.
+- `GET /stop/admin/health` (solo admin/superadmin) devuelve el mismo informe en JSON, para un panel.
+- Distinto de `stop:report`, que mide el *balance del juego* (uso de ¡STOP!, diccionario) y se consulta a mano.
+- **Al desplegar:** `php artisan db:seed --class=ScheduledCommandSeeder` para que aparezca en el panel.

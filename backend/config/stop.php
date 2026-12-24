@@ -75,6 +75,16 @@ return [
         'max_pending_words' => (int) env('STOP_MAX_PENDING_WORDS', 500),
     ],
 
+    // Salud (stop:health, cada 5 min): umbrales de alerta.
+    'health' => [
+        // Segundos de retraso tras el vencimiento antes de dar una ronda o partida por atascada.
+        'stuck_seconds' => (int) env('STOP_HEALTH_STUCK_SECONDS', 45),
+        // p95 (s) aceptable entre el vencimiento de una ronda y su cierre real.
+        'close_latency_p95_seconds' => (int) env('STOP_HEALTH_CLOSE_P95_SECONDS', 10),
+        // Jobs pendientes en la cola de Stop a partir de los cuales se alerta.
+        'queue_backlog' => (int) env('STOP_HEALTH_QUEUE_BACKLOG', 50),
+    ],
+
     // Retención (stop:prune, diario): salas terminadas o canceladas y palabras pendientes sin votos.
     'retention' => [
         'games_days' => (int) env('STOP_RETENTION_GAMES_DAYS', 90),
