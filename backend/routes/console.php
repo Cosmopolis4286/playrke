@@ -25,7 +25,13 @@ if (! function_exists('schedule_dynamic')) {
         $event = Schedule::command($command)
             ->when(fn () => ScheduledCommandGate::isEnabled($command))
             ->timezone('UTC')
-            ->withoutOverlapping()
+            // En segundo plano: por defecto los comandos de un mismo ciclo corren uno tras otro, y uno colgado
+            // (una llamada externa sin respuesta) dejaba sin ejecutarse a todos los demás — incluidos el inicio
+            // de sorteos de Bingo y la recuperación de partidas de Trivia.
+            ->runInBackground()
+            // El candado dura 30 min, no los 1440 por defecto: si el scheduler muere con un comando en curso
+            // (un despliegue recrea el contenedor), ese comando no debe quedar bloqueado un día entero.
+            ->withoutOverlapping(30)
             ->appendOutputTo(storage_path('logs/schedule.log'));
 
         $cron = ScheduledCommandGate::cronFor($command);
@@ -69,5 +75,5 @@ schedule_dynamic('marketplace:reconcile-escrows', fn (Event $e) => $e->everyFive
 schedule_dynamic('marketplace:reconcile', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('marketplace:reconcile-crypto-deposits', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('payments:watch-orders', fn (Event $e) => $e->everyMinute());
-schedule_dynamic('payments:watch-usdt-deposits', fn (Event $e) => $e->everyMinute()->withoutOverlapping());
+schedule_dynamic('payments:watch-usdt-deposits', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('payments:reconcile-orders', fn (Event $e) => $e->everyFifteenMinutes());

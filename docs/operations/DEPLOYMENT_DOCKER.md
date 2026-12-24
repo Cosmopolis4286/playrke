@@ -141,3 +141,13 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml down
 ~~~
 
 No utilices down -v en producción: eliminaría volúmenes persistentes. Mantén copias de seguridad verificadas de MySQL y de los archivos públicos antes de cambios de esquema o despliegues importantes.
+
+## Scheduler, cola y recursos (resiliencia)
+
+- **Scheduler:** el contenedor corre `php artisan schedule:work` y todos los comandos de `routes/console.php` (`schedule_dynamic`) se ejecutan en segundo plano. Antes, un comando colgado (una llamada externa sin respuesta) atrasaba a todos los demás, incluidos `bingo:start-pending-draws` y `trivia:recover-stuck-games`.
+- **Candado de solapamiento de 30 min** (antes 24 h por defecto): si el scheduler muere con un comando en curso, p. ej. al recrear contenedores en un despliegue, ese comando vuelve a correr en cuanto vence el candado y no al día siguiente.
+- **Cola de Redis:** `REDIS_QUEUE_RETRY_AFTER` (720 s por defecto) debe ser mayor que el `--timeout` de los workers (600 s el de la cola general). Con menos, un trabajo largo se entregaba a un segundo worker mientras el primero seguía con él. El worker del sorteo de Bingo usa su propia conexión (`BINGO_DRAW_QUEUE_RETRY_AFTER`, 5400 s).
+- **Redis:** `--maxmemory ${REDIS_MAXMEMORY:-512mb}` con `noeviction`: al llegar al tope fallan las escrituras de forma visible, en vez de crecer hasta que el sistema operativo mate a Redis y se lleve sesiones, caché y cola. Súbelo en `.env.prod` si el servidor tiene RAM de sobra y vigila `used_memory` en `redis-cli info memory`.
+- **Logs de contenedores:** todos los servicios rotan con `json-file` (10 MB × 5 archivos). Antes no había límite y los logs de `queue`/`scheduler`/`reverb` podían llenar el disco.
+- **Guarda en CI:** `tests/Unit/Infrastructure/ProductionOperationsGuardTest.php` falla si un comando programado no corre en segundo plano o su candado supera 60 min, si un worker tiene `--timeout` mayor que su `retry_after`, o si falta el tope de Redis o la rotación de logs en algún servicio.
+- **Pendiente (no incluido):** healthchecks de los workers (`queue`, `bingo-refunds`, `scheduler`, `reverb`): `restart: unless-stopped` los reinicia si salen, pero no si se cuelgan.

@@ -1,6 +1,13 @@
 # Variables cargadas desde .env.prod
 # Arrancar con: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
+# Rotación de logs de los contenedores: sin esto Docker guarda todo sin límite y llena el disco del servidor.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
 
   # ─── Traefik — Proxy inverso + TLS automático Let's Encrypt ───────────────
@@ -28,6 +35,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── PHP-FPM ───────────────────────────────────────────────────────────────
   php:
@@ -64,6 +72,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Nginx — HTTP hacia el navegador y FastCGI hacia PHP-FPM ───────────────
   nginx:
@@ -100,6 +109,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── MySQL ─────────────────────────────────────────────────────────────────
   mysql:
@@ -122,6 +132,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── PostgreSQL — Trivia (conexión pgsql_trivia) ───────────────────────────
   postgres:
@@ -142,6 +153,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Respaldos (MySQL + PostgreSQL) ────────────────────────────────────────
   # Una copia comprimida de cada base cada BACKUP_INTERVAL_HOURS (24 por defecto) en el volumen `backups`
@@ -168,6 +180,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   backup-postgres:
     image: postgres:16-alpine
@@ -190,6 +203,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Redis ─────────────────────────────────────────────────────────────────
   redis:
@@ -197,7 +211,9 @@ services:
     container_name: playrke_redis
     # appendonly: sobrevive a reinicios (colas, locks y estado de Trivia). noeviction: Redis nunca borra jobs
     # para hacer espacio; si se llena, falla la escritura (se nota) en vez de perder trabajo en silencio.
-    command: redis-server --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    # maxmemory: tope explícito (REDIS_MAXMEMORY, 512mb por defecto) para que Redis falle de forma controlada en vez de
+    # crecer hasta que el sistema operativo lo mate y se lleve sesiones, caché y cola de golpe.
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory ${REDIS_MAXMEMORY:-512mb} --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
@@ -208,6 +224,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Reverb — WebSocket ────────────────────────────────────────────────────
   reverb:
@@ -242,6 +259,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Queue Worker (default) ────────────────────────────────────────────────
   # Colas generales. Separado del worker del sorteo: StartBingoDrawJob ocupa su
@@ -267,6 +285,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Queue Worker (bingo-draw) ─────────────────────────────────────────────
   # Worker dedicado al sorteo (StartBingoDrawJob): un job ocupa el worker toda la partida.
@@ -294,6 +313,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Bingo refunds — worker aislado para no bloquear los sorteos ───────────
   bingo-refunds:
@@ -316,6 +336,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
   # ─── Scheduler ─────────────────────────────────────────────────────────────
   scheduler:
@@ -324,7 +345,8 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_scheduler
-    command: ["sh", "-c", "while true; do php artisan schedule:run; sleep 60; done"]
+    # schedule:work lanza el ciclo cada minuto exacto y no espera a que termine el anterior (un comando lento no atrasa los demás).
+    command: ["php", "artisan", "schedule:work"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public
@@ -338,6 +360,7 @@ services:
     networks:
       - playrke_network
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   postgres_data:
