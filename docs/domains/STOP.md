@@ -144,3 +144,8 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 - **Los votos no cambian los puntos de la ronda ya cerrada** (difiere del diseño original de votar 5 s antes de puntuar): alimentan el diccionario. Con la política `pending` la palabra puntúa 0 hoy y vale mañana si se aprueba.
 - Los administradores deciden desde `/stop/admin/words` (cola con votos) sin esperar votos.
 - Salas con pocos jugadores pueden no alcanzar el umbral: la cola de admin cubre ese caso.
+
+## Menú y diseño
+
+- El menú lateral muestra "Stop" (Jugar y, para admin, Moderar palabras) solo cuando `STOP_ENABLED=true`.
+- Las pantallas usan `StopPage`/`StopPanel`/`StopTimer` (`Components/games/Stop`): tema oscuro propio, repone los bordes de Tailwind (la app corre sin preflight) y anula los márgenes de Bootstrap 4, igual que el tema arcade de Trivia. El temporizador es una barra con rol `timer` y la revisión conserva el foco visible.
