@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Games\Stop;
 
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopRoundService;
-use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,22 +28,14 @@ final class StopRoundController extends Controller
             'text' => ['nullable', 'string', 'max:80'],
         ]);
 
-        try {
-            $this->rounds->saveAnswer($roundId, (string) Auth::id(), $data['category_id'], (string) ($data['text'] ?? ''));
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
-        }
+        $this->rounds->saveAnswer($roundId, (string) Auth::id(), $data['category_id'], (string) ($data['text'] ?? ''));
 
         return response()->json(['success' => true]);
     }
 
     public function stop(string $roundId) : JsonResponse
     {
-        try {
-            $this->runner->pressStop($roundId, (string) Auth::id());
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
-        }
+        $this->runner->pressStop($roundId, (string) Auth::id());
 
         return response()->json(['success' => true]);
     }

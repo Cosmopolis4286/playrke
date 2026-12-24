@@ -4,7 +4,7 @@
  * Redefine los tokens y repone los valores base de Tailwind (sin preflight, por
  * convivir con Bootstrap 4): sin `border-style: solid` un borde no se dibuja.
  */
-withDefaults(defineProps<{ width?: 'narrow' | 'medium' }>(), { width: 'narrow' })
+withDefaults(defineProps<{ width?: 'narrow' | 'medium', homeLabel?: string }>(), { width: 'narrow', homeLabel: 'Stop' })
 
 const WIDTHS = { narrow: 'max-w-xl', medium: 'max-w-3xl' } as const
 </script>
@@ -13,7 +13,7 @@ const WIDTHS = { narrow: 'max-w-xl', medium: 'max-w-3xl' } as const
   <div class="stop-arcade min-h-full px-3 py-4 text-white sm:px-6">
     <div class="mx-auto flex flex-col gap-4" :class="WIDTHS[width]">
       <header class="flex items-center justify-between">
-        <a href="/stop" class="text-2xl font-black tracking-widest text-amber-300" aria-label="Stop, inicio">STOP<span class="text-red-400">!</span></a>
+        <a href="/stop" class="text-2xl font-black tracking-widest text-amber-300" :aria-label="homeLabel">STOP<span class="text-red-400">!</span></a>
         <slot name="aside" />
       </header>
       <slot />

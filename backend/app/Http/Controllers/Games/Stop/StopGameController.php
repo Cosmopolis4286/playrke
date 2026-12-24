@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Games\Stop;
 
 use App\Domains\Games\Stop\Enums\StopGameStatus;
+use App\Domains\Games\Stop\Exceptions\StopException;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
@@ -12,7 +13,6 @@ use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
-use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,14 +40,10 @@ final class StopGameController extends Controller
         $room = StopRoom::query()->where('code', $code)->where('status', StopGameStatus::WAITING->value)->first();
         $game = $room ? StopGame::query()->where('room_id', $room->id)->where('status', StopGameStatus::WAITING->value)->latest('id')->first() : null;
         if (! $game) {
-            return response()->json(['success' => false, 'message' => 'No hay una sala abierta con ese código.'], 404);
+            throw StopException::roomNotFound();
         }
 
-        try {
-            $this->games->join($game, (string) Auth::id());
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
-        }
+        $this->games->join($game, (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
     }
@@ -58,14 +54,10 @@ final class StopGameController extends Controller
         $game = StopGame::query()->find($gameId);
         $room = $game ? StopRoom::query()->find($game->room_id) : null;
         if (! $game || ! $room || $room->visibility !== 'public') {
-            return response()->json(['success' => false, 'message' => 'No hay una sala abierta con ese código.'], 404);
+            throw StopException::roomNotFound();
         }
 
-        try {
-            $this->games->join($game, (string) Auth::id());
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
-        }
+        $this->games->join($game, (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
     }
@@ -86,7 +78,9 @@ final class StopGameController extends Controller
         $userId = (string) Auth::id();
         $isHost = StopRoom::query()->whereKey($game->room_id)->where('host_id', $userId)->exists();
 
-        abort_unless($isHost || StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->exists(), 403);
+        if (! $isHost && ! StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->exists()) {
+            throw StopException::notInGame();
+        }
 
         return response()->json(['success' => true] + $this->presenter->snapshot($game, $userId, now()));
     }
@@ -95,13 +89,11 @@ final class StopGameController extends Controller
     {
         $game = StopGame::query()->findOrFail($gameId);
         $room = StopRoom::query()->findOrFail($game->room_id);
-        abort_unless((string) $room->host_id === (string) Auth::id(), 403, 'Solo el anfitrión puede empezar la partida.');
-
-        try {
-            $round = $this->runner->start($game);
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
+        if ((string) $room->host_id !== (string) Auth::id()) {
+            throw StopException::notHost();
         }
+
+        $round = $this->runner->start($game);
 
         return response()->json(['success' => true, 'round_id' => (string) $round->id]);
     }

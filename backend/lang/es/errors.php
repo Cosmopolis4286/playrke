@@ -204,4 +204,23 @@ return [
 
     // Wallet (genérico, App\Domains\Wallet\Exceptions)
     'WALLET_UNAVAILABLE' => 'No se pudo acceder a la billetera en este momento. Intenta más tarde.',
+
+    // Stop (Basta)
+    'STOP_ACCOUNT_TOO_NEW' => 'Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.',
+    'STOP_ALREADY_STOPPED' => 'Otro jugador ya pulsó ¡STOP! en esta ronda.',
+    'STOP_CANNOT_VOTE' => 'No puedes votar esa palabra: solo votan los jugadores que la vieron en una ronda ya cerrada, y no su autor.',
+    'STOP_CATEGORY_NOT_IN_ROUND' => 'Esa categoría no pertenece a esta ronda.',
+    'STOP_GAME_NOT_JOINABLE' => 'La partida ya empezó o terminó: no se puede entrar.',
+    'STOP_GAME_NOT_PLAYING' => 'La partida no está en juego.',
+    'STOP_INCOMPLETE_ANSWERS' => 'Completa todas las categorías antes de pulsar ¡STOP!.',
+    'STOP_NOT_ENOUGH_CATEGORIES' => 'No hay suficientes categorías activas para armar la ronda.',
+    'STOP_NOT_ENOUGH_PLAYERS' => 'Se necesitan al menos :min jugadores para empezar.',
+    'STOP_NOT_HOST' => 'Solo el anfitrión puede empezar la partida.',
+    'STOP_NOT_IN_GAME' => 'No participas en esta partida.',
+    'STOP_NOT_YET_CLOSABLE' => 'La ronda aún está en curso.',
+    'STOP_ROOM_FULL' => 'La sala está llena.',
+    'STOP_ROOM_NOT_FOUND' => 'No hay una sala abierta con ese código.',
+    'STOP_ROUND_NOT_ACCEPTING' => 'La ronda no admite más respuestas.',
+    'STOP_VOTE_LIMIT_REACHED' => 'Has alcanzado el límite diario de votos.',
+    'STOP_WORD_NOT_PENDING' => 'Esa palabra ya fue decidida.',
 ];

@@ -72,7 +72,7 @@ class StopGameFlowTest extends TestCase
         $games->join($game, (string) User::factory()->create()->id);
 
         $this->expectException(StopException::class);
-        $this->expectExceptionMessage('al menos 2');
+        $this->expectExceptionMessage('STOP_NOT_ENOUGH_PLAYERS');
         $games->start($game, $this->t0);
     }
 
@@ -127,7 +127,7 @@ class StopGameFlowTest extends TestCase
         $games->join($game, (string) User::factory()->create()->id);
 
         $this->expectException(StopException::class);
-        $this->expectExceptionMessage('llena');
+        $this->expectExceptionMessage('STOP_ROOM_FULL');
         $games->join($game, (string) User::factory()->create()->id);
     }
 
@@ -157,7 +157,7 @@ class StopGameFlowTest extends TestCase
         $rounds->pressStop($round->id, (string) $a->id, $open->addSeconds(4));
 
         $this->expectException(StopException::class);
-        $this->expectExceptionMessage('Otro jugador ya pulsó');
+        $this->expectExceptionMessage('STOP_ALREADY_STOPPED');
         $rounds->pressStop($round->id, (string) $b->id, $open->addSeconds(4));
     }
 

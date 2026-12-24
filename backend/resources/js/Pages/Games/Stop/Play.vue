@@ -2,12 +2,16 @@
 import { computed } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { useStopGame } from '@js/composables/games/stop/useStopGame'
+import { stopText } from '@js/composables/games/stop/stopText'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 import StopTimer from '@js/Components/games/Stop/StopTimer.vue'
 
-const props = defineProps<{ gameId: string; userId: string }>()
-const g = useStopGame(props.gameId)
+const props = defineProps<{ gameId: string; userId: string; uiLocale: string }>()
+const t = stopText(props.uiLocale)
+const g = useStopGame(props.gameId, t)
+// Las ayudas en español (nombre de categoría y traducción de la palabra) solo tienen sentido en una interfaz en español.
+const showSpanishHelp = props.uiLocale === 'es'
 
 const myResult = computed(() => g.reveal.value?.round_totals[props.userId])
 const nameOf = computed(() => Object.fromEntries(g.standings.value.map((s) => [s.user_id, s.name])))
@@ -15,9 +19,6 @@ const stopperName = computed(() => (g.reveal.value?.stopper_id ? nameOf.value[g.
 const roundTotal = computed(() => (g.round.value ? Math.max(1, Math.round((g.round.value.ends_at_ms - g.round.value.started_at_ms) / 1000)) : 1))
 const medals = ['🥇', '🥈', '🥉']
 
-const STATUS_LABEL: Record<string, string> = {
-  valid: 'Válida', invalid: 'Inválida', pending_review: 'En revisión', pending: 'En revisión'
-}
 const STATUS_TONE: Record<string, string> = {
   valid: 'text-green-300', invalid: 'text-red-300', pending_review: 'text-amber-300', pending: 'text-amber-300'
 }
@@ -32,21 +33,21 @@ function medal(position: number | null): string {
 
 <template>
   <Head title="Stop" />
-  <StopPage width="medium">
+  <StopPage width="medium" :home-label="t('home')">
     <p v-if="g.error.value" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ g.error.value }}
     </p>
     <p v-if="g.loading.value" class="text-center text-lg">
-      Cargando…
+      {{ t('play.loading') }}
     </p>
 
     <!-- Sala de espera -->
     <StopPanel v-else-if="g.status.value === 'waiting'">
       <h1 class="mb-1 text-xl font-bold">
-        {{ g.room.value?.title ?? 'Sala de espera' }}
+        {{ g.room.value?.title ?? t('play.waitingRoom') }}
       </h1>
       <p v-if="g.room.value?.code" class="mb-3 text-amber-100">
-        Código para invitar: <strong class="select-all text-2xl tracking-widest text-amber-300">{{ g.room.value.code }}</strong>
+        {{ t('play.inviteCode') }} <strong class="select-all text-2xl tracking-widest text-amber-300">{{ g.room.value.code }}</strong>
       </p>
       <ul class="mb-3 flex flex-wrap gap-2">
         <li v-for="s in g.standings.value" :key="s.user_id" class="rounded-full bg-white/10 px-3 py-1">
@@ -54,20 +55,20 @@ function medal(position: number | null): string {
         </li>
       </ul>
       <p class="mb-3 text-sm text-amber-100/80">
-        Se necesitan al menos 2 jugadores para empezar.
+        {{ t('play.minPlayers') }}
       </p>
       <button v-if="g.room.value?.is_host" class="w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.start">
-        Empezar partida
+        {{ t('play.start') }}
       </button>
       <p v-else class="text-center text-amber-100/80" role="status">
-        Esperando a que el anfitrión empiece la partida…
+        {{ t('play.waitingHost') }}
       </p>
     </StopPanel>
 
     <!-- Fin -->
     <StopPanel v-else-if="g.status.value === 'finished'" tone="warning">
       <h1 class="mb-3 text-center text-2xl font-black">
-        Resultados finales
+        {{ t('play.finalResults') }}
       </h1>
       <ol class="flex flex-col gap-2">
         <li
@@ -76,10 +77,10 @@ function medal(position: number | null): string {
           class="flex justify-between rounded-xl bg-white/10 p-3 text-lg"
           :class="s.user_id === userId && 'ring-2 ring-amber-300'"
         >
-          <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ s.total_score }} pts</strong>
+          <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ t('play.pts', { n: s.total_score }) }}</strong>
         </li>
       </ol>
-      <a href="/stop" class="mt-4 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">Jugar de nuevo</a>
+      <a href="/stop" class="mt-4 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
     </StopPanel>
 
     <!-- Ronda -->
@@ -88,32 +89,33 @@ function medal(position: number | null): string {
         <div class="flex items-center justify-between gap-3">
           <div>
             <p class="text-sm uppercase tracking-wider text-amber-100/70">
-              Ronda {{ g.round.value.number }}
+              {{ t('play.round', { n: g.round.value.number }) }}
             </p>
             <h1 class="text-base font-bold">
-              Letra
+              {{ t('play.letter') }}
             </h1>
           </div>
-          <span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]" aria-label="Letra de la ronda">{{ g.round.value.letter }}</span>
+          <span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]" :aria-label="t('play.letterOfRound')">{{ g.round.value.letter }}</span>
         </div>
         <StopTimer
           v-if="g.round.value.status !== 'closed' && g.countdown.value === 0"
           class="mt-3"
           :seconds="g.remaining.value"
           :total="roundTotal"
+          :label="t('timer.label', { n: g.remaining.value })"
         />
         <p v-if="g.countdown.value > 0" class="mt-3 text-center text-3xl font-black" role="status">
-          ¡Prepárate! {{ g.countdown.value }}…
+          {{ t('play.getReady', { n: g.countdown.value }) }}
         </p>
         <p v-else-if="g.round.value.status === 'stopped'" class="mt-3 text-center text-lg font-bold text-red-300" role="status">
-          ¡STOP! Terminad de escribir…
+          {{ t('play.stopped') }}
         </p>
       </StopPanel>
 
       <StopPanel v-if="g.round.value.status !== 'closed'">
         <div class="flex flex-col gap-3">
           <label v-for="c in g.round.value.categories" :key="c.id" class="flex flex-col gap-1">
-            <span class="font-bold">{{ c.name }}<small v-if="c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-amber-100/70">({{ c.name_es }})</small></span>
+            <span class="font-bold">{{ c.name }}<small v-if="showSpanishHelp && c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-amber-100/70">({{ c.name_es }})</small></span>
             <input
               :value="g.answers.value[c.id] ?? ''"
               :disabled="!g.writing.value"
@@ -130,10 +132,10 @@ function medal(position: number | null): string {
             :disabled="!g.writing.value || !g.allFilled.value || g.round.value.status === 'stopped' || g.stopping.value"
             @click="g.pressStop"
           >
-            ¡STOP!
+            {{ t('play.stopBtn') }}
           </button>
           <p v-if="g.writing.value && !g.allFilled.value" class="text-center text-sm text-amber-100/70">
-            Llena todas las categorías para poder pulsar STOP.
+            {{ t('play.fillAll') }}
           </p>
         </div>
       </StopPanel>
@@ -142,10 +144,10 @@ function medal(position: number | null): string {
       <template v-else-if="g.reveal.value">
         <StopPanel tone="warning">
           <p v-if="stopperName">
-            Pulsó ¡STOP!: <strong>{{ stopperName }}</strong> ({{ g.reveal.value.stop_adjustment > 0 ? '+' : '' }}{{ g.reveal.value.stop_adjustment }})
+            {{ t('play.pressedBy') }} <strong>{{ stopperName }}</strong> ({{ g.reveal.value.stop_adjustment > 0 ? '+' : '' }}{{ g.reveal.value.stop_adjustment }})
           </p>
           <p v-if="myResult !== undefined" class="text-xl">
-            Tu ronda: <strong>{{ myResult }} pts</strong>
+            {{ t('play.yourRound') }} <strong>{{ t('play.pts', { n: myResult }) }}</strong>
           </p>
         </StopPanel>
         <StopPanel v-for="c in g.round.value.categories" :key="c.id">
@@ -155,28 +157,28 @@ function medal(position: number | null): string {
           <ul class="flex flex-col gap-2">
             <li v-for="a in answersFor(c.id)" :key="a.user_id" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/5 p-2">
               <span>
-                <strong>{{ a.user_name }}:</strong> {{ a.text }}<em v-if="a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()" class="text-amber-100/80"> = {{ a.translation_es }}</em>
-                <small class="ml-1" :class="STATUS_TONE[a.status]">{{ STATUS_LABEL[a.status] }}</small>
+                <strong>{{ a.user_name }}:</strong> {{ a.text }}<em v-if="showSpanishHelp && a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()" class="text-amber-100/80"> = {{ a.translation_es }}</em>
+                <small class="ml-1" :class="STATUS_TONE[a.status]">{{ t(`play.status.${a.status}`) }}</small>
               </span>
               <span class="flex items-center gap-2">
                 <span
                   v-if="a.word_id && a.user_id !== userId"
                   class="inline-flex gap-1"
                   role="group"
-                  aria-label="¿Es una palabra válida?"
+                  :aria-label="t('play.voteGroup')"
                 >
                   <button
                     type="button"
                     :class="['rounded-lg border-2 px-2 py-1 text-sm', g.myVotes.value[a.word_id] === 'approve' && 'bg-green-500/30']"
                     :aria-pressed="g.myVotes.value[a.word_id] === 'approve'"
                     @click="g.vote(a.word_id, 'approve')"
-                  >👍 Válida</button>
+                  >{{ t('play.voteYes') }}</button>
                   <button
                     type="button"
                     :class="['rounded-lg border-2 px-2 py-1 text-sm', g.myVotes.value[a.word_id] === 'reject' && 'bg-red-500/30']"
                     :aria-pressed="g.myVotes.value[a.word_id] === 'reject'"
                     @click="g.vote(a.word_id, 'reject')"
-                  >👎 No</button>
+                  >{{ t('play.voteNo') }}</button>
                 </span>
                 <strong class="w-12 text-right text-lg">{{ a.points }}</strong>
               </span>
@@ -185,7 +187,7 @@ function medal(position: number | null): string {
         </StopPanel>
         <StopPanel>
           <h2 class="mb-2 font-bold">
-            Marcador
+            {{ t('play.scoreboard') }}
           </h2>
           <ol class="flex flex-col gap-1">
             <li
@@ -198,7 +200,7 @@ function medal(position: number | null): string {
             </li>
           </ol>
           <p class="mt-2 text-sm text-amber-100/70">
-            La siguiente ronda empieza sola.
+            {{ t('play.nextRound') }}
           </p>
         </StopPanel>
       </template>

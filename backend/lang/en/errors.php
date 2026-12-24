@@ -204,4 +204,23 @@ return [
 
     // Wallet (generic, App\Domains\Wallet\Exceptions)
     'WALLET_UNAVAILABLE' => 'We could not reach the wallet right now. Please try again later.',
+
+    // Stop (Basta)
+    'STOP_ACCOUNT_TOO_NEW' => 'Your account is too new to vote on words. Try again later.',
+    'STOP_ALREADY_STOPPED' => 'Another player already pressed STOP! in this round.',
+    'STOP_CANNOT_VOTE' => 'You cannot vote on that word: only players who saw it in a closed round can vote, and never its author.',
+    'STOP_CATEGORY_NOT_IN_ROUND' => 'That category is not part of this round.',
+    'STOP_GAME_NOT_JOINABLE' => 'The game has already started or ended: you cannot join it.',
+    'STOP_GAME_NOT_PLAYING' => 'The game is not in progress.',
+    'STOP_INCOMPLETE_ANSWERS' => 'Fill in every category before pressing STOP!.',
+    'STOP_NOT_ENOUGH_CATEGORIES' => 'There are not enough active categories to build the round.',
+    'STOP_NOT_ENOUGH_PLAYERS' => 'At least :min players are needed to start.',
+    'STOP_NOT_HOST' => 'Only the host can start the game.',
+    'STOP_NOT_IN_GAME' => 'You are not part of this game.',
+    'STOP_NOT_YET_CLOSABLE' => 'The round is still in progress.',
+    'STOP_ROOM_FULL' => 'The room is full.',
+    'STOP_ROOM_NOT_FOUND' => 'There is no open room with that code.',
+    'STOP_ROUND_NOT_ACCEPTING' => 'The round no longer accepts answers.',
+    'STOP_VOTE_LIMIT_REACHED' => 'You have reached the daily vote limit.',
+    'STOP_WORD_NOT_PENDING' => 'That word has already been decided.',
 ];

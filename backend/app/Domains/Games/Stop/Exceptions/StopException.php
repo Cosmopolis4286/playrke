@@ -7,83 +7,93 @@ namespace App\Domains\Games\Stop\Exceptions;
 use App\Exceptions\Domain\DomainException;
 
 /**
- * Excepciones de dominio de Stop. Como en Trivia Battle, exponen mensajes
- * humanos directos (específicos de este flujo, no se repiten en otro dominio).
+ * Excepciones de dominio de Stop. El mensaje es un ERROR_CODE que se traduce en
+ * lang/{locale}/errors.php (es y en); lo verifica `check:domain-error-translations`.
  */
 final class StopException extends DomainException
 {
     public static function accountTooNew() : self
     {
-        return new self('Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.', 403);
+        return new self('STOP_ACCOUNT_TOO_NEW', 403);
     }
 
     public static function alreadyStopped() : self
     {
-        return new self('Otro jugador ya pulsó ¡STOP! en esta ronda.', 409);
+        return new self('STOP_ALREADY_STOPPED', 409);
     }
 
     public static function cannotVote() : self
     {
-        return new self('No puedes votar esa palabra: solo votan los jugadores que la vieron en una ronda ya cerrada, y no su autor.', 403);
+        return new self('STOP_CANNOT_VOTE', 403);
     }
 
     public static function categoryNotInRound() : self
     {
-        return new self('Esa categoría no pertenece a esta ronda.', 422);
+        return new self('STOP_CATEGORY_NOT_IN_ROUND', 422);
     }
 
     public static function gameNotJoinable() : self
     {
-        return new self('La partida ya empezó o terminó: no se puede entrar.', 409);
+        return new self('STOP_GAME_NOT_JOINABLE', 409);
     }
 
     public static function gameNotPlaying() : self
     {
-        return new self('La partida no está en juego.', 409);
+        return new self('STOP_GAME_NOT_PLAYING', 409);
     }
 
     public static function incompleteAnswers() : self
     {
-        return new self('Completa todas las categorías antes de pulsar ¡STOP!.', 422);
+        return new self('STOP_INCOMPLETE_ANSWERS', 422);
     }
 
     public static function notEnoughCategories() : self
     {
-        return new self('No hay suficientes categorías activas para armar la ronda.', 422);
+        return new self('STOP_NOT_ENOUGH_CATEGORIES', 422);
     }
 
     public static function notEnoughPlayers(int $min) : self
     {
-        return new self("Se necesitan al menos {$min} jugadores para empezar.", 422);
+        return new self('STOP_NOT_ENOUGH_PLAYERS', 422, null, ['min' => $min]);
+    }
+
+    public static function notHost() : self
+    {
+        return new self('STOP_NOT_HOST', 403);
     }
 
     public static function notInGame() : self
     {
-        return new self('No participas en esta partida.', 403);
+        return new self('STOP_NOT_IN_GAME', 403);
     }
 
     public static function notYetClosable() : self
     {
-        return new self('La ronda aún está en curso.', 409);
+        return new self('STOP_NOT_YET_CLOSABLE', 409);
     }
 
     public static function roomFull() : self
     {
-        return new self('La sala está llena.', 409);
+        return new self('STOP_ROOM_FULL', 409);
+    }
+
+    public static function roomNotFound() : self
+    {
+        return new self('STOP_ROOM_NOT_FOUND', 404);
     }
 
     public static function roundNotAccepting() : self
     {
-        return new self('La ronda no admite más respuestas.', 409);
+        return new self('STOP_ROUND_NOT_ACCEPTING', 409);
     }
 
     public static function voteLimitReached() : self
     {
-        return new self('Has alcanzado el límite diario de votos.', 429);
+        return new self('STOP_VOTE_LIMIT_REACHED', 429);
     }
 
     public static function wordNotPending() : self
     {
-        return new self('Esa palabra ya fue decidida.', 409);
+        return new self('STOP_WORD_NOT_PENDING', 409);
     }
 }

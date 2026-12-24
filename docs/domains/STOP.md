@@ -179,3 +179,10 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - Las salas **privadas** nunca aparecen y responden 404 al intento de entrar por id: solo se entra con el código. Al crear sala (admin) se elige Pública/Privada.
 - En la sala de espera el anfitrión ve el código para invitar (los demás no) y es el único con el botón de empezar.
 - Sin tiempo real en el lobby: se refresca por sondeo (suficiente mientras haya pocas salas).
+
+## Idiomas de la interfaz y de los mensajes
+
+- **Errores del servidor:** `StopException` usa códigos (`STOP_ROOM_FULL`…) traducidos en `lang/es/errors.php` y `lang/en/errors.php` (los verifica `check:domain-error-translations`). El manejador global los devuelve a los clientes JSON como `{success:false, error_code, message}` ya traducidos al idioma de la aplicación; los controladores de Stop ya no capturan ni formatean excepciones.
+- **Interfaz:** `composables/games/stop/stopText.ts` (es/en) con el idioma de la aplicación (`uiLocale`, enviado por el servidor). Una prueba comprueba que ambos idiomas tienen las mismas claves y parámetros. Las ayudas en español (nombre de categoría y traducción de la palabra) solo salen en la interfaz en español.
+- **No confundir:** el idioma de la interfaz es el de la aplicación; el idioma de la *sala* (`en`/`es`) decide el diccionario del juego.
+- **Fuera de alcance:** el menú lateral (títulos "Stop / Jugar / Moderar palabras") sigue el mecanismo del resto del menú, que no está traducido. La aplicación no tiene selector de idioma por usuario: sigue `APP_LOCALE`.

@@ -90,6 +90,28 @@ class StopHttpFlowTest extends TestCase
     }
 
     #[Test]
+    public function domain_errors_reach_the_client_translated_with_their_code() : void
+    {
+        // Código inexistente: 404 con mensaje en el idioma de la app, nunca el código crudo.
+        app()->setLocale('es');
+        $es = $this->actingAs($this->guest)->postJson(route('stop.games.join'), ['code' => 'NOEXISTE'])->assertNotFound()->json();
+        $this->assertSame('STOP_ROOM_NOT_FOUND', $es['error_code']);
+        $this->assertSame('No hay una sala abierta con ese código.', $es['message']);
+
+        app()->setLocale('en');
+        $en = $this->actingAs($this->guest)->postJson(route('stop.games.join'), ['code' => 'NOEXISTE'])->assertNotFound()->json();
+        $this->assertSame('There is no open room with that code.', $en['message']);
+
+        // Con datos dinámicos y el anfitrión como único que puede empezar.
+        $this->lobby(rounds: 1);
+        $this->actingAs($this->guest)->postJson(route('stop.games.start', $this->gameId))->assertForbidden()->assertJson(['error_code' => 'STOP_NOT_HOST']);
+        \App\Domains\Games\Stop\Models\StopPlayer::query()->where('user_id', $this->guest->id)->delete();
+        app()->setLocale('es');
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertStatus(422)
+            ->assertJson(['error_code' => 'STOP_NOT_ENOUGH_PLAYERS', 'message' => 'Se necesitan al menos 2 jugadores para empezar.']);
+    }
+
+    #[Test]
     public function each_language_validates_against_its_own_dictionary() : void
     {
         $category = StopCategory::first();
