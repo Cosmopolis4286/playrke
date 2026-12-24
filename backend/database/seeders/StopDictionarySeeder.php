@@ -50,7 +50,7 @@ class StopDictionarySeeder extends Seeder
 
             foreach (self::parse($def['words']) as [$word, $translation]) {
                 $normalized = StopWordNormalizer::normalize($word);
-                $entry = StopWord::withTrashed()->firstOrNew(['category_id' => $category->id, 'word' => $normalized]);
+                $entry = StopWord::withTrashed()->firstOrNew(['category_id' => $category->id, 'locale' => 'en', 'word' => $normalized]);
                 $entry->letter = StopWordNormalizer::firstLetter($normalized);
                 $entry->translation_es = $translation;
                 $entry->status = $entry->exists ? $entry->status : 'approved';

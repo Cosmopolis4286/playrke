@@ -63,7 +63,7 @@ final class StopRoundService
             $answers = StopAnswer::query()->where('round_id', $round->id)->get()->values();
             $checked = [];
             foreach ($answers as $index => $answer) {
-                $result = $this->validator->validate($round->letter, (string) $answer->category_id, $answer->normalized);
+                $result = $this->validator->validate($round->letter, (string) $answer->category_id, $answer->normalized, $room->locale);
                 $checked[$index] = [
                     'user_id' => (string) $answer->user_id,
                     'category_id' => (string) $answer->category_id,
@@ -206,7 +206,7 @@ final class StopRoundService
             $round = StopRound::create([
                 'game_id' => $game->id,
                 'number' => $game->current_round + 1,
-                'letter' => $this->letters->pick($used, (bool) $room->hard_letters),
+                'letter' => $this->letters->pick($used, (bool) $room->hard_letters, $room->locale),
                 'category_ids' => $categories,
                 'status' => StopRoundStatus::OPEN->value,
                 'started_at' => $startedAt,

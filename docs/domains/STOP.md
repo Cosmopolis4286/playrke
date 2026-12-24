@@ -122,3 +122,10 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 - La revisión de la ronda muestra la traducción junto a cada palabra; el nombre de la categoría sale en ambos idiomas.
 - El juego es en inglés: se quitó la Ñ de las letras difíciles. Un diccionario en español sería un segundo juego de datos (y la Ñ volvería).
 - Cobertura parcial: letras raras (Q, X, Z, K...) tienen pocas palabras; lo que falte cae en la política de palabras desconocidas.
+
+## Idioma de la sala
+
+- Cada sala juega en un idioma (`stop_rooms.locale`, por defecto `en`); cada palabra del diccionario también lleva `locale` (única por categoría + idioma + palabra). La letra inicial depende del idioma, por eso la traducción no sirve para validar: cada idioma tiene su diccionario, moderación y votación.
+- Las categorías se comparten (nombre en `name` y `name_es`).
+- Letras por idioma en `config/stop.php` (la Ñ solo en `es`). Idiomas habilitados: `STOP_LOCALES` (por defecto solo `en`); activa `es` únicamente cuando exista su diccionario.
+- La traducción al español de las palabras en inglés es solo ayuda visual en la revisión (salas `en`).

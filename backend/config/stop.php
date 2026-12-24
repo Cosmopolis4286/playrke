@@ -44,9 +44,21 @@ return [
         'stop_penalty' => 25,
     ],
 
-    // El diccionario base es en inglés: sin Ñ. Cuando haya diccionario en español, se añade.
+    // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma
+    // decide el diccionario que valida y las letras que salen. Añade 'es' (STOP_LOCALES=en,es)
+    // solo cuando exista su diccionario.
+    'locales' => array_values(array_filter(array_map('trim', explode(',', (string) env('STOP_LOCALES', 'en'))))),
+    'default_locale' => 'en',
+
+    // Letras por idioma; la Ñ solo existe en español.
     'letters' => [
-        'classic' => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
-        'hard' => ['K', 'Q', 'W', 'X', 'Y', 'Z'],
+        'en' => [
+            'classic' => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
+            'hard' => ['K', 'Q', 'W', 'X', 'Y', 'Z'],
+        ],
+        'es' => [
+            'classic' => ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'O', 'P', 'R', 'S', 'T', 'U', 'V'],
+            'hard' => ['K', 'Ñ', 'Q', 'W', 'X', 'Y', 'Z'],
+        ],
     ],
 ];

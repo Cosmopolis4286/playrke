@@ -18,6 +18,7 @@ final class StopPageController extends Controller
         return Inertia::render('Games/Stop/Index', [
             'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
             'limits' => config('stop.rooms'),
+            'locales' => array_values((array) config('stop.locales')),
         ]);
     }
 
