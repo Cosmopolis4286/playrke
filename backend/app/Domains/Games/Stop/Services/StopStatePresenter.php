@@ -157,7 +157,7 @@ final class StopStatePresenter
         $ids = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->all();
 
         return User::query()->whereIn('id', $ids)->get()->mapWithKeys(fn (User $u) => [
-            (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Jugador'),
+            (string) $u->id => StopDisplayName::for($u),
         ])->all();
     }
 
