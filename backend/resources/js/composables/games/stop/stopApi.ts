@@ -1,3 +1,5 @@
+import type { StopLobbyRoom } from '@js/types/stop'
+
 export interface StopApiResult<T> { ok: boolean; status: number; data: T }
 
 function headers(): Record<string, string> {
@@ -16,6 +18,8 @@ type Msg = { success: boolean; message?: string }
 export const stopApi = {
   show: <T>(gameId: string) => call<T>('GET', `/stop/games/${gameId}`),
   create: (payload: Record<string, unknown>) => call<Msg & { game_id?: string; code?: string }>('POST', '/stop/games', payload),
+  lobby: (locale?: string) => call<Msg & { rooms?: StopLobbyRoom[] }>('GET', `/stop/lobby${locale ? `?locale=${locale}` : ''}`),
+  joinGame: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/join`),
   join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
   start: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/start`),
   answer: (roundId: string, categoryId: string, text: string) => call<Msg>('PUT', `/stop/rounds/${roundId}/answer`, { category_id: categoryId, text }),

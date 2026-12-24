@@ -42,20 +42,26 @@ function medal(position: number | null): string {
 
     <!-- Sala de espera -->
     <StopPanel v-else-if="g.status.value === 'waiting'">
-      <h1 class="mb-2 text-xl font-bold">
-        Sala de espera
+      <h1 class="mb-1 text-xl font-bold">
+        {{ g.room.value?.title ?? 'Sala de espera' }}
       </h1>
+      <p v-if="g.room.value?.code" class="mb-3 text-amber-100">
+        Código para invitar: <strong class="select-all text-2xl tracking-widest text-amber-300">{{ g.room.value.code }}</strong>
+      </p>
       <ul class="mb-3 flex flex-wrap gap-2">
         <li v-for="s in g.standings.value" :key="s.user_id" class="rounded-full bg-white/10 px-3 py-1">
           {{ s.name }}
         </li>
       </ul>
       <p class="mb-3 text-sm text-amber-100/80">
-        Cuando todos estén, el anfitrión empieza la partida (mínimo 2 jugadores).
+        Se necesitan al menos 2 jugadores para empezar.
       </p>
-      <button class="w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.start">
-        Empezar partida (anfitrión)
+      <button v-if="g.room.value?.is_host" class="w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.start">
+        Empezar partida
       </button>
+      <p v-else class="text-center text-amber-100/80" role="status">
+        Esperando a que el anfitrión empiece la partida…
+      </p>
     </StopPanel>
 
     <!-- Fin -->

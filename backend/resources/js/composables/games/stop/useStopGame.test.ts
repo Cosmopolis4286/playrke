@@ -38,6 +38,7 @@ function round(over: Partial<StopRound> = {}): StopRound {
 
 function snapshot(over: Partial<StopSnapshot> = {}): StopSnapshot {
   return {
+    room: null,
     game: { id: 'g1', status: 'playing', current_round: 1 },
     standings: [{ user_id: 'u1', name: 'Ana', total_score: 0, position: null }],
     server_now_ms: NOW + 5_000, round: round(), my_answers: { c1: 'ant' }, my_votes: {}, reveal: null, ...over

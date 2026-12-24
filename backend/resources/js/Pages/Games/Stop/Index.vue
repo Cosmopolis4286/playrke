@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { stopApi } from '@js/composables/games/stop/stopApi'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
+import type { StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
   canCreate: boolean
   locales: string[]
+  rooms: StopLobbyRoom[]
   limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
 }>()
 
@@ -18,8 +20,33 @@ const title = ref('')
 const rounds = ref(props.limits.rounds.default)
 const seconds = ref(props.limits.round_seconds.default)
 const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'en'))
+const visibility = ref<'public' | 'private'>('public')
+const rooms = ref<StopLobbyRoom[]>([...props.rooms])
 const busy = ref(false)
 const error = ref<string | null>(null)
+let poll: ReturnType<typeof setInterval> | null = null
+
+/** Las salas abiertas cambian solas: se refrescan cada 10 s mientras la pestaña está visible. */
+async function refreshRooms(): Promise<void> {
+  if (document.visibilityState !== 'visible') return
+  const res = await stopApi.lobby()
+  if (res.ok && res.data.rooms) rooms.value = res.data.rooms
+}
+
+onMounted(() => { poll = setInterval(() => void refreshRooms(), 10000) })
+onUnmounted(() => { if (poll) clearInterval(poll) })
+
+async function joinRoom(room: StopLobbyRoom): Promise<void> {
+  busy.value = true
+  error.value = null
+  const res = await stopApi.joinGame(room.game_id)
+  busy.value = false
+  if (res.ok && res.data.game_id) router.visit(`/stop/play/${res.data.game_id}`)
+  else {
+    error.value = res.data.message ?? 'No se pudo entrar a la sala.'
+    void refreshRooms()
+  }
+}
 
 async function join(): Promise<void> {
   busy.value = true
@@ -33,7 +60,7 @@ async function join(): Promise<void> {
 async function create(): Promise<void> {
   busy.value = true
   error.value = null
-  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value })
+  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value, visibility: visibility.value })
   if (res.ok && res.data.game_id) {
     busy.value = false
     router.visit(`/stop/play/${res.data.game_id}`)
@@ -53,6 +80,29 @@ async function create(): Promise<void> {
     <p v-if="error" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ error }}
     </p>
+
+    <StopPanel>
+      <h2 class="mb-2 text-lg font-bold">
+        Salas abiertas
+      </h2>
+      <p v-if="rooms.length === 0" class="text-amber-100/70">
+        No hay salas abiertas ahora. Entra con un código o crea una.
+      </p>
+      <ul class="flex flex-col gap-2">
+        <li v-for="r in rooms" :key="r.game_id" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 p-3">
+          <div>
+            <strong>{{ r.title }}</strong>
+            <span class="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-xs uppercase">{{ LOCALE_LABEL[r.locale] ?? r.locale }}</span>
+            <div class="text-sm text-amber-100/70">
+              {{ r.host }} · {{ r.players }}/{{ r.max_players }} jugadores · {{ r.rounds }} rondas · {{ r.round_seconds }} s
+            </div>
+          </div>
+          <button class="rounded-lg bg-amber-400 px-4 py-2 font-black text-[#1f1030] disabled:opacity-50" :disabled="busy" @click="joinRoom(r)">
+            {{ r.mine ? 'Volver' : 'Entrar' }}
+          </button>
+        </li>
+      </ul>
+    </StopPanel>
 
     <StopPanel>
       <form class="flex flex-col gap-2" @submit.prevent="join">
@@ -93,6 +143,15 @@ async function create(): Promise<void> {
             </option>
           </select>
         </template>
+        <label for="stop-visibility">Visibilidad</label>
+        <select id="stop-visibility" v-model="visibility" :class="INPUT">
+          <option value="public">
+            Pública (aparece en las salas abiertas)
+          </option>
+          <option value="private">
+            Privada (solo con código)
+          </option>
+        </select>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label for="stop-rounds">Rondas</label>

@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Enums\StopGameStatus;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
+use App\Models\User;
+
+/** Salas públicas abiertas para entrar sin código. Las privadas nunca aparecen aquí. */
+final class StopLobby
+{
+    public const LIMIT = 30;
+
+    /**
+     * @return list<array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int, mine: bool}>
+     */
+    public function openRooms(?string $locale, string $userId) : array
+    {
+        $rooms = StopRoom::query()
+            ->where('visibility', 'public')->where('status', StopGameStatus::WAITING->value)
+            ->when($locale, fn ($q) => $q->where('locale', $locale))
+            ->get()->keyBy('id');
+
+        if ($rooms->isEmpty()) {
+            return [];
+        }
+
+        $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->whereIn('room_id', $rooms->keys())
+            ->orderByDesc('id')->limit(self::LIMIT * 2)->get(['id', 'room_id']);
+
+        $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
+        $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
+        $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
+            (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Anfitrión'),
+        ]);
+
+        $out = [];
+        foreach ($games as $game) {
+            $room = $rooms[$game->room_id];
+            $players = (int) ($counts[$game->id] ?? 0);
+            // Una sala llena no se ofrece, salvo a quien ya está dentro (para volver a ella).
+            if ($players >= $room->max_players && ! in_array((string) $game->id, $mine, true)) {
+                continue;
+            }
+
+            $out[] = [
+                'game_id' => (string) $game->id,
+                'title' => $room->title,
+                'locale' => $room->locale,
+                'host' => $hosts[(string) $room->host_id] ?? 'Anfitrión',
+                'players' => $players,
+                'max_players' => (int) $room->max_players,
+                'rounds' => (int) $room->rounds_count,
+                'round_seconds' => (int) $room->round_seconds,
+                'mine' => in_array((string) $game->id, $mine, true),
+            ];
+
+            if (count($out) >= self::LIMIT) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+}

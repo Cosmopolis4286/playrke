@@ -1,3 +1,15 @@
+export interface StopLobbyRoom {
+  game_id: string
+  title: string
+  locale: string
+  host: string
+  players: number
+  max_players: number
+  rounds: number
+  round_seconds: number
+  mine: boolean
+}
+
 export interface StopCategory { id: string; name: string; name_es: string | null }
 
 export interface StopRound {
@@ -33,7 +45,10 @@ export interface StopReveal {
   answers: StopRevealAnswer[]
 }
 
+export interface StopRoomInfo { title: string; locale: string; visibility: 'public' | 'private'; is_host: boolean; code: string | null }
+
 export interface StopSnapshot {
+  room: StopRoomInfo | null
   game: { id: string; status: 'waiting' | 'playing' | 'finished' | 'cancelled'; current_round: number }
   standings: StopStanding[]
   server_now_ms: number

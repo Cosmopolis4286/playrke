@@ -15,6 +15,7 @@ export function useStopGame(gameId: string) {
   const round = ref<StopRound | null>(null)
   const standings = ref<StopStanding[]>([])
   const reveal = ref<StopReveal | null>(null)
+  const room = ref<StopSnapshot['room']>(null)
   const answers = ref<Record<string, string>>({})
   const myVotes = ref<Record<string, 'approve' | 'reject'>>({})
   const error = ref<string | null>(null)
@@ -26,6 +27,7 @@ export function useStopGame(gameId: string) {
 
   function applySnapshot(s: StopSnapshot): void {
     clock.sync(s.server_now_ms)
+    room.value = s.room ?? null
     status.value = s.game.status
     standings.value = s.standings
     round.value = s.round
@@ -132,5 +134,5 @@ export function useStopGame(gameId: string) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, setAnswer, pressStop, start, refresh }
 }
