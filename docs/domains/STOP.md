@@ -193,3 +193,11 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - **Lobby acotado:** solo salas con menos de `STOP_WAITING_TTL_MINUTES` de antigüedad (aunque `stop:sweep` no corra), consulta limitada a 60 partidas y `throttle:stop-lobby` (30/min por usuario).
 - **Salas abiertas por anfitrión:** máximo `STOP_MAX_OPEN_ROOMS_PER_HOST` (3) en espera a la vez; evita inundar el lobby. Error `STOP_TOO_MANY_OPEN_ROOMS` (429).
 - **Ya cubierto antes:** respuestas ajenas solo tras cerrar la ronda; código de invitación solo para el anfitrión; salas privadas ocultas (404 al entrar por id); canal privado solo para jugadores y anfitrión.
+
+## Correcciones de la auditoría (1ª tanda)
+
+- **Sala cancelada:** `Play.vue` tiene panel propio (antes pantalla en blanco).
+- **Barrido:** `stop:sweep` cancela con un `UPDATE ... WHERE status = 'waiting'`; una partida que empezó entre la lectura y la cancelación ya no se toca.
+- **Cancelar y salir:** `POST /stop/games/{id}/cancel` (solo anfitrión, sala en espera) y `POST /stop/games/{id}/leave` (jugador; el anfitrión no sale, cancela). Cancelar libera el cupo de `STOP_MAX_OPEN_ROOMS_PER_HOST`.
+- **Sala de espera:** se resincroniza cada 4 s (15 s una vez empezada la partida); `GET /stop/games/{id}` tiene `throttle:stop-state` (60/min por usuario).
+- **Tiempo mínimo para ¡STOP!:** `STOP_MIN_SECONDS_BEFORE_STOP` (8 s desde que arranca el reloj). El servidor responde `STOP_TOO_EARLY`; el botón se habilita con `stop_allowed_at_ms` del estado de la ronda.

@@ -37,7 +37,7 @@ class StopHttpFlowTest extends TestCase
     protected function setUp() : void
     {
         parent::setUp();
-        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending']);
+        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending', 'stop.min_seconds_before_stop' => 0]);
         Queue::fake();
         Event::fake([StopRoundStarted::class, StopStopPressed::class, StopRoundClosed::class, StopGameFinished::class]);
         $this->withoutMiddleware(RoleMiddleware::class);

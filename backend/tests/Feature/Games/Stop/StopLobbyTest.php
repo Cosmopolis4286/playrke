@@ -75,6 +75,19 @@ class StopLobbyTest extends TestCase
     }
 
     #[Test]
+    public function a_player_can_leave_a_waiting_room_but_the_host_cannot() : void
+    {
+        $game = $this->room('Sala', players: 1);
+        $host = User::findOrFail(StopRoom::findOrFail($game->room_id)->host_id);
+        $this->actingAs($this->me)->postJson(route('stop.games.join-public', $game->id))->assertOk();
+
+        $this->actingAs($this->me)->postJson(route('stop.games.leave', $game->id))->assertOk();
+        $this->assertFalse(StopPlayer::where(['game_id' => $game->id, 'user_id' => $this->me->id])->exists());
+        $this->actingAs($this->me)->postJson(route('stop.games.leave', $game->id))->assertOk(); // idempotente
+        $this->actingAs($host)->postJson(route('stop.games.leave', $game->id))->assertStatus(422)->assertJson(['error_code' => 'STOP_HOST_CANNOT_LEAVE']);
+    }
+
+    #[Test]
     public function a_private_room_cannot_be_joined_by_game_id_and_looks_like_it_does_not_exist() : void
     {
         $game = $this->room('Privada', visibility: 'private', players: 1);
@@ -82,6 +95,28 @@ class StopLobbyTest extends TestCase
         $this->actingAs($this->me)->postJson(route('stop.games.join-public', $game->id))->assertNotFound();
         $this->actingAs($this->me)->postJson(route('stop.games.join-public', '999999999'))->assertNotFound();
         $this->assertFalse(StopPlayer::where(['game_id' => $game->id, 'user_id' => $this->me->id])->exists());
+    }
+
+    #[Test]
+    public function a_started_game_cannot_be_cancelled_or_left() : void
+    {
+        $game = $this->room('En juego', status: 'playing', players: 2);
+        $host = User::findOrFail(StopRoom::findOrFail($game->room_id)->host_id);
+
+        $this->actingAs($host)->postJson(route('stop.games.cancel', $game->id))->assertStatus(409);
+        $this->assertSame('playing', $game->refresh()->status);
+    }
+
+    #[Test]
+    public function cancelling_a_room_frees_the_hosts_open_room_slot() : void
+    {
+        config(['stop.max_open_rooms_per_host' => 1]);
+        $admin = User::factory()->create();
+        $id = $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => 'uno', 'categories_per_round' => 3])->assertCreated()->json('game_id');
+        $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => 'dos', 'categories_per_round' => 3])->assertStatus(429);
+
+        $this->actingAs($admin)->postJson(route('stop.games.cancel', $id))->assertOk();
+        $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => 'dos', 'categories_per_round' => 3])->assertCreated();
     }
 
     #[Test]
@@ -139,6 +174,22 @@ class StopLobbyTest extends TestCase
 
         auth()->logout();
         $this->getJson(route('stop.lobby'))->assertUnauthorized();
+    }
+
+    #[Test]
+    public function the_host_can_cancel_a_waiting_room_and_it_leaves_the_lobby() : void
+    {
+        $game = $this->room('Mia', players: 1);
+        $room = StopRoom::findOrFail($game->room_id);
+        $host = User::findOrFail($room->host_id);
+
+        $this->actingAs($this->me)->postJson(route('stop.games.cancel', $game->id))->assertForbidden();
+        $this->actingAs($host)->postJson(route('stop.games.cancel', $game->id))->assertOk();
+
+        $this->assertSame('cancelled', $game->refresh()->status);
+        $this->assertSame('cancelled', $room->refresh()->status);
+        $this->assertSame([], $this->actingAs($this->me)->getJson(route('stop.lobby'))->json('rooms'));
+        $this->actingAs($host)->postJson(route('stop.games.cancel', $game->id))->assertStatus(409);
     }
 
     #[Test]

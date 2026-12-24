@@ -123,6 +123,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(20)->by($request->user()?->id ?? $request->ip());
         });
 
+        // Estado de la partida: sondeo de la sala de espera (4 s) y resincronización; holgura para varias pestañas.
+        RateLimiter::for('stop-state', function(Request $request) {
+            return Limit::perMinute(60)->by($request->user()?->id ?? $request->ip());
+        });
+
         // El lobby se consulta por sondeo (cada 10 s por pestaña): holgura para varias pestañas, no para un bucle.
         RateLimiter::for('stop-lobby', function(Request $request) {
             return Limit::perMinute(30)->by($request->user()?->id ?? $request->ip());

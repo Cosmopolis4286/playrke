@@ -42,6 +42,11 @@ final class StopException extends DomainException
         return new self('STOP_GAME_NOT_PLAYING', 409);
     }
 
+    public static function hostCannotLeave() : self
+    {
+        return new self('STOP_HOST_CANNOT_LEAVE', 422);
+    }
+
     public static function incompleteAnswers() : self
     {
         return new self('STOP_INCOMPLETE_ANSWERS', 422);
@@ -85,6 +90,11 @@ final class StopException extends DomainException
     public static function roundNotAccepting() : self
     {
         return new self('STOP_ROUND_NOT_ACCEPTING', 409);
+    }
+
+    public static function stopTooEarly(int $seconds) : self
+    {
+        return new self('STOP_TOO_EARLY', 422, null, ['seconds' => $seconds]);
     }
 
     public static function tooManyOpenRooms() : self

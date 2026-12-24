@@ -33,7 +33,7 @@ function round(over: Partial<StopRound> = {}): StopRound {
   return {
     id: 'r1', number: 1, letter: 'A', status: 'open',
     categories: [{ id: 'c1', name: 'Animal', name_es: null }, { id: 'c2', name: 'Color', name_es: null }],
-    started_at_ms: NOW, ends_at_ms: NOW + 60_000, grace_ends_at_ms: null, ...over
+    started_at_ms: NOW, stop_allowed_at_ms: NOW + 8_000, ends_at_ms: NOW + 60_000, grace_ends_at_ms: null, ...over
   }
 }
 
@@ -209,5 +209,31 @@ describe('useStopGame', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(api.answer).not.toHaveBeenCalled()
     expect(api.show).toHaveBeenCalledTimes(2)
+  })
+
+  it('habilita ¡STOP! solo pasado el tiempo mínimo desde el arranque', async () => {
+    const game = await mountGame()
+    expect(game.stopReady.value).toBe(false) // a los 5 s de ronda, mínimo 8 s
+
+    vi.setSystemTime(NOW + 8_500)
+    vi.advanceTimersByTime(500)
+    expect(game.stopReady.value).toBe(true)
+  })
+
+  it('en la sala de espera resincroniza cada 4 s, y cada 15 s una vez empezada la partida', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null }) })
+    await mountGame()
+    api.show.mockClear()
+
+    await vi.advanceTimersByTimeAsync(4_100)
+    expect(api.show).toHaveBeenCalledTimes(1)
+
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot() })
+    await vi.advanceTimersByTimeAsync(4_100) // esta consulta ya trae la partida en juego
+    api.show.mockClear()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(api.show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(api.show).toHaveBeenCalledTimes(1)
   })
 })

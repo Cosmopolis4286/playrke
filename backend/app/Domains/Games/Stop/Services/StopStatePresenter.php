@@ -70,6 +70,7 @@ final class StopStatePresenter
             'status' => $round->status,
             'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => ($spanish ? ($cats[$id]->name_es ?? null) : null) ?? $cats[$id]->name ?? '', 'name_es' => $cats[$id]->name_es ?? null], $round->category_ids),
             'started_at_ms' => $this->ms($round->started_at),
+            'stop_allowed_at_ms' => $this->ms($round->started_at->copy()->addSeconds((int) config('stop.min_seconds_before_stop'))),
             'ends_at_ms' => $this->ms($round->ends_at),
             'grace_ends_at_ms' => $round->grace_ends_at ? $this->ms($round->grace_ends_at) : null,
         ];

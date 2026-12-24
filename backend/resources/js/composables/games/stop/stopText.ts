@@ -32,6 +32,9 @@ const es: Dict = {
   'play.minPlayers': 'Se necesitan al menos 2 jugadores para empezar.',
   'play.start': 'Empezar partida',
   'play.waitingHost': 'Esperando a que el anfitrión empiece la partida…',
+  'play.cancelRoom': 'Cancelar sala', 'play.leaveRoom': 'Salir de la sala',
+  'play.cancelled': 'Esta sala se canceló.',
+  'play.stopWait': 'Podrás pulsar ¡STOP! en unos segundos.',
   'play.finalResults': 'Resultados finales',
   'play.playAgain': 'Jugar de nuevo',
   'play.pts': '{n} pts',
@@ -59,7 +62,8 @@ const es: Dict = {
   'err.save': 'No se pudo guardar la respuesta.',
   'err.stop': 'No se pudo pulsar ¡STOP!.',
   'err.vote': 'No se pudo registrar tu voto.',
-  'err.start': 'No se pudo empezar la partida.'
+  'err.start': 'No se pudo empezar la partida.',
+  'err.leave': 'No se pudo salir de la sala.'
 }
 
 const en: Dict = {
@@ -88,6 +92,9 @@ const en: Dict = {
   'play.minPlayers': 'At least 2 players are needed to start.',
   'play.start': 'Start game',
   'play.waitingHost': 'Waiting for the host to start the game…',
+  'play.cancelRoom': 'Cancel room', 'play.leaveRoom': 'Leave room',
+  'play.cancelled': 'This room was cancelled.',
+  'play.stopWait': 'You will be able to press STOP! in a few seconds.',
   'play.finalResults': 'Final results',
   'play.playAgain': 'Play again',
   'play.pts': '{n} pts',
@@ -115,7 +122,8 @@ const en: Dict = {
   'err.save': 'Could not save the answer.',
   'err.stop': 'Could not press STOP!.',
   'err.vote': 'Could not register your vote.',
-  'err.start': 'Could not start the game.'
+  'err.start': 'Could not start the game.',
+  'err.leave': 'Could not leave the room.'
 }
 
 const DICTS: Record<string, Dict> = { es, en }
