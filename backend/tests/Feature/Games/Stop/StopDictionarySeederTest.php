@@ -24,6 +24,30 @@ class StopDictionarySeederTest extends TestCase
     }
 
     #[Test]
+    public function every_classic_spanish_letter_has_words_in_most_categories() : void
+    {
+        (new StopDictionarySeeder)->run();
+
+        foreach ((array) config('stop.letters.es.classic') as $letter) {
+            $this->assertGreaterThanOrEqual(5, StopWord::where('locale', 'es')->where('letter', $letter)->distinct()->count('category_id'), "Letra {$letter} (es) con pocas categorías");
+        }
+    }
+
+    #[Test]
+    public function it_seeds_the_spanish_dictionary_with_its_own_enye_and_accent_free_forms() : void
+    {
+        $result = (new StopDictionarySeeder)->run();
+        $this->assertGreaterThan(400, $result['words_es']);
+
+        $animal = StopCategory::where('slug', 'animal')->value('id');
+        $this->assertSame('Ñ', StopWord::where(['category_id' => $animal, 'locale' => 'es', 'word' => 'ñandu'])->value('letter'));
+        $this->assertSame('H', StopWord::where(['category_id' => $animal, 'locale' => 'es', 'word' => 'hormiga'])->value('letter'));
+        // Misma palabra, idiomas distintos: no chocan.
+        $this->assertSame(0, StopWord::where(['locale' => 'es', 'word' => 'ant'])->count());
+        $this->assertSame(1, StopWord::where(['category_id' => $animal, 'locale' => 'en', 'word' => 'ant'])->count());
+    }
+
+    #[Test]
     public function it_seeds_translated_words_and_is_idempotent() : void
     {
         $first = (new StopDictionarySeeder)->run();

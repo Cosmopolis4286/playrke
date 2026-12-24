@@ -129,3 +129,10 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 - Las categorías se comparten (nombre en `name` y `name_es`).
 - Letras por idioma en `config/stop.php` (la Ñ solo en `es`). Idiomas habilitados: `STOP_LOCALES` (por defecto solo `en`); activa `es` únicamente cuando exista su diccionario.
 - La traducción al español de las palabras en inglés es solo ayuda visual en la revisión (salas `en`).
+
+## Diccionario en español
+
+- `StopDictionarySeeder` siembra también el español (`database/seeders/data/stop_dictionary_es.php`, ~550 palabras sin traducción, con la Ñ). Mismas categorías por slug; las palabras se guardan con `locale = 'es'`.
+- `STOP_LOCALES` ahora vale `en,es` por defecto: **hay que correr el seeder antes de crear salas en español** (sin diccionario todo cae en la política de palabras desconocidas).
+- En salas en español la categoría se muestra con su nombre en español.
+- Cobertura parcial en letras raras (K, Q, W, X, Y, Z, Ñ). Pendiente: revisión por hablantes nativos y ampliar con listas más grandes.

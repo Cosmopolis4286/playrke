@@ -56,6 +56,7 @@ final class StopStatePresenter
     /** @return array<string, mixed> */
     public function round(StopRound $round) : array
     {
+        $spanish = $this->roomLocale($round) === 'es';
         $cats = StopCategory::query()->whereIn('id', $round->category_ids)->get(['id', 'name', 'name_es'])->keyBy('id');
 
         return [
@@ -63,7 +64,7 @@ final class StopStatePresenter
             'number' => $round->number,
             'letter' => $round->letter,
             'status' => $round->status,
-            'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => $cats[$id]->name ?? '', 'name_es' => $cats[$id]->name_es ?? null], $round->category_ids),
+            'categories' => array_map(fn ($id) => ['id' => (string) $id, 'name' => ($spanish ? ($cats[$id]->name_es ?? null) : null) ?? $cats[$id]->name ?? '', 'name_es' => $cats[$id]->name_es ?? null], $round->category_ids),
             'started_at_ms' => $this->ms($round->started_at),
             'ends_at_ms' => $this->ms($round->ends_at),
             'grace_ends_at_ms' => $round->grace_ends_at ? $this->ms($round->grace_ends_at) : null,
