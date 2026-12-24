@@ -8,13 +8,15 @@ namespace App\Domains\Games\Stop\Services;
 final class StopLetterPicker
 {
     /**
-     * @param list<string> $used letras ya usadas en la partida
+     * @param list<string> $used   letras ya usadas en la partida
+     * @param ?string      $locale idioma de la sala (por defecto config('stop.default_locale'))
      */
-    public function pick(array $used, bool $hard = false) : string
+    public function pick(array $used, bool $hard = false, ?string $locale = null) : string
     {
-        $pool = (array) config('stop.letters.classic');
+        $letters = (array) (config('stop.letters.' . ($locale ?? config('stop.default_locale'))) ?? config('stop.letters.' . config('stop.default_locale')));
+        $pool = (array) $letters['classic'];
         if ($hard) {
-            $pool = array_merge($pool, (array) config('stop.letters.hard'));
+            $pool = array_merge($pool, (array) $letters['hard']);
         }
 
         $available = array_values(array_diff($pool, $used));

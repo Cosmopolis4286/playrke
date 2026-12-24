@@ -18,8 +18,8 @@ class StopDictionarySeederTest extends TestCase
     {
         (new StopDictionarySeeder)->run();
 
-        foreach ((array) config('stop.letters.classic') as $letter) {
-            $this->assertGreaterThanOrEqual(5, StopWord::where('letter', $letter)->distinct()->count('category_id'), "Letra {$letter} con pocas categorías");
+        foreach ((array) config('stop.letters.en.classic') as $letter) {
+            $this->assertGreaterThanOrEqual(5, StopWord::where('locale', 'en')->where('letter', $letter)->distinct()->count('category_id'), "Letra {$letter} con pocas categorías");
         }
     }
 

@@ -9,6 +9,7 @@ use App\Domains\Games\Stop\Models\StopAnswer;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Models\User;
@@ -31,7 +32,8 @@ final class StopStatePresenter
     public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment) : array
     {
         $names = $this->playerNames((string) $round->game_id);
-        $translations = $this->translations($round);
+        // La traducción al español acompaña a las palabras en inglés; en salas en español no aplica.
+        $translations = $this->roomLocale($round) === 'en' ? $this->translations($round) : [];
 
         return [
             'round' => $this->round($round),
@@ -129,6 +131,13 @@ final class StopStatePresenter
         ])->all();
     }
 
+    private function roomLocale(StopRound $round) : string
+    {
+        return (string) StopRoom::query()
+            ->whereIn('id', StopGame::query()->where('id', $round->game_id)->select('room_id'))
+            ->value('locale') ?: 'en';
+    }
+
     /**
      * Traducción al español de las palabras del diccionario usadas en la ronda.
      *
@@ -138,7 +147,7 @@ final class StopStatePresenter
     {
         $normalized = StopAnswer::query()->where('round_id', $round->id)->pluck('normalized')->unique()->all();
 
-        return StopWord::query()->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)
+        return StopWord::query()->where('locale', 'en')->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)
             ->whereNotNull('translation_es')->get()
             ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => $w->translation_es])->all();
     }

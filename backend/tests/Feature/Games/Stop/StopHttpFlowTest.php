@@ -89,6 +89,20 @@ class StopHttpFlowTest extends TestCase
     }
 
     #[Test]
+    public function each_language_validates_against_its_own_dictionary() : void
+    {
+        $category = StopCategory::first();
+        $validator = app(\App\Domains\Games\Stop\Services\StopAnswerValidator::class);
+        StopWord::create(['category_id' => $category->id, 'locale' => 'es', 'letter' => 'H', 'word' => 'hormiga', 'status' => 'approved']);
+        StopWord::create(['category_id' => $category->id, 'locale' => 'en', 'letter' => 'A', 'word' => 'ant', 'status' => 'approved']);
+
+        $this->assertSame('valid', $validator->validate('H', (string) $category->id, 'hormiga', 'es')['status']->value);
+        $this->assertSame('pending_review', $validator->validate('H', (string) $category->id, 'hormiga', 'en')['status']->value);
+        $this->assertSame('valid', $validator->validate('A', (string) $category->id, 'ant', 'en')['status']->value);
+        $this->assertSame('pending_review', $validator->validate('A', (string) $category->id, 'ant', 'es')['status']->value);
+    }
+
+    #[Test]
     public function other_players_answers_stay_hidden_until_the_round_closes() : void
     {
         $this->lobby(rounds: 1);
@@ -160,6 +174,19 @@ class StopHttpFlowTest extends TestCase
         (new AdvanceStopGame($this->gameId, 1))->handle($runner);
         (new AdvanceStopGame($this->gameId, 1))->handle($runner);
         $this->assertSame(2, StopRound::where('game_id', $this->gameId)->count());
+    }
+
+    #[Test]
+    public function the_room_locale_is_validated_and_only_enabled_languages_are_accepted() : void
+    {
+        config(['stop.locales' => ['en']]);
+        $this->actingAs($this->host)->postJson(route('stop.games.store'), ['title' => 'X', 'locale' => 'es'])->assertStatus(422);
+        $this->actingAs($this->host)->postJson(route('stop.games.store'), ['title' => 'X'])->assertCreated();
+        $this->assertSame('en', \App\Domains\Games\Stop\Models\StopRoom::latest('id')->first()->locale);
+
+        config(['stop.locales' => ['en', 'es']]);
+        $this->actingAs($this->host)->postJson(route('stop.games.store'), ['title' => 'Y', 'locale' => 'es'])->assertCreated();
+        $this->assertSame('es', \App\Domains\Games\Stop\Models\StopRoom::latest('id')->first()->locale);
     }
 
     #[Test]

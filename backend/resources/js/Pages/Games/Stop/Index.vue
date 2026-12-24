@@ -5,6 +5,7 @@ import { stopApi } from '@js/composables/games/stop/stopApi'
 
 const props = defineProps<{
   canCreate: boolean
+  locales: string[]
   limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
 }>()
 
@@ -12,6 +13,8 @@ const code = ref('')
 const title = ref('')
 const rounds = ref(props.limits.rounds.default)
 const seconds = ref(props.limits.round_seconds.default)
+const locale = ref(props.locales[0] ?? 'en')
+const LOCALE_LABEL: Record<string, string> = { en: 'Inglés', es: 'Español' }
 const busy = ref(false)
 const error = ref<string | null>(null)
 
@@ -27,7 +30,7 @@ async function join(): Promise<void> {
 async function create(): Promise<void> {
   busy.value = true
   error.value = null
-  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value })
+  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value })
   if (res.ok && res.data.game_id) {
     await stopApi.join(res.data.code ?? '')
     busy.value = false
@@ -75,6 +78,17 @@ async function create(): Promise<void> {
         class="rounded border p-2"
         required
       >
+      <label v-if="locales.length > 1" for="stop-locale">Idioma de la sala</label>
+      <select
+        v-if="locales.length > 1"
+        id="stop-locale"
+        v-model="locale"
+        class="rounded border p-2"
+      >
+        <option v-for="l in locales" :key="l" :value="l">
+          {{ LOCALE_LABEL[l] ?? l }}
+        </option>
+      </select>
       <label for="stop-rounds">Rondas</label>
       <input
         id="stop-rounds"

@@ -22,7 +22,7 @@ final class StopAnswerValidator
     public const REASON_WRONG_LETTER = 'wrong_letter';
 
     /** @return array{status: StopAnswerStatus, reason: ?string} */
-    public function validate(string $letter, string $categoryId, string $normalized) : array
+    public function validate(string $letter, string $categoryId, string $normalized, ?string $locale = null) : array
     {
         if ($normalized === '') {
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_EMPTY];
@@ -32,7 +32,7 @@ final class StopAnswerValidator
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_WRONG_LETTER];
         }
 
-        $word = StopWord::query()->where('category_id', $categoryId)->where('word', $normalized)->first(['status']);
+        $word = StopWord::query()->where('category_id', $categoryId)->where('locale', $locale ?? config('stop.default_locale'))->where('word', $normalized)->first(['status']);
 
         if ($word?->status === 'approved') {
             return ['status' => StopAnswerStatus::VALID, 'reason' => null];

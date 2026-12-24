@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** Salas y partidas de Stop: crear, entrar por código, empezar y consultar el estado. */
 final class StopGameController extends Controller
@@ -85,12 +86,14 @@ final class StopGameController extends Controller
             'categories_per_round' => ['nullable', 'integer', 'min:' . $cfg['categories_per_round']['min'], 'max:' . $cfg['categories_per_round']['max']],
             'round_seconds' => ['nullable', 'integer', 'min:' . $cfg['round_seconds']['min'], 'max:' . $cfg['round_seconds']['max']],
             'hard_letters' => ['nullable', 'boolean'],
+            'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
         ]);
 
         $room = StopRoom::create([
             'code' => strtoupper(Str::random(8)),
             'title' => $data['title'],
             'host_id' => Auth::id(),
+            'locale' => $data['locale'] ?? config('stop.default_locale'),
             'visibility' => $data['visibility'] ?? 'public',
             'max_players' => $data['max_players'] ?? 20,
             'rounds_count' => $data['rounds_count'] ?? $cfg['rounds']['default'],
