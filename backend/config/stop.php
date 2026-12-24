@@ -75,6 +75,13 @@ return [
         'max_pending_words' => (int) env('STOP_MAX_PENDING_WORDS', 500),
     ],
 
+    // Retención (stop:prune, diario): salas terminadas o canceladas y palabras pendientes sin votos.
+    'retention' => [
+        'games_days' => (int) env('STOP_RETENTION_GAMES_DAYS', 90),
+        'pending_words_days' => (int) env('STOP_RETENTION_PENDING_WORDS_DAYS', 60),
+        'chunk' => (int) env('STOP_RETENTION_CHUNK', 500),
+    ],
+
     // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma
     // decide el diccionario que valida y las letras que salen. Un idioma solo debe estar
     // en STOP_LOCALES si su diccionario está sembrado (StopDictionarySeeder).
