@@ -34,7 +34,7 @@ class StopGameFlowTest extends TestCase
     {
         parent::setUp();
         $this->t0 = CarbonImmutable::parse('2027-01-10 12:00:00');
-        config(['stop.unknown_word_policy' => 'pending', 'stop.countdown_seconds' => 3]);
+        config(['stop.unknown_word_policy' => 'pending', 'stop.countdown_seconds' => 3, 'stop.min_seconds_before_stop' => 0]);
     }
 
     #[Test]
@@ -159,6 +159,27 @@ class StopGameFlowTest extends TestCase
         $this->expectException(StopException::class);
         $this->expectExceptionMessage('STOP_ALREADY_STOPPED');
         $rounds->pressStop($round->id, (string) $b->id, $open->addSeconds(4));
+    }
+
+    #[Test]
+    public function stop_cannot_be_pressed_before_the_minimum_time_and_works_after_it() : void
+    {
+        config(['stop.min_seconds_before_stop' => 8]);
+        [$game, $round] = $this->startedGame();
+        $rounds = app(StopRoundService::class);
+        $a = StopPlayer::query()->where('game_id', $game->id)->firstOrFail();
+        foreach ($round->category_ids as $categoryId) {
+            $rounds->saveAnswer($round->id, (string) $a->user_id, (string) $categoryId, 'x', $round->started_at->addSeconds(1));
+        }
+
+        try {
+            $rounds->pressStop($round->id, (string) $a->user_id, $round->started_at->addSeconds(7));
+            $this->fail('STOP antes del mínimo no debería pasar.');
+        } catch (StopException $e) {
+            $this->assertSame('STOP_TOO_EARLY', $e->errorCode());
+        }
+
+        $this->assertSame('stopped', $rounds->pressStop($round->id, (string) $a->user_id, $round->started_at->addSeconds(8))->status);
     }
 
     #[Test]

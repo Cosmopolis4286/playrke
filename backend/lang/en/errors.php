@@ -206,6 +206,8 @@ return [
     'WALLET_UNAVAILABLE' => 'We could not reach the wallet right now. Please try again later.',
 
     // Stop (Basta)
+    'STOP_TOO_EARLY' => 'Too early to press STOP!: wait :seconds s after the round starts.',
+    'STOP_HOST_CANNOT_LEAVE' => 'The host cannot leave: cancel the room instead.',
     'STOP_TOO_MANY_OPEN_ROOMS' => 'You already have several rooms waiting for players: start or cancel one before creating another.',
     'STOP_ACCOUNT_TOO_NEW' => 'Your account is too new to vote on words. Try again later.',
     'STOP_ALREADY_STOPPED' => 'Another player already pressed STOP! in this round.',

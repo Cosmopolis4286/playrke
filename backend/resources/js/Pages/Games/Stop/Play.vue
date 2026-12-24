@@ -63,6 +63,17 @@ function medal(position: number | null): string {
       <p v-else class="text-center text-amber-100/80" role="status">
         {{ t('play.waitingHost') }}
       </p>
+      <button class="mt-3 w-full rounded-xl border-2 border-white/30 p-2 font-bold" @click="g.leaveRoom">
+        {{ g.room.value?.is_host ? t('play.cancelRoom') : t('play.leaveRoom') }}
+      </button>
+    </StopPanel>
+
+    <!-- Sala cancelada -->
+    <StopPanel v-else-if="g.status.value === 'cancelled'" tone="warning">
+      <p class="mb-3 text-center text-lg font-bold" role="status">
+        {{ t('play.cancelled') }}
+      </p>
+      <a href="/stop" class="block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
     </StopPanel>
 
     <!-- Fin -->
@@ -129,12 +140,15 @@ function medal(position: number | null): string {
           </label>
           <button
             class="rounded-xl bg-red-600 p-4 text-2xl font-black tracking-widest text-white disabled:opacity-40"
-            :disabled="!g.writing.value || !g.allFilled.value || g.round.value.status === 'stopped' || g.stopping.value"
+            :disabled="!g.writing.value || !g.allFilled.value || !g.stopReady.value || g.round.value.status === 'stopped' || g.stopping.value"
             @click="g.pressStop"
           >
             {{ t('play.stopBtn') }}
           </button>
-          <p v-if="g.writing.value && !g.allFilled.value" class="text-center text-sm text-amber-100/70">
+          <p v-if="g.writing.value && g.allFilled.value && !g.stopReady.value" class="text-center text-sm text-amber-100/70">
+            {{ t('play.stopWait') }}
+          </p>
+          <p v-else-if="g.writing.value && !g.allFilled.value" class="text-center text-sm text-amber-100/70">
             {{ t('play.fillAll') }}
           </p>
         </div>

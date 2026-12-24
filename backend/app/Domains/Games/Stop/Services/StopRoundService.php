@@ -134,6 +134,11 @@ final class StopRoundService
                 throw StopException::roundNotAccepting();
             }
 
+            $min = (int) config('stop.min_seconds_before_stop');
+            if ($now->lt($round->started_at->copy()->addSeconds($min))) {
+                throw StopException::stopTooEarly($min);
+            }
+
             $filled = StopAnswer::query()->where('round_id', $round->id)->where('user_id', $userId)->count();
             if ($filled < count($round->category_ids)) {
                 throw StopException::incompleteAnswers();
