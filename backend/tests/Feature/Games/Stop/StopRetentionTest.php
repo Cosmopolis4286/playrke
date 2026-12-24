@@ -3,6 +3,7 @@
 namespace Tests\Feature\Games\Stop;
 
 use App\Domains\Games\Stop\Models\StopAnswer;
+use App\Domains\Games\Stop\Models\StopAnswerReport;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
@@ -61,6 +62,7 @@ class StopRetentionTest extends TestCase
             $this->assertSame(0, StopRound::withTrashed()->where('game_id', $game->id)->count());
         }
         $this->assertSame(0, StopAnswer::withTrashed()->count());
+        $this->assertSame(0, StopAnswerReport::withTrashed()->count());
         $this->assertSame(0, StopRoom::withTrashed()->count());
     }
 
@@ -130,7 +132,8 @@ class StopRetentionTest extends TestCase
             'game_id' => $game->id, 'number' => 1, 'letter' => 'A', 'category_ids' => [(string) $this->category->id], 'status' => 'closed',
             'started_at' => now(), 'ends_at' => now()->addMinute(),
         ]);
-        StopAnswer::create(['round_id' => $round->id, 'user_id' => $host->id, 'category_id' => $this->category->id, 'raw' => 'Ant', 'normalized' => 'ant', 'status' => 'valid', 'points' => 100]);
+        $answer = StopAnswer::create(['round_id' => $round->id, 'user_id' => $host->id, 'category_id' => $this->category->id, 'raw' => 'Ant', 'normalized' => 'ant', 'status' => 'valid', 'points' => 100]);
+        StopAnswerReport::create(['answer_id' => $answer->id, 'round_id' => $round->id, 'game_id' => $game->id, 'reporter_id' => User::factory()->create()->id, 'reason' => 'spam']);
 
         // updated_at a mano: el modelo lo sobrescribiría al guardar.
         DB::table('stop_rooms')->where('id', $room->id)->update(['updated_at' => now()->subDays($daysOld)]);

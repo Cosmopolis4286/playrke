@@ -47,6 +47,7 @@ final class StopBalanceReport
             'dictionary' => $this->dictionary(),
             'invitations' => $this->invitations($since),
             'top_unknown_words' => [],
+            'reports' => ['total' => 0, 'by_reason' => [], 'hidden_answers' => 0, 'top_words' => []],
             'alerts' => [],
         ];
 
@@ -66,6 +67,7 @@ final class StopBalanceReport
         $report['letters'] = $this->byLetter($rounds);
         $report['categories'] = $this->byCategory($rounds);
         $report['top_unknown_words'] = $this->topUnknown($rounds);
+        $report['reports'] = $this->reports($gameIds);
         $report['alerts'] = $report['games'] >= self::MIN_GAMES_FOR_ALERTS ? $this->alerts($report) : [];
 
         return $report;
@@ -223,6 +225,32 @@ final class StopBalanceReport
             'by_status' => $byStatus,
             'acceptance_rate' => $answered > 0 ? round(($byStatus['accepted'] ?? 0) / $answered, 2) : null,
         ];
+    }
+
+    /**
+     * Reportes de respuestas de estas partidas: recuentos por motivo, respuestas ocultadas a los demás y las palabras
+     * más reportadas. Nunca quién reportó ni a quién.
+     *
+     * @param list<string> $gameIds
+     *
+     * @return array{total: int, by_reason: array<string, int>, hidden_answers: int, top_words: list<array{word: string, times: int}>}
+     */
+    private function reports(array $gameIds) : array
+    {
+        $byReason = DB::table('stop_answer_reports')->whereIn('game_id', $gameIds)->groupBy('reason')->selectRaw('reason, COUNT(*) as n')->pluck('n', 'reason')
+            ->map(fn ($n) => (int) $n)->all();
+        if ($byReason === []) {
+            return ['total' => 0, 'by_reason' => [], 'hidden_answers' => 0, 'top_words' => []];
+        }
+
+        $threshold = max(1, (int) config('stop.reports.hide_threshold'));
+        $hidden = DB::table('stop_answer_reports')->whereIn('game_id', $gameIds)->whereIn('reason', StopAnswerReportService::HIDING_REASONS)
+            ->groupBy('answer_id')->havingRaw('COUNT(*) >= ?', [$threshold])->selectRaw('answer_id')->get()->count();
+        $top = DB::table('stop_answer_reports as r')->join('stop_answers as a', 'a.id', '=', 'r.answer_id')->whereIn('r.game_id', $gameIds)
+            ->groupBy('a.normalized')->selectRaw('a.normalized as word, COUNT(*) as n')->orderByDesc('n')->orderBy('a.normalized')->limit(10)->get()
+            ->map(fn ($r) => ['word' => (string) $r->word, 'times' => (int) $r->n])->all();
+
+        return ['total' => array_sum($byReason), 'by_reason' => $byReason, 'hidden_answers' => $hidden, 'top_words' => $top];
     }
 
     /**

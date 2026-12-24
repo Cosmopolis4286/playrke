@@ -32,6 +32,11 @@ final class StopException extends DomainException
         return new self('STOP_CANNOT_INVITE_SELF', 422);
     }
 
+    public static function cannotReport() : self
+    {
+        return new self('STOP_CANNOT_REPORT', 422);
+    }
+
     public static function cannotVote() : self
     {
         return new self('STOP_CANNOT_VOTE', 403);
@@ -140,6 +145,11 @@ final class StopException extends DomainException
     public static function tooManyOpenRooms() : self
     {
         return new self('STOP_TOO_MANY_OPEN_ROOMS', 429);
+    }
+
+    public static function tooManyReports() : self
+    {
+        return new self('STOP_TOO_MANY_REPORTS', 429);
     }
 
     public static function voteLimitReached() : self

@@ -6,6 +6,7 @@ namespace App\Domains\Games\Stop\Services;
 
 use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Models\StopAnswer;
+use App\Domains\Games\Stop\Models\StopAnswerReport;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
@@ -66,6 +67,7 @@ final class StopRetention
         $games = StopGame::withTrashed()->whereIn('room_id', $roomIds)->select('id');
         $rounds = StopRound::withTrashed()->whereIn('game_id', $games)->select('id');
 
+        StopAnswerReport::withTrashed()->whereIn('game_id', $games)->forceDelete();
         StopAnswer::withTrashed()->whereIn('round_id', $rounds)->forceDelete();
         StopRound::withTrashed()->whereIn('game_id', $games)->forceDelete();
         StopPlayer::withTrashed()->whereIn('game_id', $games)->forceDelete();

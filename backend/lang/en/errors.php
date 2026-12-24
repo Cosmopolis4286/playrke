@@ -208,6 +208,8 @@ return [
     // Stop (Basta)
     'STOP_TOO_EARLY' => 'Too early to press STOP!: wait :seconds s after the round starts.',
     'STOP_PLAYER_LEFT' => 'You left this game and can no longer answer.',
+    'STOP_CANNOT_REPORT' => 'You cannot report this answer: only answers from other players can be reported during a round review.',
+    'STOP_TOO_MANY_REPORTS' => 'You have already reported enough answers in this game.',
     'STOP_REMATCH_NOT_AVAILABLE' => 'The rematch is not available: the game has not finished, another one already started, or you did not play in it.',
     'STOP_TOO_MANY_OPEN_ROOMS' => 'You already have several rooms waiting for players: start or cancel one before creating another.',
     'STOP_ACCOUNT_TOO_NEW' => 'Your account is too new to vote on words. Try again later.',

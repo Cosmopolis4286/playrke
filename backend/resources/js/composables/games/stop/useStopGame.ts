@@ -22,6 +22,8 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const room = ref<StopSnapshot['room']>(null)
   const answers = ref<Record<string, string>>({})
   const myVotes = ref<Record<string, 'approve' | 'reject'>>({})
+  /** Respuestas de esta revisión que ya reporté. */
+  const reported = ref<Record<string, true>>({})
   const error = ref<string | null>(null)
   const loading = ref(true)
   const stopping = ref(false)
@@ -47,6 +49,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     for (const id of unsaved) if (id in answers.value) keep[id] = answers.value[id]
     answers.value = { ...(s.my_answers ?? {}), ...keep }
     myVotes.value = { ...(s.my_votes ?? {}) }
+    reported.value = Object.fromEntries((s.my_reports ?? []).map((id) => [id, true as const]))
   }
 
   async function refresh(): Promise<void> {
@@ -107,6 +110,13 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     const res = await stopApi.vote(wordId, value)
     if (res.ok) myVotes.value = { ...myVotes.value, [wordId]: value }
     else error.value = res.data.message ?? t('err.vote')
+  }
+
+  /** Reporta la respuesta de otro jugador; queda marcada para no ofrecer el botón de nuevo. */
+  async function reportAnswer(answerId: string, reason: 'offensive' | 'spam' | 'other'): Promise<void> {
+    const res = await stopApi.reportAnswer(answerId, reason)
+    if (res.ok) reported.value = { ...reported.value, [answerId]: true }
+    else error.value = res.data.message ?? t('err.report')
   }
 
   async function start(): Promise<void> {
@@ -234,5 +244,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
 }

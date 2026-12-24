@@ -30,6 +30,7 @@ export interface StopRound {
 export interface StopStanding { user_id: string; name: string; total_score: number; position: number | null; left?: boolean }
 
 export interface StopRevealAnswer {
+  id: string
   user_id: string
   user_name: string
   category_id: string
@@ -59,6 +60,7 @@ export interface StopSnapshot {
   round: StopRound | null
   my_answers: Record<string, string>
   my_votes: Record<string, 'approve' | 'reject'>
+  my_reports?: string[]
   reveal: StopReveal | null
 }
 
@@ -85,6 +87,7 @@ export interface StopBalanceReport {
   dictionary: Record<string, number>
   invitations: { sent: number; by_status: Record<string, number>; acceptance_rate: number | null }
   top_unknown_words: Array<{ word: string; category: string; times: number }>
+  reports: { total: number; by_reason: Record<string, number>; hidden_answers: number; top_words: Array<{ word: string; times: number }> }
   alerts: string[]
 }
 
