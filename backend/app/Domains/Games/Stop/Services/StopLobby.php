@@ -15,6 +15,8 @@ final class StopLobby
 {
     public const LIMIT = 30;
 
+    private const HOST_FALLBACK = 'Anfitrión';
+
     /**
      * @return list<array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int, mine: bool}>
      */
@@ -35,7 +37,7 @@ final class StopLobby
         $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
         $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
         $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
-            (string) $u->id => trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')) ?: ($u->username ?? 'Anfitrión'),
+            (string) $u->id => $u->username ?: self::HOST_FALLBACK,
         ]);
 
         $out = [];
@@ -47,17 +49,8 @@ final class StopLobby
                 continue;
             }
 
-            $out[] = [
-                'game_id' => (string) $game->id,
-                'title' => $room->title,
-                'locale' => $room->locale,
-                'host' => $hosts[(string) $room->host_id] ?? 'Anfitrión',
-                'players' => $players,
-                'max_players' => (int) $room->max_players,
-                'rounds' => (int) $room->rounds_count,
-                'round_seconds' => (int) $room->round_seconds,
-                'mine' => in_array((string) $game->id, $mine, true),
-            ];
+            $out[] = $this->row($room, $game, $players, $hosts[(string) $room->host_id] ?? self::HOST_FALLBACK)
+                + ['mine' => in_array((string) $game->id, $mine, true)];
 
             if (count($out) >= self::LIMIT) {
                 break;
@@ -65,5 +58,32 @@ final class StopLobby
         }
 
         return $out;
+    }
+
+    /**
+     * Resumen público de una sala (el mismo que ve el lobby, sin `mine`): lo usa el aviso en tiempo real.
+     *
+     * @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int}
+     */
+    public function summary(StopRoom $room, StopGame $game, int $players) : array
+    {
+        $host = User::query()->whereKey($room->host_id)->value('username');
+
+        return $this->row($room, $game, $players, $host ?: self::HOST_FALLBACK);
+    }
+
+    /** @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int} */
+    private function row(StopRoom $room, StopGame $game, int $players, string $host) : array
+    {
+        return [
+            'game_id' => (string) $game->id,
+            'title' => $room->title,
+            'locale' => $room->locale,
+            'host' => $host,
+            'players' => $players,
+            'max_players' => (int) $room->max_players,
+            'rounds' => (int) $room->rounds_count,
+            'round_seconds' => (int) $room->round_seconds,
+        ];
     }
 }

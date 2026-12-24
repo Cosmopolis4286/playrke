@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { stopApi } from '@js/composables/games/stop/stopApi'
 import { stopText } from '@js/composables/games/stop/stopText'
+import { useStopLobby } from '@js/composables/games/stop/useStopLobby'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 import type { StopLobbyRoom } from '@js/types/stop'
@@ -27,17 +28,16 @@ const visibility = ref<'public' | 'private'>('public')
 const rooms = ref<StopLobbyRoom[]>([...props.rooms])
 const busy = ref(false)
 const error = ref<string | null>(null)
-let poll: ReturnType<typeof setInterval> | null = null
 
-/** Las salas abiertas cambian solas: se refrescan cada 10 s mientras la pestaña está visible. */
+/** Consulta completa de las salas abiertas (solo con la pestaña visible). Los avisos en vivo la mantienen al día entre consultas. */
 async function refreshRooms(): Promise<void> {
   if (document.visibilityState !== 'visible') return
   const res = await stopApi.lobby()
   if (res.ok && res.data.rooms) rooms.value = res.data.rooms
 }
 
-onMounted(() => { poll = setInterval(() => void refreshRooms(), 10000) })
-onUnmounted(() => { if (poll) clearInterval(poll) })
+// Avisos en tiempo real del lobby (canal privado) con sondeo de respaldo.
+useStopLobby(rooms, refreshRooms)
 
 async function joinRoom(room: StopLobbyRoom): Promise<void> {
   busy.value = true

@@ -57,3 +57,8 @@ export interface StopSnapshot {
   my_votes: Record<string, 'approve' | 'reject'>
   reveal: StopReveal | null
 }
+
+/** Aviso en tiempo real del lobby (canal privado `stop.lobby`): solo salas públicas, sin código de acceso. */
+export type StopLobbyEvent =
+  | { action: 'upsert'; game_id: string; room: Omit<StopLobbyRoom, 'mine'>; server_timestamp: number }
+  | { action: 'remove'; game_id: string; room: null; server_timestamp: number }

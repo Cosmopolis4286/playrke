@@ -76,6 +76,10 @@ Broadcast::channel('trivia.game.{gameId}', function($user, $gameId) {
     return app(\App\Domains\Games\Trivia\Services\TriviaRoomAccess::class)->canAccessGame($user, (string) $gameId);
 });
 
+// Lobby de Stop: avisos de salas públicas abiertas. Cualquier usuario autenticado, mientras Stop esté activo
+// (el aviso solo trae lo que ya muestra GET /stop/lobby; las salas privadas nunca se emiten).
+Broadcast::channel('stop.lobby', fn () => (bool) config('stop.enabled'));
+
 // Stop en vivo: solo los jugadores de la partida y su anfitrión (las respuestas
 // de todos viajan por aquí al cerrar cada ronda).
 Broadcast::channel('stop.game.{gameId}', function($user, $gameId) {

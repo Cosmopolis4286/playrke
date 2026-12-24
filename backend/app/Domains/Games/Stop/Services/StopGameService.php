@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 /** Ciclo de vida de una partida de Stop: crear, unirse, empezar, avanzar de ronda y terminar. */
 final class StopGameService
 {
-    public function __construct(private readonly StopRoundService $rounds)
+    public function __construct(private readonly StopRoundService $rounds, private readonly StopLobbyBroadcaster $lobby)
     {
     }
 
@@ -56,7 +56,7 @@ final class StopGameService
 
     public function join(StopGame $game, string $userId) : StopPlayer
     {
-        return DB::transaction(function() use ($game, $userId) : StopPlayer {
+        $player = DB::transaction(function() use ($game, $userId) : StopPlayer {
             $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
             if ($game->status !== StopGameStatus::WAITING->value) {
                 throw StopException::gameNotJoinable();
@@ -74,11 +74,18 @@ final class StopGameService
 
             return StopPlayer::create(['game_id' => $game->id, 'user_id' => $userId]);
         });
+
+        // Fuera de la transacción (ya confirmada): el lobby ve el recuento real y un fallo de Reverb no revierte nada.
+        if ($player->wasRecentlyCreated) {
+            $this->lobby->roomUpdated($game);
+        }
+
+        return $player;
     }
 
     public function start(StopGame $game, ?CarbonInterface $now = null) : StopRound
     {
-        return DB::transaction(function() use ($game, $now) : StopRound {
+        $round = DB::transaction(function() use ($game, $now) : StopRound {
             $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
             if ($game->status !== StopGameStatus::WAITING->value) {
                 throw StopException::gameNotJoinable();
@@ -94,6 +101,10 @@ final class StopGameService
 
             return $this->rounds->startRound($game, $now);
         });
+
+        $this->lobby->roomClosed($game);
+
+        return $round;
     }
 
     private function finish(StopGame $game, StopRoom $room, ?CarbonInterface $now) : void
