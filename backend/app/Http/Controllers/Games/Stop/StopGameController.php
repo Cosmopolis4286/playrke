@@ -13,24 +13,24 @@ use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopHealth;
 use App\Domains\Games\Stop\Services\StopLobby;
+use App\Domains\Games\Stop\Services\StopRematchService;
+use App\Domains\Games\Stop\Services\StopRoomCode;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
-use RuntimeException;
 
 /** Salas y partidas de Stop: crear, entrar por código, empezar y consultar el estado. */
 final class StopGameController extends Controller
 {
-    private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
     public function __construct(
         private readonly StopGameService $games,
         private readonly StopGameRunner $runner,
         private readonly StopStatePresenter $presenter,
         private readonly StopLobby $lobby,
+        private readonly StopRematchService $rematches,
     ) {
     }
 
@@ -83,6 +83,14 @@ final class StopGameController extends Controller
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
     }
 
+    /** Un jugador de la partida terminada entra a la revancha. */
+    public function joinRematch(string $gameId) : JsonResponse
+    {
+        $new = $this->rematches->join(StopGame::query()->findOrFail($gameId), (string) Auth::id());
+
+        return response()->json(['success' => true, 'game_id' => (string) $new->id]);
+    }
+
     /** Un jugador sale de la sala (el anfitrión pasa la sala al siguiente) o abandona la partida en curso. */
     public function leave(string $gameId) : JsonResponse
     {
@@ -114,6 +122,14 @@ final class StopGameController extends Controller
             (int) ($data['page'] ?? 1),
             (int) ($data['per_page'] ?? StopLobby::PER_PAGE),
         ));
+    }
+
+    /** El anfitrión de una partida terminada crea la revancha (mismos ajustes, sala nueva). Misma restricción de rol que crear sala. */
+    public function rematch(string $gameId) : JsonResponse
+    {
+        $new = $this->rematches->create(StopGame::query()->findOrFail($gameId), (string) Auth::id());
+
+        return response()->json(['success' => true, 'game_id' => (string) $new->id], 201);
     }
 
     /** Estado para pintar o re-sincronizar al reconectar. Solo jugadores y anfitrión. */
@@ -163,7 +179,7 @@ final class StopGameController extends Controller
         }
 
         $room = StopRoom::create([
-            'code' => $this->newCode(),
+            'code' => StopRoomCode::generate(),
             'title' => $data['title'],
             'host_id' => Auth::id(),
             'locale' => $data['locale'] ?? config('stop.default_locale'),
@@ -180,21 +196,5 @@ final class StopGameController extends Controller
         $this->games->join($game, (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id, 'code' => $room->code], 201);
-    }
-
-    /** Código de sala sin caracteres ambiguos (0/O, 1/I); reintenta si ya existe. */
-    private function newCode() : string
-    {
-        for ($i = 0; $i < 10; $i++) {
-            $code = '';
-            for ($c = 0; $c < 8; $c++) {
-                $code .= self::CODE_ALPHABET[random_int(0, strlen(self::CODE_ALPHABET) - 1)];
-            }
-            if (! StopRoom::withTrashed()->where('code', $code)->exists()) {
-                return $code;
-            }
-        }
-
-        throw new RuntimeException('No se pudo generar un código de sala único.');
     }
 }

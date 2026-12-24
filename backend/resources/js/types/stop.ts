@@ -53,7 +53,7 @@ export interface StopRoomInfo { title: string; locale: string; visibility: 'publ
 
 export interface StopSnapshot {
   room: StopRoomInfo | null
-  game: { id: string; status: 'waiting' | 'playing' | 'finished' | 'cancelled'; current_round: number }
+  game: { id: string; status: 'waiting' | 'playing' | 'finished' | 'cancelled'; current_round: number; rematch_game_id?: string | null }
   standings: StopStanding[]
   server_now_ms: number
   round: StopRound | null
@@ -77,6 +77,7 @@ export interface StopBalanceReport {
   players: number
   avg_players_per_game: number
   players_left: number
+  rematches: number
   rounds: { closed: number; stopped_by_player: number; expired: number; stop_rate: number | null; avg_stop_after_seconds: number | null; stop_bonus: number; stop_penalty: number; penalty_rate: number | null }
   answers: { total: number; fill_rate: number | null; by_status: Record<string, number>; by_reason: Record<string, number>; unknown_rate: number | null; invalid_rate: number | null; points_distribution: Record<string, number> }
   letters: Record<string, { rounds: number; answers: number; unknown_rate: number; invalid_rate: number }>

@@ -25,6 +25,8 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const error = ref<string | null>(null)
   const loading = ref(true)
   const stopping = ref(false)
+  /** Sala de revancha abierta de esta partida terminada (la crea el anfitrión). */
+  const rematchGameId = ref<string | null>(null)
 
   const saveTimers: Record<string, ReturnType<typeof setTimeout>> = {}
   /** Categorías con texto escrito que aún no llegó al servidor: un resync no debe pisarlas. */
@@ -37,6 +39,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     clock.sync(s.server_now_ms)
     room.value = s.room ?? null
     status.value = s.game.status
+    rematchGameId.value = s.game.rematch_game_id ?? null
     standings.value = s.standings
     round.value = s.round
     reveal.value = s.reveal
@@ -118,6 +121,20 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     else error.value = res.data.message ?? t('err.leave')
   }
 
+  /** El anfitrión crea la revancha (mismos ajustes) y entra a ella. */
+  async function startRematch(): Promise<void> {
+    const res = await stopApi.rematch(gameId)
+    if (res.ok && res.data.game_id) window.location.href = `/stop/play/${res.data.game_id}`
+    else error.value = res.data.message ?? t('err.rematch')
+  }
+
+  /** Un jugador de esta partida entra a la revancha ya creada. */
+  async function joinRematch(): Promise<void> {
+    const res = await stopApi.joinRematch(gameId)
+    if (res.ok && res.data.game_id) window.location.href = `/stop/play/${res.data.game_id}`
+    else error.value = res.data.message ?? t('err.rematch')
+  }
+
   /** Sale de la sala (el anfitrión la pasa al siguiente jugador) o abandona la partida en curso; vuelve a la entrada. */
   async function leaveGame(): Promise<void> {
     const res = await stopApi.leave(gameId)
@@ -164,6 +181,9 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
         else refreshSoon()
       })
       // Sala de espera: entra o sale alguien. El aviso trae la lista de nombres; no hace falta consultar.
+      .listen('.stop.rematch.ready', (e: { rematch_game_id: string }) => {
+        rematchGameId.value = e.rematch_game_id
+      })
       .listen('.stop.players.changed', (e: { players: Array<{ user_id: string; name: string }>; host_changed?: boolean }) => {
         // Cambió el anfitrión (botones y código de la sala) o alguien abandonó la partida (puntos y estado): se pide el estado.
         if (e.host_changed || status.value !== 'waiting') refreshSoon()
@@ -214,5 +234,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
 }

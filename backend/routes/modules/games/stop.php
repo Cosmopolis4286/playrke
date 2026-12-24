@@ -29,6 +29,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::get('/games/{gameId}', [StopGameController::class, 'show'])->middleware('throttle:stop-state')->name('games.show');
     Route::post('/games/{gameId}/cancel', [StopGameController::class, 'cancel'])->name('games.cancel');
     Route::post('/games/{gameId}/leave', [StopGameController::class, 'leave'])->name('games.leave');
+    Route::post('/games/{gameId}/rematch', [StopGameController::class, 'rematch'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.rematch');
+    Route::post('/games/{gameId}/rematch/join', [StopGameController::class, 'joinRematch'])->middleware('throttle:stop-join')->name('games.rematch.join');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
 
     // Invitaciones directas: el anfitrión invita por usuario; el invitado acepta (entra aunque sea privada) o rechaza.
