@@ -141,6 +141,18 @@ class StopHttpFlowTest extends TestCase
     }
 
     #[Test]
+    public function spanish_rooms_show_category_names_in_spanish() : void
+    {
+        StopCategory::query()->update(['name_es' => 'Categoría']);
+        $this->lobby(rounds: 1);
+        \App\Domains\Games\Stop\Models\StopRoom::query()->update(['locale' => 'es']);
+        $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
+
+        $state = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->json();
+        $this->assertSame('Categoría', $state['round']['categories'][0]['name']);
+    }
+
+    #[Test]
     public function the_pages_render_for_logged_in_users_only() : void
     {
         $this->get(route('stop.index'))->assertRedirect();

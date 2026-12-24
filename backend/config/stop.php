@@ -45,9 +45,9 @@ return [
     ],
 
     // Idiomas con diccionario sembrado. Una sala juega en un solo idioma: ese idioma
-    // decide el diccionario que valida y las letras que salen. Añade 'es' (STOP_LOCALES=en,es)
-    // solo cuando exista su diccionario.
-    'locales' => array_values(array_filter(array_map('trim', explode(',', (string) env('STOP_LOCALES', 'en'))))),
+    // decide el diccionario que valida y las letras que salen. Un idioma solo debe estar
+    // en STOP_LOCALES si su diccionario está sembrado (StopDictionarySeeder).
+    'locales' => array_values(array_filter(array_map('trim', explode(',', (string) env('STOP_LOCALES', 'en,es'))))),
     'default_locale' => 'en',
 
     // Letras por idioma; la Ñ solo existe en español.

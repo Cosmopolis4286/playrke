@@ -8,8 +8,8 @@ use App\Domains\Games\Stop\Services\StopWordNormalizer;
 use Illuminate\Database\Seeder;
 
 /**
- * Siembra las categorías y el diccionario base de Stop en inglés, con traducción
- * al español. Idempotente: se puede correr de nuevo (actualiza traducciones,
+ * Siembra las categorías y el diccionario base de Stop: inglés (con traducción
+ * al español) y español. Idempotente: se puede correr de nuevo (actualiza traducciones,
  * no pisa palabras que la moderación ya rechazó).
  *
  *   php artisan db:seed --class=StopDictionarySeeder
@@ -35,11 +35,12 @@ class StopDictionarySeeder extends Seeder
         return $pairs;
     }
 
-    /** @return array{categories: int, words: int} */
+    /** @return array{categories: int, words: int, words_es: int} */
     public function run() : array
     {
         $categories = 0;
         $words = 0;
+        $wordsEs = 0;
 
         foreach ((array) require __DIR__ . '/data/stop_dictionary_en.php' as $slug => $def) {
             $category = StopCategory::withTrashed()->firstOrNew(['slug' => $slug]);
@@ -48,19 +49,36 @@ class StopDictionarySeeder extends Seeder
             $category->save();
             $categories++;
 
-            foreach (self::parse($def['words']) as [$word, $translation]) {
-                $normalized = StopWordNormalizer::normalize($word);
-                $entry = StopWord::withTrashed()->firstOrNew(['category_id' => $category->id, 'locale' => 'en', 'word' => $normalized]);
-                $entry->letter = StopWordNormalizer::firstLetter($normalized);
-                $entry->translation_es = $translation;
-                $entry->status = $entry->exists ? $entry->status : 'approved';
-                $entry->save();
-                $words++;
+            $words += $this->seedWords($category, 'en', $def['words']);
+        }
+
+        // Español: mismas categorías (por slug), sin traducciones.
+        foreach ((array) require __DIR__ . '/data/stop_dictionary_es.php' as $slug => $block) {
+            $category = StopCategory::where('slug', $slug)->first();
+            if ($category) {
+                $wordsEs += $this->seedWords($category, 'es', $block);
             }
         }
 
-        $this->command?->info("Stop: {$categories} categorías y {$words} palabras.");
+        $this->command?->info("Stop: {$categories} categorías, {$words} palabras en inglés y {$wordsEs} en español.");
 
-        return ['categories' => $categories, 'words' => $words];
+        return ['categories' => $categories, 'words' => $words, 'words_es' => $wordsEs];
+    }
+
+    private function seedWords(StopCategory $category, string $locale, string $block) : int
+    {
+        $count = 0;
+        foreach (self::parse($block) as [$word, $translation]) {
+            $normalized = StopWordNormalizer::normalize($word);
+            $entry = StopWord::withTrashed()->firstOrNew(['category_id' => $category->id, 'locale' => $locale, 'word' => $normalized]);
+            $entry->letter = StopWordNormalizer::firstLetter($normalized);
+            $entry->translation_es = $translation;
+            $entry->status = $entry->exists ? $entry->status : 'approved';
+            $entry->deleted_at = null;
+            $entry->save();
+            $count++;
+        }
+
+        return $count;
     }
 }
