@@ -201,3 +201,9 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - **Cancelar y salir:** `POST /stop/games/{id}/cancel` (solo anfitrión, sala en espera) y `POST /stop/games/{id}/leave` (jugador; el anfitrión no sale, cancela). Cancelar libera el cupo de `STOP_MAX_OPEN_ROOMS_PER_HOST`.
 - **Sala de espera:** se resincroniza cada 4 s (15 s una vez empezada la partida); `GET /stop/games/{id}` tiene `throttle:stop-state` (60/min por usuario).
 - **Tiempo mínimo para ¡STOP!:** `STOP_MIN_SECONDS_BEFORE_STOP` (8 s desde que arranca el reloj). El servidor responde `STOP_TOO_EARLY`; el botón se habilita con `stop_allowed_at_ms` del estado de la ronda.
+
+## Reintentos y cola dedicada de los jobs
+
+- `CloseStopRound` y `AdvanceStopGame`: 3 intentos con espera de 1 y 3 s. Una excepción inesperada (deadlock, conexión) se relanza para que la cola reintente; antes se tragaba y la ronda esperaba al barrido. Las negativas de reglas (`StopException`: "aún no toca", "ya avanzó") siguen siendo un final normal sin reintento. Agotados los intentos se registra `Log::critical` y `stop:sweep` retoma la partida. Ambos jobs son idempotentes, así que reintentar es seguro.
+- **Cola propia opcional:** `STOP_QUEUE=stop` manda los jobs a la cola `stop`. Los workers de `docker-compose.{prod,dev,hybrid}.yml` ya atienden `stop,default` (con `stop` primero). Sin la variable usan `default`, así que activarla no exige nada más. Recomendado en producción para que un atraso de otros jobs (p. ej. Bingo) no retrase el cierre de las rondas.
+- Límite conocido: si el despacho del siguiente job falla *después* de cerrar la ronda, el reintento ve la ronda ya cerrada y no lo repite; `stop:sweep` (cada minuto, tras 15 s de holgura) lo recupera.

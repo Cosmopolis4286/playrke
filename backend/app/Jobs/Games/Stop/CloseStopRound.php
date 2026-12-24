@@ -24,7 +24,8 @@ class CloseStopRound implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable;
 
     public int $timeout = 15;
-    public int $tries = 1;
+    /** Reintentos ante fallos transitorios (deadlock, conexión): el cierre y el avance son idempotentes. */
+    public int $tries = 3;
 
     public function __construct(public readonly string $roundId)
     {
@@ -33,14 +34,24 @@ class CloseStopRound implements ShouldQueue
         }
     }
 
+    /** @return list<int> segundos de espera entre reintentos */
+    public function backoff() : array
+    {
+        return [1, 3];
+    }
+
+    /** Agotados los reintentos: queda registrado y `stop:sweep` retoma la partida en el siguiente barrido. */
+    public function failed(Throwable $e) : void
+    {
+        Log::critical('[Stop] Error cerrando la ronda tras los reintentos: ' . $e->getMessage(), ['round_id' => $this->roundId]);
+    }
+
     public function handle(StopGameRunner $runner) : void
     {
         try {
             $runner->closeRound($this->roundId);
         } catch (StopException) {
             // Aún no vence: el despacho del margen de gracia la cerrará.
-        } catch (Throwable $e) {
-            Log::error('[Stop] Error cerrando la ronda: ' . $e->getMessage(), ['round_id' => $this->roundId]);
         }
     }
 }

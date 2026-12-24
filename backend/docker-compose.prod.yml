@@ -283,7 +283,7 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_queue
-    command: ["php", "artisan", "queue:work", "--queue=default", "--sleep=3", "--tries=3", "--timeout=600", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=stop,default", "--sleep=3", "--tries=3", "--timeout=600", "--max-time=3600"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public
