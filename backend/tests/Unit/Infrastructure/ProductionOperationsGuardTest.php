@@ -74,6 +74,33 @@ class ProductionOperationsGuardTest extends TestCase
         }
     }
 
+    #[Test]
+    public function the_traefik_labels_of_reverb_survive_the_autoheal_label() : void
+    {
+        $labels = $this->services()['reverb']['labels'];
+
+        $this->assertContains('traefik.enable=true', $labels);
+        $this->assertContains('autoheal=true', $labels);
+    }
+
+    #[Test]
+    public function workers_scheduler_and_reverb_have_liveness_healthchecks() : void
+    {
+        $services = $this->services();
+
+        foreach (['queue', 'queue-bingo-draw', 'bingo-refunds'] as $name) {
+            $test = implode(' ', $services[$name]['healthcheck']['test'] ?? []);
+            $this->assertStringContainsString('ops:health worker', $test, "{$name}: sin healthcheck de latido.");
+            $this->assertSame('true', $services[$name]['environment']['WORKER_HEALTH_ENABLED'] ?? null, "{$name}: no escribe latido.");
+        }
+
+        $this->assertStringContainsString('ops:health scheduler', implode(' ', $services['scheduler']['healthcheck']['test'] ?? []));
+        $this->assertStringContainsString('8080', implode(' ', $services['reverb']['healthcheck']['test'] ?? []));
+
+        // El reinicio automático es opcional (monta el socket de Docker): desactivado por defecto con un perfil.
+        $this->assertSame(['autoheal'], $services['autoheal']['profiles']);
+    }
+
     /** @param array<int, string> $command */
     private function optionValue(array $command, string $option) : ?int
     {

@@ -106,6 +106,23 @@ class TriviaCloseRaceAndPrivacyTest extends TestCase
     }
 
     #[Test]
+    public function joining_a_room_is_rate_limited_per_player_and_room() : void
+    {
+        $this->withoutMiddleware(RoleMiddleware::class);
+        $player = $this->makeUser('player');
+
+        // La sala no existe (404): da igual, el límite cuenta cada intento antes de llegar al controlador.
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertNotSame(429, $this->actingAs($player)->postJson('/trivia-game/room/999999999999/join')->getStatusCode());
+        }
+
+        $this->actingAs($player)->postJson('/trivia-game/room/999999999999/join')->assertStatus(429);
+
+        // Otra sala tiene su propia cuenta.
+        $this->assertNotSame(429, $this->actingAs($player)->postJson('/trivia-game/room/888888888888/join')->getStatusCode());
+    }
+
+    #[Test]
     public function the_leaderboard_shows_usernames_not_full_names() : void
     {
         $this->withoutMiddleware([MultiPermissionMiddleware::class, RoleMiddleware::class]);

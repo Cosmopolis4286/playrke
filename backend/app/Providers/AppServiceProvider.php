@@ -8,10 +8,17 @@ use App\Observers\Games\Common\GameStatusObserver;
 use App\Repositories\BaseRepository;
 use App\Services\Route\RouteService;
 use App\Support\EnvValidator;
+use App\Support\Ops\Heartbeat;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
@@ -39,6 +46,22 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot() : void
     {
+        // Latido del worker para el healthcheck de Docker (solo en los contenedores de workers).
+        if (config('ops.worker_health')) {
+            $lastBeat = 0;
+            // Looping se dispara en cada vuelta del ciclo (--sleep=3): se escribe como mucho cada 10 s.
+            Event::listen(Looping::class, function() use (&$lastBeat) {
+                if (time() - $lastBeat >= 10) {
+                    $lastBeat = time();
+                    Heartbeat::workerIdle();
+                }
+            });
+            Event::listen(JobProcessing::class, fn () => Heartbeat::workerBusy());
+            foreach ([JobProcessed::class, JobFailed::class, JobExceptionOccurred::class] as $event) {
+                Event::listen($event, fn () => Heartbeat::workerIdle());
+            }
+        }
+
         // -------------------------------------------
         // Validar variables de entorno críticas al startup
         // -------------------------------------------
@@ -87,6 +110,12 @@ class AppServiceProvider extends ServiceProvider
         // ronda cubre escritura rápida con 8 categorías sin dejar pasar el spam.
         RateLimiter::for('stop-answer', function(Request $request) {
             return Limit::perMinute(90)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('roundId'));
+        });
+
+        // Inscribirse en una sala cobra la entrada: 10 intentos por minuto por jugador y sala bastan para reintentos
+        // reales (saldo insuficiente, red) y cortan el abuso o un cliente en bucle.
+        RateLimiter::for('trivia-join', function(Request $request) {
+            return Limit::perMinute(10)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('id'));
         });
 
         RateLimiter::for('trivia-power-up', function(Request $request) {
