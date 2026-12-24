@@ -23,13 +23,15 @@ class StopBalanceReportCommand extends Command
         }
 
         $this->info("Partidas terminadas: {$report['games']} · Canceladas: {$report['cancelled_games']} · Jugadores: {$report['players']} ({$report['avg_players_per_game']} por partida)");
+        $pct = fn (?float $v) => $v === null ? '—' : round($v * 100) . ' %';
+        $i = $report['invitations'];
+        $this->line("Invitaciones directas: {$i['sent']} · aceptadas: {$pct($i['acceptance_rate'])} de las respondidas");
         if ($report['games'] === 0) {
             return self::SUCCESS;
         }
 
         $r = $report['rounds'];
         $a = $report['answers'];
-        $pct = fn (?float $v) => $v === null ? '—' : round($v * 100) . ' %';
         $this->line("Rondas: {$r['closed']} · con ¡STOP!: {$pct($r['stop_rate'])} · tardan {$r['avg_stop_after_seconds']} s · penalizados: {$pct($r['penalty_rate'])}");
         $this->line("Respuestas: {$a['total']} · casillas rellenas: {$pct($a['fill_rate'])} · desconocidas: {$pct($a['unknown_rate'])} · inválidas: {$pct($a['invalid_rate'])}");
 

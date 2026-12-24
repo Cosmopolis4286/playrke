@@ -392,6 +392,18 @@ final class NotificationService
         );
     }
 
+    /** Invitación directa a una sala de Stop. No lleva el código de la sala: se acepta desde la pantalla de Stop. */
+    public function createStopInvitationNotification(string $userId, string $hostName, string $roomTitle) : Notification
+    {
+        return $this->create(
+            userId: $userId,
+            type: 'STOP_INVITATION',
+            title: '🎮 Te invitaron a una sala de Stop',
+            message: "{$hostName} te invitó a «{$roomTitle}». Acepta desde la pantalla de Stop.",
+            data: ['host' => $hostName, 'room_title' => $roomTitle, 'url' => '/stop'],
+        );
+    }
+
     /**
      * Crear notificación de inscripción a trivia
      */

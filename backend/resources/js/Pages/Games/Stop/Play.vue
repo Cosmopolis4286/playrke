@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { useStopGame } from '@js/composables/games/stop/useStopGame'
+import { stopApi } from '@js/composables/games/stop/stopApi'
 import { stopText } from '@js/composables/games/stop/stopText'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
@@ -12,6 +13,23 @@ const t = stopText(props.uiLocale)
 const g = useStopGame(props.gameId, t)
 // Las ayudas en español (nombre de categoría y traducción de la palabra) solo tienen sentido en una interfaz en español.
 const showSpanishHelp = props.uiLocale === 'es'
+
+const inviteName = ref('')
+const inviteBusy = ref(false)
+const inviteMessage = ref<{ ok: boolean; text: string } | null>(null)
+
+/** Solo el anfitrión: invita por nombre de usuario (también a una sala privada). */
+async function invite(): Promise<void> {
+  const name = inviteName.value.trim()
+  if (!name || inviteBusy.value) return
+  inviteBusy.value = true
+  const res = await stopApi.invite(props.gameId, name)
+  inviteBusy.value = false
+  inviteMessage.value = res.ok
+    ? { ok: true, text: t('play.inviteSent', { name }) }
+    : { ok: false, text: res.data.message ?? t('play.inviteFailed') }
+  if (res.ok) inviteName.value = ''
+}
 
 const myResult = computed(() => g.reveal.value?.round_totals[props.userId])
 const nameOf = computed(() => Object.fromEntries(g.standings.value.map((s) => [s.user_id, s.name])))
@@ -54,6 +72,30 @@ function medal(position: number | null): string {
           {{ s.name }}
         </li>
       </ul>
+      <form v-if="g.room.value?.is_host" class="mb-3 flex flex-col gap-2" @submit.prevent="invite">
+        <label for="stop-invite" class="font-bold">{{ t('play.invitePlayer') }}</label>
+        <div class="flex gap-2">
+          <input
+            id="stop-invite"
+            v-model="inviteName"
+            maxlength="30"
+            autocomplete="off"
+            :placeholder="t('play.inviteUsername')"
+            class="min-w-0 flex-1 rounded-lg border-2 bg-white p-2 text-base"
+          >
+          <button class="rounded-lg bg-amber-400 px-4 py-2 font-black text-[#1f1030] disabled:opacity-50" :disabled="inviteBusy || !inviteName.trim()">
+            {{ t('play.inviteSend') }}
+          </button>
+        </div>
+        <p
+          v-if="inviteMessage"
+          :role="inviteMessage.ok ? 'status' : 'alert'"
+          :class="inviteMessage.ok ? 'text-green-300' : 'text-red-300'"
+          class="text-sm"
+        >
+          {{ inviteMessage.text }}
+        </p>
+      </form>
       <p class="mb-3 text-sm text-amber-100/80">
         {{ t('play.minPlayers') }}
       </p>

@@ -43,6 +43,7 @@ class Notification extends Model
         'ACHIEVEMENT_UNLOCKED' => 'Logro Desbloqueado',
         'MISSION_COMPLETED' => 'Misión Diaria Completada',
         'EXCHANGE_RATE' => 'Tasa de Cambio',
+        'STOP_INVITATION' => 'Invitación a Stop',
     ];
 
     /**
@@ -134,6 +135,7 @@ class Notification extends Model
             'ACHIEVEMENT_UNLOCKED' => '🏆',
             'MISSION_COMPLETED' => '🎯',
             'BINGO_CARD_PURCHASE' => '🎟️',
+            'STOP_INVITATION' => '🎮',
             default => '📢',
         };
     }

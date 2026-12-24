@@ -39,6 +39,12 @@ return [
     // 'accept' (se acepta). La votación de jugadores llegará en otra fase.
     'unknown_word_policy' => env('STOP_UNKNOWN_WORD_POLICY', 'pending'),
 
+    // Invitaciones directas del anfitrión: tope por sala (anti-spam) y cuántas ve un jugador a la vez.
+    'invitations' => [
+        'max_per_game' => (int) env('STOP_MAX_INVITATIONS_PER_GAME', 20),
+        'max_listed' => 20,
+    ],
+
     'rooms' => [
         'min_players' => 2,
         'max_players' => 50,
