@@ -21,11 +21,15 @@ const channel = {
 const privateChannel = vi.fn(() => channel)
 vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave }) }))
 
-import { applyLobbyEvent, useStopLobby } from './useStopLobby'
+import { applyLobbyEvent, useStopLobby, type LobbyView } from './useStopLobby'
 import type { StopLobbyEvent, StopLobbyRoom } from '@js/types/stop'
 
 function room(id: string, over: Partial<StopLobbyRoom> = {}): StopLobbyRoom {
   return { game_id: id, title: `Sala ${id}`, locale: 'es', host: 'ana', players: 1, max_players: 4, rounds: 3, round_seconds: 60, mine: false, ...over }
+}
+
+function view(rooms: StopLobbyRoom[], over: Partial<LobbyView['meta']> = {}): LobbyView {
+  return { rooms, meta: { page: 1, per_page: 12, total: rooms.length, last_page: 1, ...over } }
 }
 
 function upsert(id: string, over: Partial<Omit<StopLobbyRoom, 'mine'>> = {}): StopLobbyEvent {
@@ -36,43 +40,54 @@ function upsert(id: string, over: Partial<Omit<StopLobbyRoom, 'mine'>> = {}): St
 const remove = (id: string): StopLobbyEvent => ({ action: 'remove', game_id: id, room: null, server_timestamp: 1 })
 
 describe('applyLobbyEvent', () => {
-  it('añade una sala nueva arriba (ids más nuevos primero, aunque no quepan en un number)', () => {
-    const list = [room('900000000000000002'), room('900000000000000001')]
+  it('en la primera página sin filtros añade la sala nueva arriba (ids más nuevos primero, aunque no quepan en un number)', () => {
+    const next = applyLobbyEvent(view([room('900000000000000002'), room('900000000000000001')]), upsert('900000000000000003'), true)
 
-    const next = applyLobbyEvent(list, upsert('900000000000000003'))
-
-    expect(next.map((r) => r.game_id)).toEqual(['900000000000000003', '900000000000000002', '900000000000000001'])
+    expect(next.rooms.map((r) => r.game_id)).toEqual(['900000000000000003', '900000000000000002', '900000000000000001'])
+    expect(next.meta.total).toBe(3)
   })
 
-  it('actualiza una sala existente sin duplicarla y conserva si es mía', () => {
-    const list = [room('20', { mine: true, players: 1 }), room('10')]
+  it('con búsqueda, idioma o página > 1 no mete salas nuevas: no sabe si encajan ni dónde caerían', () => {
+    const current = view([room('1')], { total: 30, last_page: 3, page: 2 })
 
-    const next = applyLobbyEvent(list, upsert('20', { players: 3 }))
-
-    expect(next).toHaveLength(2)
-    expect(next[0]).toMatchObject({ game_id: '20', players: 3, mine: true })
+    expect(applyLobbyEvent(current, upsert('2'), false)).toBe(current)
   })
 
-  it('quita una sala cuando empieza o se cancela', () => {
-    expect(applyLobbyEvent([room('2'), room('1')], remove('2')).map((r) => r.game_id)).toEqual(['1'])
-    expect(applyLobbyEvent([room('1')], remove('99'))).toHaveLength(1)
+  it('actualiza en su sitio una sala que ya se ve, con o sin filtros, y conserva si es mía', () => {
+    const current = view([room('20', { mine: true, players: 1 }), room('10')])
+
+    for (const unfiltered of [true, false]) {
+      const next = applyLobbyEvent(current, upsert('20', { players: 3 }), unfiltered)
+      expect(next.rooms).toHaveLength(2)
+      expect(next.rooms[0]).toMatchObject({ game_id: '20', players: 3, mine: true })
+      expect(next.meta.total).toBe(2)
+    }
   })
 
-  it('oculta la sala que se llena salvo a quien ya está dentro', () => {
-    expect(applyLobbyEvent([room('5', { players: 3 })], upsert('5', { players: 4 }))).toEqual([])
-    expect(applyLobbyEvent([room('5', { players: 3, mine: true })], upsert('5', { players: 4 }))).toHaveLength(1)
-    // Una sala nueva ya llena tampoco se ofrece.
-    expect(applyLobbyEvent([], upsert('6', { players: 4 }))).toEqual([])
+  it('quita la sala que empieza o se cancela y baja el total; si no estaba visible no cambia nada', () => {
+    const current = view([room('2'), room('1')], { total: 9 })
+
+    const next = applyLobbyEvent(current, remove('2'), false)
+    expect(next.rooms.map((r) => r.game_id)).toEqual(['1'])
+    expect(next.meta.total).toBe(8)
+    expect(applyLobbyEvent(current, remove('99'), false)).toBe(current)
   })
 
-  it('respeta el máximo de salas', () => {
-    const list = Array.from({ length: 30 }, (_, i) => room(String(100 + i)))
+  it('oculta la sala que se llena salvo a quien ya está dentro, y no ofrece una nueva ya llena', () => {
+    expect(applyLobbyEvent(view([room('5', { players: 3 })]), upsert('5', { players: 4 }), true).rooms).toEqual([])
+    expect(applyLobbyEvent(view([room('5', { players: 3, mine: true })]), upsert('5', { players: 4 }), true).rooms).toHaveLength(1)
+    expect(applyLobbyEvent(view([]), upsert('6', { players: 4 }), true).rooms).toEqual([])
+  })
 
-    const next = applyLobbyEvent(list, upsert('500'))
+  it('respeta las salas por página y amplía las páginas totales cuando hace falta', () => {
+    const rooms = Array.from({ length: 12 }, (_, i) => room(String(100 + i)))
 
-    expect(next).toHaveLength(30)
-    expect(next[0].game_id).toBe('500')
-    expect(next.some((r) => r.game_id === '100')).toBe(false)
+    const next = applyLobbyEvent(view(rooms), upsert('500'), true)
+
+    expect(next.rooms).toHaveLength(12)
+    expect(next.rooms[0].game_id).toBe('500')
+    expect(next.rooms.some((r) => r.game_id === '100')).toBe(false)
+    expect(next.meta).toMatchObject({ total: 13, last_page: 2 })
   })
 })
 
@@ -89,22 +104,27 @@ describe('useStopLobby', () => {
   afterEach(() => vi.useRealTimers())
 
   it('aplica los avisos en vivo sin consultar al servidor', () => {
-    const rooms = ref<StopLobbyRoom[]>([room('1')])
+    const current = ref<LobbyView>(view([room('1')]))
     const refresh = vi.fn(async () => undefined)
-    useStopLobby(rooms, refresh)
+    let unfiltered = true
+    useStopLobby(current, () => unfiltered, refresh)
     mounted.forEach((fn) => fn())
 
     expect(privateChannel).toHaveBeenCalledWith('stop.lobby')
     handlers['.stop.lobby.changed'](upsert('2'))
     handlers['.stop.lobby.changed'](remove('1'))
+    expect(current.value.rooms.map((r) => r.game_id)).toEqual(['2'])
 
-    expect(rooms.value.map((r) => r.game_id)).toEqual(['2'])
+    // Con una búsqueda activa, una sala nueva no se mete en los resultados.
+    unfiltered = false
+    handlers['.stop.lobby.changed'](upsert('3'))
+    expect(current.value.rooms.map((r) => r.game_id)).toEqual(['2'])
     expect(refresh).not.toHaveBeenCalled()
   })
 
   it('sondea cada 10 s hasta confirmar el canal y cada 30 s después, resincronizando al suscribirse', () => {
     const refresh = vi.fn(async () => undefined)
-    useStopLobby(ref<StopLobbyRoom[]>([]), refresh)
+    useStopLobby(ref<LobbyView>(view([])), () => true, refresh)
     mounted.forEach((fn) => fn())
 
     vi.advanceTimersByTime(10_000)
@@ -120,7 +140,7 @@ describe('useStopLobby', () => {
 
   it('al salir deja el canal y detiene el sondeo', () => {
     const refresh = vi.fn(async () => undefined)
-    useStopLobby(ref<StopLobbyRoom[]>([]), refresh)
+    useStopLobby(ref<LobbyView>(view([])), () => true, refresh)
     mounted.forEach((fn) => fn())
 
     unmounted.forEach((fn) => fn())

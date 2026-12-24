@@ -90,13 +90,27 @@ final class StopGameController extends Controller
         return response()->json(['success' => true]);
     }
 
-    /** Salas públicas abiertas (para el lobby; el cliente la consulta cada pocos segundos). */
+    /**
+     * Salas públicas abiertas, con búsqueda (`q`: título o nombre de usuario del anfitrión), filtro de idioma y paginación.
+     * El cliente la consulta al cambiar el filtro o la página y, como respaldo, cada pocos segundos.
+     */
     public function lobby(Request $request) : JsonResponse
     {
+        $data = $request->validate([
+            'q' => ['nullable', 'string', 'max:40'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:' . StopLobby::LIMIT],
+        ]);
         $locale = $request->query('locale');
         $locale = is_string($locale) && in_array($locale, (array) config('stop.locales'), true) ? $locale : null;
 
-        return response()->json(['success' => true, 'rooms' => $this->lobby->openRooms($locale, (string) Auth::id())]);
+        return response()->json(['success' => true] + $this->lobby->openRooms(
+            $locale,
+            (string) Auth::id(),
+            $data['q'] ?? null,
+            (int) ($data['page'] ?? 1),
+            (int) ($data['per_page'] ?? StopLobby::PER_PAGE),
+        ));
     }
 
     /** Estado para pintar o re-sincronizar al reconectar. Solo jugadores y anfitrión. */
