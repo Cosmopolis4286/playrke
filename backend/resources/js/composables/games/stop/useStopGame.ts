@@ -2,6 +2,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getEchoInstance } from '@js/plugins/echo'
 import { useServerClock } from '@js/composables/games/trivia/play/useServerClock'
 import { stopApi } from './stopApi'
+import { stopText, type StopT } from './stopText'
 import type { StopReveal, StopRound, StopSnapshot, StopStanding } from '@js/types/stop'
 
 /**
@@ -9,7 +10,7 @@ import type { StopReveal, StopRound, StopSnapshot, StopStanding } from '@js/type
  * pinta el último estado recibido (HTTP al entrar/reconectar, websocket después)
  * y solo calcula cuenta atrás con el reloj alineado al servidor.
  */
-export function useStopGame(gameId: string) {
+export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const clock = useServerClock(null)
   const status = ref<StopSnapshot['game']['status']>('waiting')
   const round = ref<StopRound | null>(null)
@@ -39,7 +40,7 @@ export function useStopGame(gameId: string) {
   async function refresh(): Promise<void> {
     const res = await stopApi.show<StopSnapshot & { message?: string }>(gameId)
     if (res.ok) applySnapshot(res.data)
-    else error.value = res.data.message ?? 'No se pudo cargar la partida.'
+    else error.value = res.data.message ?? t('err.load')
     loading.value = false
   }
 
@@ -68,7 +69,7 @@ export function useStopGame(gameId: string) {
   async function flush(categoryId: string): Promise<void> {
     if (!round.value) return
     const res = await stopApi.answer(round.value.id, categoryId, answers.value[categoryId] ?? '')
-    if (!res.ok && res.status !== 409) error.value = res.data.message ?? 'No se pudo guardar la respuesta.'
+    if (!res.ok && res.status !== 409) error.value = res.data.message ?? t('err.save')
   }
 
   /** Antes de ¡STOP! se envían las respuestas pendientes para no perder la última palabra. */
@@ -78,7 +79,7 @@ export function useStopGame(gameId: string) {
     error.value = null
     await Promise.all(Object.keys(saveTimers).map((id) => { clearTimeout(saveTimers[id]); return flush(id) }))
     const res = await stopApi.stop(round.value.id)
-    if (!res.ok) error.value = res.data.message ?? 'No se pudo pulsar ¡STOP!.'
+    if (!res.ok) error.value = res.data.message ?? t('err.stop')
     stopping.value = false
   }
 
@@ -86,12 +87,12 @@ export function useStopGame(gameId: string) {
   async function vote(wordId: string, value: 'approve' | 'reject'): Promise<void> {
     const res = await stopApi.vote(wordId, value)
     if (res.ok) myVotes.value = { ...myVotes.value, [wordId]: value }
-    else error.value = res.data.message ?? 'No se pudo registrar tu voto.'
+    else error.value = res.data.message ?? t('err.vote')
   }
 
   async function start(): Promise<void> {
     const res = await stopApi.start(gameId)
-    if (!res.ok) error.value = res.data.message ?? 'No se pudo empezar la partida.'
+    if (!res.ok) error.value = res.data.message ?? t('err.start')
   }
 
   function listen(): void {

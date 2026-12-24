@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Games\Stop;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\Services\StopWordModerationService;
-use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,6 +36,7 @@ final class StopWordController extends Controller
         $categories = StopCategory::query()->pluck('name', 'id');
 
         return Inertia::render('Games/Stop/Admin/Words', [
+            'uiLocale' => app()->getLocale(),
             'words' => StopWord::query()->where('status', 'pending')
                 ->orderByDesc('approvals_count')->orderByDesc('rejections_count')->orderBy('id')->limit(200)->get()
                 ->map(fn (StopWord $w) => [
@@ -55,11 +55,7 @@ final class StopWordController extends Controller
     {
         $data = $request->validate(['vote' => ['required', Rule::in([StopWordModerationService::VOTE_APPROVE, StopWordModerationService::VOTE_REJECT])]]);
 
-        try {
-            $result = $this->moderation->vote($wordId, (string) Auth::id(), $data['vote']);
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
-        }
+        $result = $this->moderation->vote($wordId, (string) Auth::id(), $data['vote']);
 
         return response()->json(['success' => true] + $result);
     }

@@ -17,6 +17,7 @@ final class StopPageController extends Controller
     public function index(RoleAuthorizationService $roles, StopLobby $lobby) : Response
     {
         return Inertia::render('Games/Stop/Index', [
+            'uiLocale' => app()->getLocale(),
             'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
             'limits' => config('stop.rooms'),
             'locales' => array_values((array) config('stop.locales')),
@@ -28,6 +29,7 @@ final class StopPageController extends Controller
     public function play(string $gameId) : Response
     {
         return Inertia::render('Games/Stop/Play', [
+            'uiLocale' => app()->getLocale(),
             'gameId' => $gameId,
             'userId' => (string) Auth::id(),
         ]);

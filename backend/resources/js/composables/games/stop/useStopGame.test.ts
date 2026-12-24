@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
 vi.mock('./stopApi', () => ({ stopApi: api }))
 
 import { useStopGame } from './useStopGame'
+import { stopText } from './stopText'
 import type { StopRound, StopSnapshot } from '@js/types/stop'
 
 const NOW = 1_000_000
@@ -83,6 +84,14 @@ describe('useStopGame', () => {
 
     expect(g.error.value).toBe('No participas en esta partida.')
     expect(g.loading.value).toBe(false)
+  })
+
+  it('usa el texto de respaldo en el idioma de la interfaz si el servidor no manda mensaje', async () => {
+    api.show.mockResolvedValue({ ok: false, status: 500, data: {} })
+    const game = useStopGame('g1', stopText('en'))
+    await Promise.all(mounted.map((fn) => fn()))
+
+    expect(game.error.value).toBe('Could not load the game.')
   })
 
   it('guarda cada respuesta 400 ms después de dejar de escribir, una sola vez con el último texto', async () => {
