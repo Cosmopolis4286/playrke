@@ -88,7 +88,9 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            // Debe ser MAYOR que el --timeout de los workers de docker-compose.prod.yml (600 s el de la cola general):
+            // con menos, un trabajo largo se entregaba a un segundo worker mientras el primero seguía con él.
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 720),
             'block_for' => null,
             'after_commit' => false,
         ],
