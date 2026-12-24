@@ -4,6 +4,7 @@ namespace Tests\Feature\Menu;
 
 use App\Services\Menu\SidebarMenuService;
 use Illuminate\Support\Facades\Route;
+use ReflectionClass;
 use Tests\TestCase;
 
 /** Guardas de la estructura del sidebar: rutas reales, claves estables, grupos contiguos y permisos coherentes. */
@@ -25,15 +26,18 @@ class SidebarMenuStructureTest extends TestCase
     {
         // Los favoritos y la matriz de visibilidad guardan "padre.hijo": renombrar o mover uno los deja huérfanos.
         $legacy = [
-            'games_bingo' => ['bingo_rooms', 'game_rooms', 'generate_card', 'card_payments_review', 'cash_closings', 'agency_remittances', 'my_games', 'responsible_gaming', 'bingo_cards_sold', 'bingo_winners', 'bingo_sales_report', 'bingo_player_metrics'],
+            'games_bingo' => ['bingo_rooms', 'game_rooms', 'generate_card', 'my_games', 'responsible_gaming', 'bingo_cards_sold', 'bingo_winners', 'bingo_sales_report'],
+            // Movidos a «Caja y pagos» e «Informes»: sus claves viejas se migran (ver la migración de renombrado).
+            'cash' => ['card_payments_review', 'cash_closings', 'agency_remittances', 'usdt_deposit_review', 'payment_orders'],
+            'reports' => ['bingo_player_metrics', 'retention', 'referral_conversion', 'acquisition', 'deposit_funnel', 'wallet_liability', 'review_sla', 'notification_stats', 'outcomes'],
             'games_trivia' => ['play', 'rooms', 'questions', 'games', 'leaderboard', 'stats', 'responsible_gaming', 'metrics'],
             'games_stop' => ['stop_play', 'stop_moderation'],
             'my_account' => ['my_profile_subsidiary', 'my_profile_commerce', 'commerce_economy_summary', 'my_profile_seller', 'my_profile_customer', 'my_profile_treasurer'],
             'business' => ['exchange_rates', 'my_sellers', 'my_subsidiaries', 'my_external_players', 'prizes', 'win_events'],
-            'wallet' => ['directory', 'my_wallet', 'usdt_deposit', 'my_commissions', 'movements', 'usdt_deposit_review', 'deposit_accounts', 'movement_types', 'wallet_limits'],
+            'wallet' => ['directory', 'my_wallet', 'usdt_deposit', 'my_commissions', 'movements', 'deposit_accounts', 'movement_types', 'wallet_limits'],
             'marketplace' => ['browse', 'my_inventory', 'moderation'],
             'users' => ['permissions', 'all_users'],
-            'system' => ['games_catalog', 'app-parameters', 'sidebar_menu', 'dashboard_widgets', 'audit', 'notification_stats', 'outcomes', 'retention', 'referral_conversion', 'wallet_liability', 'review_sla', 'acquisition', 'deposit_funnel', 'account_security', 'kyc', 'logs', 'jobs'],
+            'system' => ['games_catalog', 'app-parameters', 'sidebar_menu', 'dashboard_widgets', 'audit', 'account_security', 'kyc', 'logs', 'jobs'],
         ];
 
         $structure = (new SidebarMenuService)->menuStructure;
@@ -42,7 +46,7 @@ class SidebarMenuStructureTest extends TestCase
                 $this->assertArrayHasKey($key, $structure[$parent]['submenu'], "Falta {$parent}.{$key}");
             }
         }
-        foreach (['dashboard', 'games_bingo', 'games_trivia', 'games_stop', 'my_account', 'business', 'wallet', 'marketplace', 'users', 'system'] as $top) {
+        foreach (['dashboard', 'games_bingo', 'games_trivia', 'games_stop', 'cash', 'my_account', 'business', 'wallet', 'marketplace', 'reports', 'users', 'system'] as $top) {
             $this->assertArrayHasKey($top, $structure);
         }
     }
@@ -68,6 +72,23 @@ class SidebarMenuStructureTest extends TestCase
         }
     }
 
+    public function test_root_menus_are_ordered_by_section_with_each_section_contiguous() : void
+    {
+        $sections = [];
+        foreach ((new SidebarMenuService)->menuStructure as $key => $menu) {
+            $sections[] = $menu['section'] ?? '(sin sección)';
+        }
+
+        $runs = [];
+        foreach ($sections as $section) {
+            if (end($runs) !== $section) {
+                $runs[] = $section;
+            }
+        }
+        $this->assertSame(array_values(array_unique($runs)), $runs, 'Una sección aparece en tramos separados: ' . implode(' / ', $runs));
+        $this->assertSame(['(sin sección)', 'Juegos', 'Dinero', 'Cuenta y negocio', 'Administración'], $runs);
+    }
+
     public function test_submenus_with_groups_keep_each_group_in_one_contiguous_run() : void
     {
         foreach ((new SidebarMenuService)->menuStructure as $parentKey => $parent) {
@@ -87,6 +108,22 @@ class SidebarMenuStructureTest extends TestCase
                 }
             }
             $this->assertSame(array_values(array_unique($runs)), $runs, "En '{$parentKey}' un grupo aparece en tramos separados: " . implode(' / ', $runs));
+        }
+    }
+
+    public function test_the_key_renames_of_the_migration_match_the_new_structure() : void
+    {
+        $migration = require database_path('migrations/2026_12_30_100000_move_sidebar_items_to_cash_and_reports_menus.php');
+        $renames = (new ReflectionClass($migration))->getReflectionConstant('KEY_RENAMES')->getValue();
+        $structure = (new SidebarMenuService)->menuStructure;
+
+        $this->assertCount(14, $renames);
+        foreach ($renames as $old => $new) {
+            [$oldParent, $oldKey] = explode('.', $old, 2);
+            [$newParent, $newKey] = explode('.', $new, 2);
+            $this->assertArrayNotHasKey($oldKey, $structure[$oldParent]['submenu'], "{$old} sigue en su menú viejo");
+            $this->assertArrayHasKey($newKey, $structure[$newParent]['submenu'], "{$new} no existe en el menú nuevo");
+            $this->assertSame($oldKey, $newKey, 'La migración solo cambia de padre, no renombra el ítem');
         }
     }
 

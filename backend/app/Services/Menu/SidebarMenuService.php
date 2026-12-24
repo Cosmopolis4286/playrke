@@ -42,6 +42,7 @@ class SidebarMenuService
         // permiso/exclude_roles.
         'games_bingo' => [
             'title' => 'Bingo',
+            'section' => 'Juegos',
             'icon' => 'fas fa-dice',
             'submenu' => [
                 'game_rooms' => [
@@ -73,29 +74,6 @@ class SidebarMenuService
                     // 'seller'). games.bingo/game_rooms no sirven aquí: también
                     // los tiene 'player'.
                     'permission' => 'sellers.manage-own',
-                ],
-                'card_payments_review' => [
-                    'title' => 'Revisión de Pagos',
-                    'group' => 'Caja y pagos',
-                    'route' => 'bingo-card-payments.index',
-                    // Solo quien puede revisar (admin: todo; commerce: su
-                    // red — ver BingoCardPaymentReviewController). Antes la
-                    // cola no tenía ítem: solo se llegaba escribiendo la URL.
-                    'permission' => 'games.bingo.payments.review',
-                    'badge_counter' => 'pendingBingoCardPaymentsCount',
-                ],
-                'cash_closings' => [
-                    'title' => 'Cierre de caja',
-                    'group' => 'Caja y pagos',
-                    'route' => 'bingo-cash-closings.index',
-                    'permission' => 'games.bingo.payments.review',
-                ],
-                'agency_remittances' => [
-                    'title' => 'Remesas',
-                    'group' => 'Caja y pagos',
-                    'route' => 'bingo-remittances.index',
-                    // Agencia: declara lo que remite; comercializadora: confirma.
-                    'permission' => 'games.bingo.payments.review',
                 ],
                 'bingo_rooms' => [
                     'title' => 'Gestionar Salas',
@@ -156,16 +134,11 @@ class SidebarMenuService
                     'route' => 'bingo.sales-report',
                     'permission' => 'games.bingo.sales_report',
                 ],
-                'bingo_player_metrics' => [
-                    'title' => 'Jugadores y ventas perdidas',
-                    'group' => 'Reportes',
-                    'route' => 'bingo.player-metrics',
-                    'permission' => 'games.manage',
-                ],
             ],
         ],
         'games_trivia' => [
             'title' => 'Trivia',
+            'section' => 'Juegos',
             'icon' => 'fas fa-brain',
             'permission' => 'games.trivia.view', // Acceso básico a trivia
             'submenu' => [
@@ -232,6 +205,7 @@ class SidebarMenuService
         // esté apagado. Jugar es para cualquier usuario autenticado; la moderación, para admin.
         'games_stop' => [
             'title' => 'Stop',
+            'section' => 'Juegos',
             'icon' => 'fas fa-stopwatch',
             'permission' => null,
             'submenu' => [
@@ -257,6 +231,157 @@ class SidebarMenuService
             ],
         ],
 
+        // ── Caja y pagos: colas de revisión de dinero y cierres, antes repartidas entre
+        // Bingo y Billetera. Cada subitem se autofiltra por su permiso (el padre no exige
+        // ninguno); el badge del padre suma los pendientes de las colas visibles. ──
+        'cash' => [
+            'title' => 'Caja y pagos',
+            'section' => 'Dinero',
+            'icon' => 'fas fa-cash-register',
+            'submenu' => [
+                'card_payments_review' => [
+                    'title' => 'Revisión de Pagos',
+                    'group' => 'Revisión',
+                    'route' => 'bingo-card-payments.index',
+                    // Solo quien puede revisar (admin: todo; commerce: su
+                    // red — ver BingoCardPaymentReviewController). Antes la
+                    // cola no tenía ítem: solo se llegaba escribiendo la URL.
+                    'permission' => 'games.bingo.payments.review',
+                    'badge_counter' => 'pendingBingoCardPaymentsCount',
+                ],
+                'usdt_deposit_review' => [
+                    'title' => 'Revisión USDT',
+                    'group' => 'Revisión',
+                    'route' => 'usdt-deposits.review',
+                    'permission' => 'wallet.movements.manage',
+                    'enabled_config' => 'payments.usdt_deposits.enabled',
+                    'badge_counter' => 'pendingUsdtDepositReviewCount',
+                ],
+                'payment_orders' => [
+                    'title' => 'Órdenes de pago',
+                    'group' => 'Revisión',
+                    'route' => 'payments-orders.index',
+                    'permission' => 'payments.manage',
+                ],
+                'cash_closings' => [
+                    'title' => 'Cierre de caja',
+                    'group' => 'Cierre y remesas',
+                    'route' => 'bingo-cash-closings.index',
+                    'permission' => 'games.bingo.payments.review',
+                ],
+                'agency_remittances' => [
+                    'title' => 'Remesas',
+                    'group' => 'Cierre y remesas',
+                    'route' => 'bingo-remittances.index',
+                    // Agencia: declara lo que remite; comercializadora: confirma.
+                    'permission' => 'games.bingo.payments.review',
+                ],
+            ],
+        ],
+
+        // Billetera agrupa Directorio (accesible a todos) junto con el manejo
+        // de dinero del usuario; cada subitem se autofiltra por su propio
+        // permiso, así que el padre no exige ninguno en particular.
+        'wallet' => [
+            'title' => 'Billetera',
+            'section' => 'Dinero',
+            'icon' => 'fas fa-wallet',
+            'submenu' => [
+                'my_wallet' => [
+                    'title' => 'Mi Billetera',
+                    'group' => 'Mi dinero',
+                    'route' => 'wallet.index',
+                    'permission' => 'wallet.view',
+                ],
+                'usdt_deposit' => [
+                    'title' => 'Depositar USDT',
+                    'group' => 'Mi dinero',
+                    'route' => 'wallet.usdt-deposit',
+                    'permission' => 'wallet.deposit',
+                    'enabled_config' => 'payments.usdt_deposits.enabled',
+                ],
+                // Histórico de comisiones propias (vendedor/agencia/comercializadora/
+                // creador). Solo roles de negocio: ver CommissionLedgerPolicy.
+                'my_commissions' => [
+                    'title' => 'Mis Comisiones',
+                    'group' => 'Mi dinero',
+                    'route' => 'commissions.index',
+                    'permission' => 'commissions.view-own',
+                ],
+                'movements' => [
+                    'title' => 'Movimientos',
+                    'group' => 'Mi dinero',
+                    'route' => 'wallet-movements.index',
+                    'permission' => 'wallet.movements.view',
+                    // Recalculado también en tiempo real por
+                    // PendingMovementsBadge.vue vía websocket (ver
+                    // sidebar-dynamic.blade.php) — este valor es solo el
+                    // conteo inicial al cargar la página.
+                    'badge_counter' => 'pendingWalletMovementsCount',
+                ],
+                'directory' => [
+                    'title' => 'Directorio',
+                    'group' => 'Mi dinero',
+                    'route' => 'directory.index',
+                    'permission' => null, // Accesible para todos
+                ],
+                'deposit_accounts' => [
+                    'title' => 'Cuentas para Depósitos',
+                    'group' => 'Configuración',
+                    'route' => 'deposit-accounts.index',
+                    'permission' => 'wallet.movements.manage',
+                ],
+                'movement_types' => [
+                    'title' => 'Tipos de Movimiento',
+                    'group' => 'Configuración',
+                    'route' => 'movement-types.index',
+                    'permission' => 'movement-types.view',
+                ],
+                'wallet_limits' => [
+                    'title' => 'Límites de Billetera',
+                    'group' => 'Configuración',
+                    'route' => 'wallet-limits.index',
+                    'permission' => 'wallet-limits.view',
+                ],
+            ],
+        ],
+
+        // Marketplace P2P: inventario y compra/venta de activos digitales
+        // entre jugadores. Ver MARKETPLACE_ARCHITECTURE_AUDIT.md — grupo
+        // separado de "wallet" porque no mueve dinero directamente (eso lo
+        // hace el escrow internamente), es un dominio de activos/comercio.
+        'marketplace' => [
+            'title' => 'Marketplace',
+            'section' => 'Dinero',
+            'icon' => 'fas fa-store',
+            'submenu' => [
+                'browse' => [
+                    'title' => 'Explorar',
+                    'group' => 'Comprar y vender',
+                    'route' => 'marketplace.index',
+                    'permission' => 'marketplace.listings.view',
+                ],
+                'my_orders' => [
+                    'title' => 'Mis órdenes',
+                    'group' => 'Comprar y vender',
+                    'route' => 'marketplace.orders.mine',
+                    'permission' => 'marketplace.orders.view',
+                ],
+                'my_inventory' => [
+                    'title' => 'Mi Inventario',
+                    'group' => 'Comprar y vender',
+                    'route' => 'inventory.index',
+                    'permission' => 'inventory.view',
+                ],
+                'moderation' => [
+                    'title' => 'Moderación (Escrows)',
+                    'group' => 'Administración',
+                    'route' => 'marketplace-escrows.index',
+                    'permission' => 'marketplace.manage',
+                ],
+            ],
+        ],
+
         // ── Mi Cuenta: perfil propio según el rol (subsidiary/commerce/
         // seller), separado de "Negocio" (gestión de red de terceros) —
         // antes ambos vivían mezclados en un solo submenú de 10 items sin
@@ -265,6 +390,7 @@ class SidebarMenuService
         // (mismo criterio que "Billetera"). ────────────────────────────
         'my_account' => [
             'title' => 'Mi Cuenta',
+            'section' => 'Cuenta y negocio',
             'icon' => 'fa-solid fa-id-card',
             'submenu' => [
                 'my_profile_general' => [
@@ -329,6 +455,7 @@ class SidebarMenuService
         // perfil propio (ver "Mi Cuenta" arriba). ──────────────────────
         'business' => [
             'title' => 'Negocio',
+            'section' => 'Cuenta y negocio',
             'icon' => 'fa-solid fa-briefcase',
             'submenu' => [
                 'my_sellers' => [
@@ -376,187 +503,127 @@ class SidebarMenuService
             ],
         ],
 
-        // Billetera agrupa Directorio (accesible a todos) junto con el manejo
-        // de dinero del usuario; cada subitem se autofiltra por su propio
-        // permiso, así que el padre no exige ninguno en particular.
-        'wallet' => [
-            'title' => 'Billetera',
-            'icon' => 'fas fa-wallet',
-            'submenu' => [
-                'my_wallet' => [
-                    'title' => 'Mi Billetera',
-                    'group' => 'Mi dinero',
-                    'route' => 'wallet.index',
-                    'permission' => 'wallet.view',
-                ],
-                'usdt_deposit' => [
-                    'title' => 'Depositar USDT',
-                    'group' => 'Mi dinero',
-                    'route' => 'wallet.usdt-deposit',
-                    'permission' => 'wallet.deposit',
-                    'enabled_config' => 'payments.usdt_deposits.enabled',
-                ],
-                // Histórico de comisiones propias (vendedor/agencia/comercializadora/
-                // creador). Solo roles de negocio: ver CommissionLedgerPolicy.
-                'my_commissions' => [
-                    'title' => 'Mis Comisiones',
-                    'group' => 'Mi dinero',
-                    'route' => 'commissions.index',
-                    'permission' => 'commissions.view-own',
-                ],
-                'movements' => [
-                    'title' => 'Movimientos',
-                    'group' => 'Mi dinero',
-                    'route' => 'wallet-movements.index',
-                    'permission' => 'wallet.movements.view',
-                    // Recalculado también en tiempo real por
-                    // PendingMovementsBadge.vue vía websocket (ver
-                    // sidebar-dynamic.blade.php) — este valor es solo el
-                    // conteo inicial al cargar la página.
-                    'badge_counter' => 'pendingWalletMovementsCount',
-                ],
-                'directory' => [
-                    'title' => 'Directorio',
-                    'group' => 'Mi dinero',
-                    'route' => 'directory.index',
-                    'permission' => null, // Accesible para todos
-                ],
-                'usdt_deposit_review' => [
-                    'title' => 'Revisión USDT',
-                    'group' => 'Revisión',
-                    'route' => 'usdt-deposits.review',
-                    'permission' => 'wallet.movements.manage',
-                    'enabled_config' => 'payments.usdt_deposits.enabled',
-                    'badge_counter' => 'pendingUsdtDepositReviewCount',
-                ],
-                'payment_orders' => [
-                    'title' => 'Órdenes de pago',
-                    'group' => 'Revisión',
-                    'route' => 'payments-orders.index',
-                    'permission' => 'payments.manage',
-                ],
-                'deposit_accounts' => [
-                    'title' => 'Cuentas para Depósitos',
-                    'group' => 'Configuración',
-                    'route' => 'deposit-accounts.index',
-                    'permission' => 'wallet.movements.manage',
-                ],
-                'movement_types' => [
-                    'title' => 'Tipos de Movimiento',
-                    'group' => 'Configuración',
-                    'route' => 'movement-types.index',
-                    'permission' => 'movement-types.view',
-                ],
-                'wallet_limits' => [
-                    'title' => 'Límites de Billetera',
-                    'group' => 'Configuración',
-                    'route' => 'wallet-limits.index',
-                    'permission' => 'wallet-limits.view',
-                ],
-            ],
-        ],
-
-        // Marketplace P2P: inventario y compra/venta de activos digitales
-        // entre jugadores. Ver MARKETPLACE_ARCHITECTURE_AUDIT.md — grupo
-        // separado de "wallet" porque no mueve dinero directamente (eso lo
-        // hace el escrow internamente), es un dominio de activos/comercio.
-        'marketplace' => [
-            'title' => 'Marketplace',
-            'icon' => 'fas fa-store',
-            'submenu' => [
-                'browse' => [
-                    'title' => 'Explorar',
-                    'group' => 'Comprar y vender',
-                    'route' => 'marketplace.index',
-                    'permission' => 'marketplace.listings.view',
-                ],
-                'my_orders' => [
-                    'title' => 'Mis órdenes',
-                    'group' => 'Comprar y vender',
-                    'route' => 'marketplace.orders.mine',
-                    'permission' => 'marketplace.orders.view',
-                ],
-                'my_inventory' => [
-                    'title' => 'Mi Inventario',
-                    'group' => 'Comprar y vender',
-                    'route' => 'inventory.index',
-                    'permission' => 'inventory.view',
-                ],
-                'moderation' => [
-                    'title' => 'Moderación (Escrows)',
-                    'group' => 'Administración',
-                    'route' => 'marketplace-escrows.index',
-                    'permission' => 'marketplace.manage',
-                ],
-            ],
-        ],
-
         // ── Informes: vistas de análisis de superadmin que antes solo se alcanzaban
         // desde el tablero o escribiendo la URL. Agrupadas por tema; cada subitem se
         // autofiltra por su permiso (el padre no exige ninguno). ──────────────
         'reports' => [
             'title' => 'Informes',
+            'section' => 'Administración',
             'icon' => 'fas fa-chart-line',
             'submenu' => [
                 'economy_summary' => [
                     'title' => 'Resumen económico',
+                    'group' => 'Finanzas',
                     'route' => 'superadmin.economy-summary',
                     'permission' => 'reports.financial',
+                ],
+                'wallet_liability' => [
+                    'title' => 'Pasivo de billeteras',
                     'group' => 'Finanzas',
+                    'route' => 'admin.wallets.liability.page',
+                    'permission' => 'wallet.movements.manage',
+                ],
+                'deposit_funnel' => [
+                    'title' => 'Embudo de depósitos',
+                    'group' => 'Finanzas',
+                    'route' => 'admin.deposits.funnel.page',
+                    'permission' => 'payments.manage',
                 ],
                 'platform_wallets' => [
                     'title' => 'Billeteras de la plataforma',
+                    'group' => 'Finanzas',
                     'route' => 'superadmin.platform-wallets',
                     'permission' => 'superadmin.access',
-                    'group' => 'Finanzas',
                 ],
                 'platform_movements' => [
                     'title' => 'Movimientos de la plataforma',
+                    'group' => 'Finanzas',
                     'route' => 'superadmin.platform-movements',
                     'permission' => 'superadmin.access',
-                    'group' => 'Finanzas',
                 ],
                 'reconciliation' => [
                     'title' => 'Conciliación',
+                    'group' => 'Finanzas',
                     'route' => 'superadmin.reconciliation.index',
                     'permission' => 'superadmin.access',
-                    'group' => 'Finanzas',
                 ],
                 'exchange_rate_summary' => [
                     'title' => 'Tasas de cambio',
+                    'group' => 'Finanzas',
                     'route' => 'superadmin.exchange-rate-summary',
                     'permission' => 'superadmin.access',
-                    'group' => 'Finanzas',
                 ],
                 'rke_summary' => [
                     'title' => 'Resumen RKE',
+                    'group' => 'Negocio',
                     'route' => 'superadmin.rke-summary',
                     'permission' => 'superadmin.access',
-                    'group' => 'Negocio',
                 ],
                 'commerce_hierarchy' => [
                     'title' => 'Jerarquía comercial',
+                    'group' => 'Negocio',
                     'route' => 'superadmin.commerce-hierarchy',
                     'permission' => 'superadmin.access',
-                    'group' => 'Negocio',
                 ],
                 'seller_ranking' => [
                     'title' => 'Ranking de vendedores',
+                    'group' => 'Negocio',
                     'route' => 'superadmin.seller-ranking',
                     'permission' => 'superadmin.access',
+                ],
+                'acquisition' => [
+                    'title' => 'Adquisición',
                     'group' => 'Negocio',
+                    'route' => 'admin.acquisition',
+                    'permission' => 'payments.manage',
+                ],
+                'referral_conversion' => [
+                    'title' => 'Referidos',
+                    'group' => 'Negocio',
+                    'route' => 'admin.referrals.page',
+                    'permission' => 'users.view',
                 ],
                 'player_activity' => [
                     'title' => 'Actividad de jugadores',
+                    'group' => 'Jugadores',
                     'route' => 'superadmin.player-activity-summary',
                     'permission' => 'superadmin.access',
+                ],
+                'retention' => [
+                    'title' => 'Retención',
                     'group' => 'Jugadores',
+                    'route' => 'admin.retention.page',
+                    'permission' => 'users.view',
+                ],
+                'bingo_player_metrics' => [
+                    'title' => 'Jugadores y ventas perdidas',
+                    'group' => 'Jugadores',
+                    'route' => 'bingo.player-metrics',
+                    'permission' => 'games.manage',
                 ],
                 'trivia_summary' => [
                     'title' => 'Resumen de Trivia',
+                    'group' => 'Jugadores',
                     'route' => 'superadmin.trivia-summary',
                     'permission' => 'superadmin.access',
+                ],
+                'outcomes' => [
+                    'title' => 'Marketplace y anti-trampa',
                     'group' => 'Jugadores',
+                    'route' => 'admin.outcomes.page',
+                    'permission' => 'marketplace.manage',
+                ],
+                'review_sla' => [
+                    'title' => 'SLA de revisiones',
+                    'group' => 'Operación',
+                    'route' => 'admin.review-sla.page',
+                    'permission' => 'kyc.view',
+                ],
+                'notification_stats' => [
+                    'title' => 'Notificaciones',
+                    'group' => 'Operación',
+                    'route' => 'admin.notifications-stats.page',
+                    'permission' => 'users.view',
                 ],
             ],
         ],
@@ -564,6 +631,7 @@ class SidebarMenuService
         // ── Administración del sistema ──────────────────────────────────
         'users' => [
             'title' => 'Usuarios',
+            'section' => 'Administración',
             'icon' => 'fa-solid fa-users-gear',
             'permission' => 'users.view',
             'submenu' => [
@@ -625,6 +693,7 @@ class SidebarMenuService
         ],
         'system' => [
             'title' => 'Sistema',
+            'section' => 'Administración',
             'icon' => 'fas fa-cogs',
             'submenu' => [
                 // 'group' agrupa visualmente los subitems en el sidebar (ver
@@ -690,59 +759,11 @@ class SidebarMenuService
                     'route' => 'admin.kyc.index',
                     'permission' => 'kyc.view',
                 ],
-                'review_sla' => [
-                    'title' => 'SLA de revisiones',
-                    'group' => 'Usuarios y seguridad',
-                    'route' => 'admin.review-sla.page',
-                    'permission' => 'kyc.view',
-                ],
                 'audit' => [
                     'title' => 'Auditoría',
                     'group' => 'Usuarios y seguridad',
                     'route' => 'audit.index',
                     'permission' => 'audit.view',
-                ],
-                'acquisition' => [
-                    'title' => 'Adquisición',
-                    'group' => 'Negocio',
-                    'route' => 'admin.acquisition',
-                    'permission' => 'payments.manage',
-                ],
-                'deposit_funnel' => [
-                    'title' => 'Embudo de depósitos',
-                    'group' => 'Negocio',
-                    'route' => 'admin.deposits.funnel.page',
-                    'permission' => 'payments.manage',
-                ],
-                'wallet_liability' => [
-                    'title' => 'Pasivo de billeteras',
-                    'group' => 'Negocio',
-                    'route' => 'admin.wallets.liability.page',
-                    'permission' => 'wallet.movements.manage',
-                ],
-                'retention' => [
-                    'title' => 'Retención',
-                    'group' => 'Negocio',
-                    'route' => 'admin.retention.page',
-                    'permission' => 'users.view',
-                ],
-                'referral_conversion' => [
-                    'title' => 'Referidos',
-                    'group' => 'Negocio',
-                    'route' => 'admin.referrals.page',
-                    'permission' => 'users.view',
-                ],
-                'notification_stats' => [
-                    'title' => 'Notificaciones',
-                    'group' => 'Negocio',
-                    'route' => 'admin.notifications-stats.page',
-                    'permission' => 'users.view',
-                ],
-                'outcomes' => [
-                    'title' => 'Marketplace y anti-trampa',
-                    'group' => 'Negocio',
-                    'route' => 'admin.outcomes.page',
-                    'permission' => 'marketplace.manage',
                 ],
                 'system_health' => [
                     'title' => 'Salud del sistema',

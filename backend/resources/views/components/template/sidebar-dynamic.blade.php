@@ -67,8 +67,18 @@
                     <li class="nav-header sidebar-favorites-divider"></li>
                 @endif
 
-                {{-- Menú dinámico basado en permisos --}}
+                {{-- Menú dinámico basado en permisos. Los menús raíz llevan una 'section'
+                     (Juegos, Dinero, Cuenta y negocio, Administración): el encabezado solo
+                     sale si el usuario ve más de una sección y solo al cambiar de sección. --}}
+                @php
+                    $previousSection = null;
+                    $showSectionHeaders = collect($menuItems)->pluck('section')->filter()->unique()->count() > 1;
+                @endphp
                 @foreach($menuItems as $key => $item)
+                    @if($showSectionHeaders && !empty($item['section']) && $item['section'] !== $previousSection)
+                        <li class="nav-header sidebar-section-header">{{ $item['section'] }}</li>
+                        @php $previousSection = $item['section']; @endphp
+                    @endif
                     @if(isset($item['submenu']))
                         {{-- Menú con submenús --}}
                         @php
@@ -299,6 +309,16 @@
         padding: 0.25rem 0.9rem 0.25rem 0.25rem;
     }
 
+    /* Encabezado de sección de la raíz del sidebar (Juegos, Dinero, ...): un nivel por
+       encima del grupo de submenú, así que algo más marcado. El padding-top de AdminLTE
+       para .nav-header que no es el primero se mantiene a propósito: separa las secciones. */
+    .sidebar-section-header {
+        font-size: 0.65rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase;
+        color: rgba(255,255,255,0.45);
+        padding: 1rem 1rem 0.25rem !important;
+    }
+    [data-theme="light"] .sidebar-section-header { color: #8792ad !important; }
+
     /* Separador de grupo dentro de un submenú largo (ej. "Sistema": Operación
        vs Monitoreo) — más discreto que .sidebar-favorites-header porque vive
        anidado, no compite con el título del padre.
@@ -464,6 +484,9 @@
         var term = filterInput.value.trim().toLowerCase();
         var topLevelItems = menuTree.querySelectorAll(':scope > li.nav-item');
         var anyVisible = false;
+
+        // Los encabezados de sección solo tienen sentido con el árbol completo.
+        menuTree.querySelectorAll(':scope > li.sidebar-section-header').forEach(function (h) { h.hidden = !!term; });
 
         topLevelItems.forEach(function (li) {
             if (!term) {
