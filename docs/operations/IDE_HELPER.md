@@ -21,10 +21,10 @@ php artisan ide-helper:meta
 php artisan ide-helper:models --nowrite
 ```
 
-Si usas el Compose local de la raíz, el servicio Laravel se llama `backend`:
+Con los Compose locales de `backend/` (`docker-compose.hybrid.yml` o `docker-compose.dev.yml`), el servicio Laravel se llama `php`:
 
 ```bash
-docker compose -f docker-compose.dev.yml exec backend php artisan ide-helper:generate
+cd backend && docker compose -f docker-compose.hybrid.yml --env-file .env.dev exec php php artisan ide-helper:generate
 ```
 
 Comprueba los nombres de servicios del Compose que estés usando antes de ejecutar comandos en contenedores. El stack productivo está en `backend/docker-compose.prod.yml` y tiene servicios distintos.

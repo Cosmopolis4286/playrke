@@ -39,7 +39,7 @@ php artisan reverb:start
 php artisan queue:work
 ```
 
-Para el stack Docker local utiliza el Compose de la raíz: `docker compose -f docker-compose.dev.yml up -d --build`.
+Para el stack Docker local, desde `backend/`: `docker compose -f docker-compose.hybrid.yml --env-file .env.dev up -d --build` y `pnpm run dev` en otra terminal (Vite en tu equipo). Para tener todo dentro de contenedores usa `docker-compose.dev.yml` de la misma carpeta.
 
 ## Variables relevantes
 

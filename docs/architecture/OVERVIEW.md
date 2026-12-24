@@ -14,7 +14,7 @@ PlayRKE es una aplicación Laravel modular con una UI principal Inertia/Vue. El 
 | Workspace JS | pnpm 10.25 | raíz + `backend/` | `pnpm-workspace.yaml` incluye solo backend |
 | CI | GitHub Actions | `.github/workflows/ci.yml` | Pipeline mantenido |
 | Producción | Docker Compose | `backend/docker-compose.prod.yml` | Stack productivo |
-| Desarrollo Docker | Docker Compose | `docker-compose.dev.yml` | Entorno local |
+| Desarrollo Docker | Docker Compose | `backend/docker-compose.hybrid.yml`, `backend/docker-compose.dev.yml` | Entorno local |
 
 La raíz `package.json` y `pnpm-workspace.yaml` incluyen únicamente `backend`. El Nuxt se instala desde `frontend/` con su propio gestor de paquetes. No describir ambos frontends como una única aplicación integrada ni asumir que el Nuxt se compila en CI.
 

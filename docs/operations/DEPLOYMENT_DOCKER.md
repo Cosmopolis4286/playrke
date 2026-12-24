@@ -2,7 +2,7 @@
 
 Esta guía corresponde exclusivamente al stack de producción ubicado en backend/docker-compose.prod.yml.
 
-> **Importante:** el único Compose de producción mantenido es `backend/docker-compose.prod.yml`. El archivo `docker-compose.dev.yml` de la raíz es exclusivamente para desarrollo local.
+> **Importante:** el único Compose de producción mantenido es `backend/docker-compose.prod.yml`. Para desarrollo local usa `backend/docker-compose.hybrid.yml` (Vite en tu equipo) o `backend/docker-compose.dev.yml` (todo en contenedores); ambos con `backend/Dockerfile.dev`. El `docker-compose.dev.yml` de la raíz y `backend/Dockerfile` se eliminaron: eran un stack heredado que ya no podía construirse.
 
 ## Arquitectura
 

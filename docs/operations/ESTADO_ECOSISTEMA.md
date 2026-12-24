@@ -9,7 +9,7 @@
 - **Frontend separado:** Nuxt 4 en `frontend/`. El código existe, pero `pnpm-workspace.yaml` excluye ese paquete; el foco del flujo de trabajo actual está en Inertia.
 - **Workspace:** la raíz `package.json` declara npm workspaces para backend/frontend, mientras que pnpm incluye solo backend. Esta diferencia debe resolverse antes de integrar Nuxt a CI/build.
 - **CI:** GitHub Actions, `.github/workflows/ci.yml`.
-- **Producción:** `backend/docker-compose.prod.yml`; desarrollo local: `docker-compose.dev.yml`.
+- **Producción:** `backend/docker-compose.prod.yml`; desarrollo local: `backend/docker-compose.hybrid.yml` o `backend/docker-compose.dev.yml`.
 
 ## Persistencia y tiempo real
 
