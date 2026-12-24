@@ -11,6 +11,7 @@ use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
+use App\Domains\Games\Stop\Services\StopHealth;
 use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
 use App\Http\Controllers\Controller;
@@ -45,6 +46,12 @@ final class StopGameController extends Controller
         $this->games->cancel($game);
 
         return response()->json(['success' => true]);
+    }
+
+    /** Salud de Stop para el panel de administración. */
+    public function health(StopHealth $health) : JsonResponse
+    {
+        return response()->json(['success' => true] + $health->snapshot());
     }
 
     public function join(Request $request) : JsonResponse

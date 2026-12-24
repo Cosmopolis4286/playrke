@@ -44,6 +44,7 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
 
     // Moderación del diccionario (admin)
     Route::middleware('role:admin,superadmin')->prefix('admin')->name('admin.')->group(function() {
+        Route::get('/health', [StopGameController::class, 'health'])->name('health');
         Route::get('/words', [StopWordController::class, 'queue'])->name('words');
         Route::put('/words/{wordId}', [StopWordController::class, 'moderate'])->name('words.moderate');
     });
