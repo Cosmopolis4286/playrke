@@ -152,6 +152,20 @@ class StopWordVotingTest extends TestCase
         $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])->assertOk();
     }
 
+    #[Test]
+    public function the_state_only_carries_my_votes_for_the_words_of_the_current_review() : void
+    {
+        $gameId = StopRound::firstOrFail()->game_id;
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk();
+        // Un voto antiguo sobre otra palabra que ya no está en la revisión no debe viajar en el estado.
+        $old = StopWord::create(['category_id' => StopCategory::first()->id, 'locale' => 'en', 'letter' => 'Z', 'word' => 'zzold', 'status' => 'pending']);
+        \App\Domains\Games\Stop\Models\StopWordVote::create(['word_id' => $old->id, 'user_id' => $this->voterA->id, 'vote' => 'reject']);
+
+        $votes = $this->actingAs($this->voterA)->getJson(route('stop.games.show', $gameId))->json('my_votes');
+
+        $this->assertSame([$this->wordId => 'approve'], $votes);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private function playRoundWithUnknownWord() : void

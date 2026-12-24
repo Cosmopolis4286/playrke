@@ -94,9 +94,12 @@ final class StopStatePresenter
             $snapshot['my_answers'] = (object) StopAnswer::query()
                 ->where(['round_id' => $round->id, 'user_id' => $userId])->pluck('raw', 'category_id')->all();
 
-            $snapshot['my_votes'] = (object) StopWordVote::query()->where('user_id', $userId)->pluck('vote', 'word_id')->all();
-
             if ($round->status === StopRoundStatus::CLOSED->value) {
+                // Solo los votos sobre las palabras de esta revisión (no todo el historial del jugador).
+                $wordIds = array_values($this->pendingWordIds($round, $this->roomLocale($round)));
+                $snapshot['my_votes'] = (object) ($wordIds === [] ? [] : StopWordVote::query()
+                    ->where('user_id', $userId)->whereIn('word_id', $wordIds)->pluck('vote', 'word_id')->all());
+
                 $totals = StopAnswer::query()->where('round_id', $round->id)->selectRaw('user_id, SUM(points) as pts')->groupBy('user_id')->pluck('pts', 'user_id')
                     ->map(fn ($v) => (int) $v)->all();
                 if ($round->stopped_by_user_id) {
