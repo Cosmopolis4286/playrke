@@ -249,6 +249,7 @@ services:
       - "traefik.http.routers.reverb.entrypoints=websecure"
       - "traefik.http.routers.reverb.tls.certresolver=letsencrypt"
       - "traefik.http.services.reverb.loadbalancer.server.port=8080"
+      - "autoheal=true"
     depends_on:
       mysql:
         condition: service_healthy
@@ -258,6 +259,12 @@ services:
         condition: service_healthy
     networks:
       - playrke_network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     logging: *default-logging
 
@@ -284,6 +291,18 @@ services:
         condition: service_healthy
     networks:
       - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    # Healthcheck de latido: un worker colgado (vivo pero sin procesar) sale como unhealthy; `docker compose up --wait`
+    # del deploy falla si no llega a healthy. Para que Docker lo reinicie solo, ver el servicio opcional `autoheal`.
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=700"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
     restart: unless-stopped
     logging: *default-logging
 
@@ -312,6 +331,18 @@ services:
         condition: service_healthy
     networks:
       - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    # Healthcheck de latido: un worker colgado (vivo pero sin procesar) sale como unhealthy; `docker compose up --wait`
+    # del deploy falla si no llega a healthy. Para que Docker lo reinicie solo, ver el servicio opcional `autoheal`.
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=6000"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
     restart: unless-stopped
     logging: *default-logging
 
@@ -335,6 +366,18 @@ services:
         condition: service_healthy
     networks:
       - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    # Healthcheck de latido: un worker colgado (vivo pero sin procesar) sale como unhealthy; `docker compose up --wait`
+    # del deploy falla si no llega a healthy. Para que Docker lo reinicie solo, ver el servicio opcional `autoheal`.
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=200"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
     restart: unless-stopped
     logging: *default-logging
 
@@ -359,8 +402,33 @@ services:
         condition: service_healthy
     networks:
       - playrke_network
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "scheduler", "--max-age=180"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 120s
+    labels:
+      autoheal: "true"
     restart: unless-stopped
     logging: *default-logging
+
+  # ─── Autoheal (OPCIONAL) — reinicia los contenedores marcados `autoheal=true` cuando quedan unhealthy ───────────
+  # Docker por sí solo NO reinicia un contenedor unhealthy (`restart:` solo actúa si el proceso sale). Este servicio
+  # está desactivado: actívalo con `docker compose --profile autoheal up -d autoheal`. OJO: monta el socket de Docker,
+  # que equivale a acceso root al servidor; úsalo solo si aceptas ese riesgo (ver docs/operations/DEPLOYMENT_DOCKER.md).
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    container_name: playrke_autoheal
+    profiles: ["autoheal"]
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "30"
+      AUTOHEAL_START_PERIOD: "120"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    logging: *default-logging
+    restart: unless-stopped
 
 volumes:
   postgres_data:

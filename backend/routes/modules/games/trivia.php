@@ -66,7 +66,7 @@ Route::prefix('trivia-questions')->name('trivia-questions.')->middleware(['auth'
 // ====================================
 Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verified', 'role:player'])->group(function() {
     // Unirse a sala (nuevo sistema — solo players)
-    Route::post('/room/{id}/join', [TriviaGameController::class, 'join'])->name('join');
+    Route::post('/room/{id}/join', [TriviaGameController::class, 'join'])->middleware('throttle:trivia-join')->name('join');
 
     // Enviar respuesta durante una partida activa
     Route::post('/game/{gameId}/answer', [TriviaAnswerController::class, 'store'])->middleware('throttle:trivia-answer')->name('game.answer');

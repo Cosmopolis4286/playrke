@@ -40,6 +40,13 @@ if (! function_exists('schedule_dynamic')) {
     }
 }
 
+// Latido del scheduler para el healthcheck de Docker (ops:health scheduler). Va aparte de schedule_dynamic: no debe
+// poder desactivarse desde el panel, o el contenedor se marcaría no saludable.
+Schedule::command('ops:scheduler-heartbeat')
+    ->everyMinute()
+    ->runInBackground()
+    ->withoutOverlapping(5);
+
 schedule_dynamic('check:expired-bingo-rooms', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('bingo:start-pending-draws', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('bingo:handle-pending-payments-at-start', fn (Event $e) => $e->everyMinute());
