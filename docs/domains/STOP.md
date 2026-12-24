@@ -166,3 +166,9 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 
 - **Letra y categorías juntas:** al iniciar una ronda se elige primero una letra con cobertura: solo cuentan las categorías con al menos `STOP_MIN_WORDS_PER_LETTER` (2) palabras aprobadas para esa letra en el idioma de la sala. Con el diccionario base, ninguna ronda sale sin palabras posibles. Si el diccionario aún no alcanza para ninguna letra (p. ej. uno vacío), cae al sorteo libre.
 - **Frontend:** `useStopGame` tiene pruebas de Vitest (carga, guardado con debounce, STOP, eventos de websocket, votos, resincronización y limpieza al desmontar).
+
+## Informe de balance
+
+`php artisan stop:report [--days=30] [--json]` resume las partidas terminadas: partidas y jugadores, rondas con ¡STOP! (tasa, tiempo medio, bonus/penalización), calidad de las respuestas (casillas rellenas, % desconocidas e inválidas, por razón), reparto de puntos de las válidas, tablas por letra y por categoría, las palabras desconocidas más escritas (candidatas al diccionario) y el estado del diccionario por idioma. Con ≥20 partidas terminadas añade alertas (muchas palabras fuera del diccionario, pocas casillas rellenas, nadie usa ¡STOP!, demasiadas penalizaciones, letras con diccionario corto, cola de moderación grande). Los umbrales son iniciales: ajústalos con datos reales.
+
+El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las palabras de la revisión actual.
