@@ -1,0 +1,7 @@
+granada
+higo
+limón
+manzana
+naranja
+pera
+uva
