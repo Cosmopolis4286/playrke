@@ -189,6 +189,26 @@ class SidebarMenuService
             ],
         ],
 
+        // Stop (Basta): apagado por defecto (STOP_ENABLED); generateMenu() lo oculta mientras
+        // esté apagado. Jugar es para cualquier usuario autenticado; la moderación, para admin.
+        'games_stop' => [
+            'title' => 'Stop',
+            'icon' => 'fas fa-stopwatch',
+            'permission' => null,
+            'submenu' => [
+                'stop_play' => [
+                    'title' => 'Jugar',
+                    'route' => 'stop.index',
+                    'permission' => null,
+                ],
+                'stop_moderation' => [
+                    'title' => 'Moderar palabras',
+                    'route' => 'stop.admin.words',
+                    'permission' => 'games.manage',
+                ],
+            ],
+        ],
+
         // ── Mi Cuenta: perfil propio según el rol (subsidiary/commerce/
         // seller), separado de "Negocio" (gestión de red de terceros) —
         // antes ambos vivían mezclados en un solo submenú de 10 items sin
@@ -555,6 +575,7 @@ class SidebarMenuService
             : $user->getAllPermissionNames();
 
         return collect($this->menuStructure)
+            ->reject(fn ($item, $key) => $key === 'games_stop' && ! config('stop.enabled'))
             ->map(function($item, $parentKey) use ($userRoles, $userPermissions) {
                 // Filtrar submenús antes de decidir si mostrar el padre
                 if (isset($item['submenu'])) {

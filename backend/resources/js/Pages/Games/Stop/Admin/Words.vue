@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { stopApi } from '@js/composables/games/stop/stopApi'
+import StopPage from '@js/Components/games/Stop/StopPage.vue'
+import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 
 interface PendingWord { id: string; word: string; locale: string; letter: string; category: string; approvals: number; rejections: number }
 
@@ -19,34 +21,34 @@ async function decide(id: string, status: 'approved' | 'rejected'): Promise<void
 
 <template>
   <Head title="Stop · Moderación" />
-  <div class="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+  <StopPage width="medium">
     <h1 class="text-2xl font-bold">
-      Stop · Palabras por revisar
+      Palabras por revisar
     </h1>
-    <p v-if="error" role="alert" class="rounded bg-red-100 p-3 text-red-800">
+    <p v-if="error" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ error }}
     </p>
-    <p v-if="list.length === 0" class="text-gray-600">
+    <StopPanel v-if="list.length === 0">
       No hay palabras pendientes.
-    </p>
-    <ul class="flex flex-col gap-2">
-      <li v-for="w in list" :key="w.id" class="flex flex-wrap items-center justify-between gap-2 rounded border p-3">
+    </StopPanel>
+    <StopPanel v-for="w in list" :key="w.id">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <strong>{{ w.word }}</strong>
-          <span class="ml-2 text-sm text-gray-600">{{ w.category }} · {{ w.locale.toUpperCase() }} · letra {{ w.letter }}</span>
+          <strong class="text-lg">{{ w.word }}</strong>
+          <span class="ml-2 text-sm text-amber-100/70">{{ w.category }} · {{ w.locale.toUpperCase() }} · letra {{ w.letter }}</span>
           <div class="text-sm">
             👍 {{ w.approvals }} · 👎 {{ w.rejections }}
           </div>
         </div>
         <div class="flex gap-2">
-          <button class="rounded bg-green-600 px-3 py-1 text-white" @click="decide(w.id, 'approved')">
+          <button class="rounded-lg bg-green-500 px-3 py-2 font-bold text-[#0b2a14]" @click="decide(w.id, 'approved')">
             Aprobar
           </button>
-          <button class="rounded bg-red-600 px-3 py-1 text-white" @click="decide(w.id, 'rejected')">
+          <button class="rounded-lg bg-red-600 px-3 py-2 font-bold text-white" @click="decide(w.id, 'rejected')">
             Rechazar
           </button>
         </div>
-      </li>
-    </ul>
-  </div>
+      </div>
+    </StopPanel>
+  </StopPage>
 </template>

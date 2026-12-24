@@ -88,6 +88,20 @@ class SidebarMenuTest extends TestCase
         $this->assertSame('system', $menu->keys()->first());
     }
 
+    public function test_stop_menu_is_hidden_until_the_game_is_enabled() : void
+    {
+        $user = $this->makeSuperadmin();
+        $this->actingAs($user);
+
+        config(['stop.enabled' => false]);
+        $this->assertFalse(app(SidebarMenuService::class)->generateMenu()->has('games_stop'));
+
+        config(['stop.enabled' => true]);
+        $menu = app(SidebarMenuService::class)->generateMenu();
+        $this->assertTrue($menu->has('games_stop'));
+        $this->assertContains('stop.index', array_column($menu['games_stop']['submenu'], 'route'));
+    }
+
     public function test_user_can_favorite_and_unfavorite_a_menu_item() : void
     {
         $user = $this->makeSuperadmin();
