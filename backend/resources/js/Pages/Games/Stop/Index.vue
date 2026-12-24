@@ -35,7 +35,6 @@ async function create(): Promise<void> {
   error.value = null
   const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value })
   if (res.ok && res.data.game_id) {
-    await stopApi.join(res.data.code ?? '')
     busy.value = false
     router.visit(`/stop/play/${res.data.game_id}`)
   } else {

@@ -15,6 +15,9 @@ return [
     // Cola de los jobs de cierre/avance de ronda (null = la por defecto).
     'queue' => env('STOP_QUEUE'),
 
+    // Minutos que una sala puede esperar jugadores antes de cancelarse (stop:sweep).
+    'waiting_ttl_minutes' => (int) env('STOP_WAITING_TTL_MINUTES', 60),
+
     // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
     'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
 

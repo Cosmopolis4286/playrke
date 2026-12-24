@@ -24,21 +24,57 @@ final class StopAnswerValidator
     /** @return array{status: StopAnswerStatus, reason: ?string} */
     public function validate(string $letter, string $categoryId, string $normalized, ?string $locale = null) : array
     {
+        return $this->validateMany($letter, [['category_id' => $categoryId, 'normalized' => $normalized]], $locale)[0];
+    }
+
+    /**
+     * Valida varias respuestas de una ronda con una sola consulta al diccionario.
+     *
+     * @param list<array{category_id: string, normalized: string}> $items
+     *
+     * @return array<int, array{status: StopAnswerStatus, reason: ?string}> mismas posiciones que $items
+     */
+    public function validateMany(string $letter, array $items, ?string $locale = null) : array
+    {
+        $locale ??= (string) config('stop.default_locale');
+        $upper = mb_strtoupper($letter, 'UTF-8');
+
+        $candidates = array_values(array_filter($items, fn (array $i) => $i['normalized'] !== '' && StopWordNormalizer::firstLetter($i['normalized']) === $upper));
+        $known = [];
+        if ($candidates !== []) {
+            StopWord::query()->where('locale', $locale)
+                ->whereIn('category_id', array_unique(array_column($candidates, 'category_id')))
+                ->whereIn('word', array_unique(array_column($candidates, 'normalized')))
+                ->get(['category_id', 'word', 'status'])
+                ->each(function(StopWord $w) use (&$known) : void {
+                    $known[$w->category_id . '|' . $w->word] = $w->status;
+                });
+        }
+
+        $results = [];
+        foreach ($items as $index => $item) {
+            $results[$index] = $this->decide($upper, $item['normalized'], $known[$item['category_id'] . '|' . $item['normalized']] ?? null);
+        }
+
+        return $results;
+    }
+
+    /** @return array{status: StopAnswerStatus, reason: ?string} */
+    private function decide(string $upperLetter, string $normalized, ?string $dictionaryStatus) : array
+    {
         if ($normalized === '') {
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_EMPTY];
         }
 
-        if (StopWordNormalizer::firstLetter($normalized) !== mb_strtoupper($letter, 'UTF-8')) {
+        if (StopWordNormalizer::firstLetter($normalized) !== $upperLetter) {
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_WRONG_LETTER];
         }
 
-        $word = StopWord::query()->where('category_id', $categoryId)->where('locale', $locale ?? config('stop.default_locale'))->where('word', $normalized)->first(['status']);
-
-        if ($word?->status === 'approved') {
+        if ($dictionaryStatus === 'approved') {
             return ['status' => StopAnswerStatus::VALID, 'reason' => null];
         }
 
-        if ($word?->status === 'rejected') {
+        if ($dictionaryStatus === 'rejected') {
             return ['status' => StopAnswerStatus::INVALID, 'reason' => self::REASON_REJECTED_WORD];
         }
 

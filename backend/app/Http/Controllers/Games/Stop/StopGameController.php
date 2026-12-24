@@ -16,12 +16,14 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 
 /** Salas y partidas de Stop: crear, entrar por código, empezar y consultar el estado. */
 final class StopGameController extends Controller
 {
+    private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
     public function __construct(
         private readonly StopGameService $games,
         private readonly StopGameRunner $runner,
@@ -90,7 +92,7 @@ final class StopGameController extends Controller
         ]);
 
         $room = StopRoom::create([
-            'code' => strtoupper(Str::random(8)),
+            'code' => $this->newCode(),
             'title' => $data['title'],
             'host_id' => Auth::id(),
             'locale' => $data['locale'] ?? config('stop.default_locale'),
@@ -103,7 +105,25 @@ final class StopGameController extends Controller
             'hard_letters' => (bool) ($data['hard_letters'] ?? false),
         ]);
         $game = $this->games->createGame($room);
+        // El anfitrión entra en la misma petición: una sala nunca queda sin su anfitrión jugando.
+        $this->games->join($game, (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id, 'code' => $room->code], 201);
+    }
+
+    /** Código de sala sin caracteres ambiguos (0/O, 1/I); reintenta si ya existe. */
+    private function newCode() : string
+    {
+        for ($i = 0; $i < 10; $i++) {
+            $code = '';
+            for ($c = 0; $c < 8; $c++) {
+                $code .= self::CODE_ALPHABET[random_int(0, strlen(self::CODE_ALPHABET) - 1)];
+            }
+            if (! StopRoom::withTrashed()->where('code', $code)->exists()) {
+                return $code;
+            }
+        }
+
+        throw new RuntimeException('No se pudo generar un código de sala único.');
     }
 }

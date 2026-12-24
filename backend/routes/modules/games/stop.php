@@ -20,8 +20,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::get('/play/{gameId}', [StopPageController::class, 'play'])->name('play');
 
     // Crear sala: solo admin/superadmin, como en Trivia.
-    Route::post('/games', [StopGameController::class, 'store'])->middleware('role:admin,superadmin')->name('games.store');
-    Route::post('/join', [StopGameController::class, 'join'])->name('games.join');
+    Route::post('/games', [StopGameController::class, 'store'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.store');
+    Route::post('/join', [StopGameController::class, 'join'])->middleware('throttle:stop-join')->name('games.join');
     Route::get('/games/{gameId}', [StopGameController::class, 'show'])->name('games.show');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
 
