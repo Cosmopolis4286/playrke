@@ -1,40 +1,56 @@
-# ── Stage 1: Dependencias ─────────────────────────────────────────────────────
-FROM php:8.4-fpm-alpine AS deps
+# ── Etapa 1: vendor (Composer) ────────────────────────────────────────────────
+# Solo descarga dependencias: no necesita compilar extensiones de PHP (antes esta etapa las compilaba enteras, un
+# 2.º build de gd/intl/gmp/... solo para correr composer). --ignore-platform-reqs es seguro porque el autoloader y
+# platform_check.php se regeneran abajo, en la imagen final, que si tiene las extensiones reales.
+FROM composer:2 AS vendor
 
-RUN apk add --no-cache \
-    git curl zip unzip \
-    libpng-dev libzip-dev oniguruma-dev icu-dev \
-    freetype-dev libjpeg-turbo-dev libwebp-dev \
-    postgresql-dev postgresql-libs \
-    libxml2-dev libxslt-dev readline-dev sqlite-dev \
-    nodejs npm \
-    gmp-dev
+WORKDIR /app
 
-RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
- && docker-php-ext-install \
-    pdo_mysql pdo_pgsql mbstring exif pcntl bcmath \
-    gd zip intl opcache pdo_sqlite xsl xml xmlwriter simplexml gmp
+COPY backend/composer.json backend/composer.lock ./
+RUN --mount=type=cache,target=/tmp/composer-cache \
+    COMPOSER_CACHE_DIR=/tmp/composer-cache \
+    composer install --no-dev --no-scripts --no-autoloader --prefer-dist --ignore-platform-reqs --no-progress
 
-RUN apk add --no-cache $PHPIZE_DEPS \
- && pecl install redis \
- && docker-php-ext-enable redis \
- && apk del $PHPIZE_DEPS
+# ── Etapa 2: assets (Vite) ────────────────────────────────────────────────────
+# Etapa propia con Node: la imagen final ya no instala ni borra nodejs/npm, y como solo copia lo que Vite necesita,
+# un cambio en PHP no vuelve a compilar el frontend (ni al reves). Vite no usa vendor/ ni app/.
+FROM node:22-alpine AS assets
 
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 RUN npm install -g pnpm@10.25.0
-
-WORKDIR /workspace/backend
-
-COPY backend/composer.json backend/composer.lock* ./
-RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
 
 WORKDIR /workspace
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json backend/package.json
-RUN pnpm install --frozen-lockfile --filter ./backend... \
- && pnpm store prune
+RUN --mount=type=cache,target=/pnpm-store \
+    pnpm install --frozen-lockfile --filter ./backend... --store-dir /pnpm-store
 
-# ── Stage 2: Producción ────────────────────────────────────────────────────────
+WORKDIR /workspace/backend
+COPY backend/vite.config.ts backend/tsconfig.json backend/tailwind.config.js backend/postcss.config.js ./
+COPY backend/resources ./resources
+
+# La configuracion publica del frontend se inyecta en build time.
+# Nunca pasar secretos privados como VITE_*: estas variables quedan en los assets.
+ARG VITE_API_URL
+ARG VITE_APP_NAME=PlayRKE
+ARG VITE_REVERB_APP_KEY
+ARG VITE_REVERB_HOST
+ARG VITE_REVERB_PORT=443
+ARG VITE_REVERB_SCHEME=https
+ARG VITE_TURNSTILE_SITE_KEY
+ENV VITE_API_URL=${VITE_API_URL} \
+    VITE_APP_NAME=${VITE_APP_NAME} \
+    VITE_REVERB_APP_KEY=${VITE_REVERB_APP_KEY} \
+    VITE_REVERB_HOST=${VITE_REVERB_HOST} \
+    VITE_REVERB_PORT=${VITE_REVERB_PORT} \
+    VITE_REVERB_SCHEME=${VITE_REVERB_SCHEME} \
+    VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
+
+# Antes, sin VITE_API_URL el build se saltaba y la imagen salia sin frontend; ahora falla a la vista.
+RUN [ -n "$VITE_API_URL" ] || { echo "VITE_API_URL es obligatorio para compilar el frontend" >&2; exit 1; } \
+ && pnpm run build \
+ && test -f public/build/manifest.json
+
+# ── Etapa 3: runtime de producción ────────────────────────────────────────────────────────
 FROM php:8.4-fpm-alpine AS production
 
 LABEL maintainer="PlayRKE Team"
@@ -80,6 +96,14 @@ RUN apk add --no-cache --virtual .build-deps \
  && docker-php-ext-enable uv \
  && apk del .build-deps $PHPIZE_DEPS
 
+# Humo del build: si a una extension le falta una libreria de runtime, PHP solo avisa al arrancar y la extension no
+# carga; mejor que el build falle aqui que descubrirlo en produccion.
+RUN php -r 'foreach (["pdo_mysql","pdo_pgsql","pdo_sqlite","mbstring","exif","pcntl","bcmath","gd","zip","intl","Zend OPcache","xsl","xml","gmp","redis","uv"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "Falta la extension $e\n"); exit(1); } }'
+
+# Limites de PHP (leen PHP_MEMORY_LIMIT, PHP_UPLOAD_MAX_FILESIZE... del entorno) y endurecimiento de produccion.
+COPY backend/docker/php/app.ini /usr/local/etc/php/conf.d/zz-app.ini
+COPY backend/docker/php/prod.ini /usr/local/etc/php/conf.d/zz-prod.ini
+
 # OPcache agresivo para prod
 RUN { \
         echo "opcache.memory_consumption=256"; \
@@ -87,7 +111,6 @@ RUN { \
         echo "opcache.max_accelerated_files=20000"; \
         echo "opcache.validate_timestamps=0"; \
         echo "opcache.revalidate_freq=0"; \
-        echo "opcache.fast_shutdown=1"; \
         echo "opcache.enable_cli=1"; \
     } > /usr/local/etc/php/conf.d/opcache.ini
 
@@ -133,45 +156,22 @@ RUN mkdir -p /etc/supervisor/conf.d \
     } > /etc/supervisor/conf.d/supervisor.conf \
  && mkdir -p /var/log/supervisor
 
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /workspace/backend
 
-COPY --from=deps /workspace/backend/vendor ./vendor
-COPY --from=deps /workspace/node_modules /workspace/node_modules
-COPY --from=deps /workspace/backend/node_modules ./node_modules
+COPY --from=vendor /app/vendor ./vendor
 COPY --chown=www-data:www-data backend/ .
+COPY --from=assets --chown=www-data:www-data /workspace/backend/public/build ./public/build
 
 RUN composer dump-autoload --no-scripts --optimize --classmap-authoritative --apcu
 
 
-# La configuración pública del frontend se inyecta en build time.
-# Nunca pasar secretos privados como VITE_*: estas variables quedan en los assets.
-ARG VITE_API_URL
-ARG VITE_APP_NAME=PlayRKE
-ARG VITE_REVERB_APP_KEY
-ARG VITE_REVERB_HOST
-ARG VITE_REVERB_PORT=443
-ARG VITE_REVERB_SCHEME=https
-ARG VITE_TURNSTILE_SITE_KEY
-ENV VITE_API_URL=${VITE_API_URL} \
-    VITE_APP_NAME=${VITE_APP_NAME} \
-    VITE_REVERB_APP_KEY=${VITE_REVERB_APP_KEY} \
-    VITE_REVERB_HOST=${VITE_REVERB_HOST} \
-    VITE_REVERB_PORT=${VITE_REVERB_PORT} \
-    VITE_REVERB_SCHEME=${VITE_REVERB_SCHEME} \
-    VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
-
-RUN apk add --no-cache nodejs npm \
- && if [ -f package.json ] && grep -q '"build"' package.json && [ -n "$VITE_API_URL" ]; then \
-        npm install -g pnpm@10.25.0 && pnpm run build; \
-    fi \
- && rm -rf node_modules /workspace/node_modules \
- && apk del nodejs npm
-
 # La caché de Laravel se genera en runtime, después de cargar .env.prod.
+# Respaldo de limpieza: lo pesado (tests, docs, dump.rdb...) ya no entra en la imagen gracias al .dockerignore de la
+# raíz; un rm en una capa posterior no devuelve el espacio de la capa donde se copió.
 RUN rm -rf \
-    .git tests docs \
+    .git tests docs docker \
     docker-compose.*.yml Dockerfile* .dockerignore \
     .env.example .gitignore \
     .phpunit.cache .php-cs-fixer.cache .phpstan.cache \

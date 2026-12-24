@@ -121,3 +121,15 @@ storage/framework/views/*
 !storage/framework/sessions/.gitkeep
 !storage/framework/views/.gitkeep
 !storage/logs/.gitkeep
+
+# ── Contexto de build ligero (Dockerfile.dev / hybrid / dev) ──
+# El contexto de ~116 MB tardaba ~3 min en enviarse al daemon desde Windows: storage/ (logs, caches, subidas,
+# pruebas), public/build y los volcados de Redis no hacen falta en la imagen (storage va en un volumen con nombre,
+# public se monta como bind). Se conservan los .gitignore/.gitkeep para mantener la estructura de carpetas.
+storage/**
+!storage/**/.gitignore
+!storage/**/.gitkeep
+public/build
+*.rdb
+.pnpm-store
+**/.DS_Store

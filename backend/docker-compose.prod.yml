@@ -121,6 +121,9 @@ services:
       MYSQL_DATABASE: ${DB_DATABASE}
       MYSQL_USER: ${DB_USERNAME}
       MYSQL_PASSWORD: ${DB_PASSWORD}
+    # El buffer pool es la palanca de rendimiento nº 1 de MySQL (datos e indices en RAM). El valor por defecto de MySQL
+    # (128M) es el que ya se usaba; con RAM de sobra subelo en .env.prod (regla: 50-70 % de la RAM que le dejes a MySQL).
+    command: ["--innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-128M}"]
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -142,6 +145,8 @@ services:
       POSTGRES_DB: ${DB_TRIVIA_DATABASE}
       POSTGRES_USER: ${DB_TRIVIA_USERNAME}
       POSTGRES_PASSWORD: ${DB_TRIVIA_PASSWORD}
+    # shared_buffers: cache de PostgreSQL. 128MB es su valor por defecto (el que ya se usaba); regla: ~25 % de la RAM.
+    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
