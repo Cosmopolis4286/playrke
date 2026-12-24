@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Games\Stop\Services;
 
 use App\Domains\Games\Stop\Enums\StopAnswerStatus;
+use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Models\StopAnswer;
 use App\Domains\Games\Stop\Models\StopCategory;
@@ -88,7 +89,7 @@ final class StopStatePresenter
         $snapshot = [
             // El código solo lo ve el anfitrión: es lo que comparte para invitar a una sala privada.
             'room' => $room ? ['title' => $room->title, 'locale' => $room->locale, 'visibility' => $room->visibility, 'is_host' => $isHost, 'code' => $isHost ? $room->code : null] : null,
-            'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round],
+            'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round, 'rematch_game_id' => $game->status === StopGameStatus::FINISHED->value ? $game->openRematchId() : null],
             'standings' => $this->standings((string) $game->id),
             'server_now_ms' => $this->ms($now),
             'round' => $round ? $this->round($round) : null,

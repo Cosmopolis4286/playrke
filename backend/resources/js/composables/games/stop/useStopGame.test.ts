@@ -255,6 +255,19 @@ describe('useStopGame', () => {
     expect(api.show).toHaveBeenCalledTimes(1)
   })
 
+  it('la revancha llega por aviso y por el estado de la partida terminada', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'finished', current_round: 3, rematch_game_id: null } }) })
+    const g = await mountGame()
+    expect(g.rematchGameId.value).toBeNull()
+
+    handlers['.stop.rematch.ready']({ rematch_game_id: 'g2' })
+    expect(g.rematchGameId.value).toBe('g2')
+
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'finished', current_round: 3, rematch_game_id: 'g3' } }) })
+    await g.refresh()
+    expect(g.rematchGameId.value).toBe('g3')
+  })
+
   it('una partida cancelada por inactividad pasa a cancelada, no a terminada', async () => {
     const g = await mountGame()
     api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'cancelled', current_round: 2 } }) })

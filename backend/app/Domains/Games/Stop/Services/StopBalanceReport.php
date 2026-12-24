@@ -36,6 +36,8 @@ final class StopBalanceReport
             'cancelled_games' => StopGame::query()->where('status', StopGameStatus::CANCELLED->value)
                 ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->count(),
             'players' => 0, 'avg_players_per_game' => 0.0,
+            // Partidas terminadas cuyo anfitrión abrió revancha (indica si el juego engancha); solo recuentos.
+            'rematches' => $gameIds === [] ? 0 : StopGame::query()->whereIn('id', $gameIds)->whereNotNull('rematch_game_id')->count(),
             // Jugadores que abandonaron una partida en curso (solo el recuento, nunca quién).
             'players_left' => $gameIds === [] ? 0 : StopPlayer::query()->whereIn('game_id', $gameIds)->whereNotNull('left_at')->count(),
             'rounds' => ['closed' => 0, 'stopped_by_player' => 0, 'expired' => 0, 'stop_rate' => null, 'avg_stop_after_seconds' => null,

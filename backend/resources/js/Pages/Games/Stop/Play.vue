@@ -142,7 +142,16 @@ function medal(position: number | null): string {
           <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ t('play.pts', { n: s.total_score }) }}</strong>
         </li>
       </ol>
-      <a href="/stop" class="mt-4 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
+      <button v-if="g.rematchGameId.value && !iLeft" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
+        {{ t('play.joinRematch') }}
+      </button>
+      <button v-else-if="g.room.value?.is_host && !g.rematchGameId.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.startRematch">
+        {{ t('play.rematch') }}
+      </button>
+      <p v-else-if="!iLeft && !g.rematchGameId.value" class="mt-4 text-center text-sm text-amber-100/80" role="status">
+        {{ t('play.rematchWaiting') }}
+      </p>
+      <a href="/stop" class="mt-3 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
     </StopPanel>
 
     <!-- Ronda -->

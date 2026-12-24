@@ -48,7 +48,8 @@ const es: Dict = {
   'play.waitingHost': 'Esperando a que el anfitrión empiece la partida…',
   'play.cancelRoom': 'Cancelar sala', 'play.leaveRoom': 'Salir de la sala', 'play.passHostAndLeave': 'Pasar la sala a otro jugador y salir',
   'play.leaveGame': 'Salir de la partida', 'play.leaveGameConfirm': '¿Salir de la partida? Conservas tus puntos, pero ya no podrás responder.',
-  'play.youLeft': 'Saliste de esta partida: ya no puedes responder.', 'play.backToStop': 'Volver a Stop',
+  'play.youLeft': 'Saliste de esta partida: ya no puedes responder.',
+  'play.rematch': 'Pedir revancha', 'play.joinRematch': 'Unirse a la revancha', 'play.rematchWaiting': 'El anfitrión puede abrir una revancha con los mismos ajustes.', 'play.backToStop': 'Volver a Stop',
   'play.cancelled': 'Esta sala se canceló.',
   'play.stopWait': 'Podrás pulsar ¡STOP! en unos segundos.',
   'play.finalResults': 'Resultados finales',
@@ -80,7 +81,7 @@ const es: Dict = {
   'metrics.live': 'En vivo', 'metrics.playingGames': 'Partidas en juego', 'metrics.playersInPlay': 'Jugadores jugando', 'metrics.waitingRooms': 'Salas esperando',
   'metrics.stuck': 'Atascos', 'metrics.roundsNotClosed': 'Rondas sin cerrar', 'metrics.gamesNotAdvancing': 'Partidas sin avanzar', 'metrics.waitingNotCancelled': 'Salas sin cancelar',
   'metrics.closeLatency': 'Retraso al cerrar ronda (p95)', 'metrics.queue': 'Cola de jobs', 'metrics.pendingWords': 'Palabras pendientes', 'metrics.seconds': '{n} s',
-  'metrics.games': 'Partidas terminadas', 'metrics.cancelled': 'Canceladas', 'metrics.players': 'Jugadores', 'metrics.avgPlayers': 'Por partida', 'metrics.left': 'Abandonos en juego',
+  'metrics.games': 'Partidas terminadas', 'metrics.cancelled': 'Canceladas', 'metrics.players': 'Jugadores', 'metrics.avgPlayers': 'Por partida', 'metrics.left': 'Abandonos en juego', 'metrics.rematches': 'Revanchas',
   'metrics.rounds': 'Rondas', 'metrics.closedRounds': 'Cerradas', 'metrics.stopRate': 'Con ¡STOP!', 'metrics.stopAfter': 'Tiempo hasta ¡STOP!', 'metrics.penaltyRate': '¡STOP! penalizados',
   'metrics.answers': 'Respuestas', 'metrics.fillRate': 'Casillas rellenas', 'metrics.unknownRate': 'Desconocidas', 'metrics.invalidRate': 'Inválidas',
   'metrics.byStatus': 'Por estado', 'metrics.byReason': 'Por motivo', 'metrics.letters': 'Por letra', 'metrics.categories': 'Por categoría',
@@ -92,7 +93,8 @@ const es: Dict = {
   'err.stop': 'No se pudo pulsar ¡STOP!.',
   'err.vote': 'No se pudo registrar tu voto.',
   'err.start': 'No se pudo empezar la partida.',
-  'err.leave': 'No se pudo salir de la sala.'
+  'err.leave': 'No se pudo salir de la sala.',
+  'err.rematch': 'No se pudo abrir la revancha.'
 }
 
 const en: Dict = {
@@ -137,7 +139,8 @@ const en: Dict = {
   'play.waitingHost': 'Waiting for the host to start the game…',
   'play.cancelRoom': 'Cancel room', 'play.leaveRoom': 'Leave room', 'play.passHostAndLeave': 'Hand the room to another player and leave',
   'play.leaveGame': 'Leave game', 'play.leaveGameConfirm': 'Leave the game? You keep your points, but you can no longer answer.',
-  'play.youLeft': 'You left this game: you can no longer answer.', 'play.backToStop': 'Back to Stop',
+  'play.youLeft': 'You left this game: you can no longer answer.',
+  'play.rematch': 'Ask for a rematch', 'play.joinRematch': 'Join the rematch', 'play.rematchWaiting': 'The host can open a rematch with the same settings.', 'play.backToStop': 'Back to Stop',
   'play.cancelled': 'This room was cancelled.',
   'play.stopWait': 'You will be able to press STOP! in a few seconds.',
   'play.finalResults': 'Final results',
@@ -169,7 +172,7 @@ const en: Dict = {
   'metrics.live': 'Live', 'metrics.playingGames': 'Games in play', 'metrics.playersInPlay': 'Players playing', 'metrics.waitingRooms': 'Rooms waiting',
   'metrics.stuck': 'Stuck', 'metrics.roundsNotClosed': 'Rounds not closed', 'metrics.gamesNotAdvancing': 'Games not advancing', 'metrics.waitingNotCancelled': 'Rooms not cancelled',
   'metrics.closeLatency': 'Round close delay (p95)', 'metrics.queue': 'Job queue', 'metrics.pendingWords': 'Pending words', 'metrics.seconds': '{n} s',
-  'metrics.games': 'Finished games', 'metrics.cancelled': 'Cancelled', 'metrics.players': 'Players', 'metrics.avgPlayers': 'Per game', 'metrics.left': 'Left mid-game',
+  'metrics.games': 'Finished games', 'metrics.cancelled': 'Cancelled', 'metrics.players': 'Players', 'metrics.avgPlayers': 'Per game', 'metrics.left': 'Left mid-game', 'metrics.rematches': 'Rematches',
   'metrics.rounds': 'Rounds', 'metrics.closedRounds': 'Closed', 'metrics.stopRate': 'With STOP!', 'metrics.stopAfter': 'Time to STOP!', 'metrics.penaltyRate': 'Penalized STOP!',
   'metrics.answers': 'Answers', 'metrics.fillRate': 'Boxes filled', 'metrics.unknownRate': 'Unknown', 'metrics.invalidRate': 'Invalid',
   'metrics.byStatus': 'By status', 'metrics.byReason': 'By reason', 'metrics.letters': 'By letter', 'metrics.categories': 'By category',
@@ -181,7 +184,8 @@ const en: Dict = {
   'err.stop': 'Could not press STOP!.',
   'err.vote': 'Could not register your vote.',
   'err.start': 'Could not start the game.',
-  'err.leave': 'Could not leave the room.'
+  'err.leave': 'Could not leave the room.',
+  'err.rematch': 'Could not open the rematch.'
 }
 
 const DICTS: Record<string, Dict> = { es, en }

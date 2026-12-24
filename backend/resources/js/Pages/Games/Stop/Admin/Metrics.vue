@@ -173,7 +173,7 @@ async function load(next: number = days.value): Promise<void> {
       <h2 class="mb-2 font-bold">
         {{ t('metrics.games') }}
       </h2>
-      <dl class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div>
           <dt class="text-xs text-amber-100/70">
             {{ t('metrics.games') }}
@@ -207,6 +207,13 @@ async function load(next: number = days.value): Promise<void> {
             {{ t('metrics.left') }}
           </dt><dd class="text-xl font-black">
             {{ report.players_left }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-xs text-amber-100/70">
+            {{ t('metrics.rematches') }}
+          </dt><dd class="text-xl font-black">
+            {{ report.rematches }}
           </dd>
         </div>
       </dl>

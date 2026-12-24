@@ -107,6 +107,11 @@ final class StopException extends DomainException
         return new self('STOP_PLAYER_LEFT', 403);
     }
 
+    public static function rematchNotAvailable() : self
+    {
+        return new self('STOP_REMATCH_NOT_AVAILABLE', 409);
+    }
+
     public static function roomFull() : self
     {
         return new self('STOP_ROOM_FULL', 409);
