@@ -2,17 +2,17 @@
 
 namespace Tests\Feature\Games\Bingo;
 
+use App\Domains\Games\Bingo\Jobs\BingoCardLotRefundJob;
 use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Card\CardPayment\BingoCardPayment;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
-use App\Domains\Games\Bingo\Jobs\BingoCardLotRefundJob;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Wallet\Services\WalletService;
-use App\Models\Platform\FinancialReconciliationItem;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\Games\Common\Utils\GameStatus;
 use App\Models\Permission;
+use App\Models\Platform\FinancialReconciliationItem;
 use App\Models\Role;
 use App\Models\Roles\Commerce;
 use App\Models\Roles\Seller;
@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use ReflectionMethod;
+use RuntimeException;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -123,6 +125,33 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function a_disputed_remittance_returns_to_the_agencys_balance() : void
+    {
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-2',
+        ])->assertOk();
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]), ['notes' => 'No llegó'])
+            ->assertOk();
+
+        $this->assertEqualsWithDelta($balance, $this->agencyBalance($agencyId), 0.001);
+    }
+
+    /** @test */
+    public function a_failed_cash_sale_can_be_retried_immediately() : void
+    {
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        // Precio desactualizado: la venta falla y no debe bloquear el reintento.
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['expected_card_price' => 1.23])->assertStatus(409);
+        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
+    }
+
+    /** @test */
     public function a_failed_purchase_gives_the_use_back() : void
     {
         $this->sale($this->sellerA, $this->roomR1)->assertOk();
@@ -139,6 +168,83 @@ class SellerCardSaleTest extends TestCase
 
         $this->assertSame(0, \App\Models\Roles\Player\External\ExternalBuyerPurchaseCode::firstOrFail()->uses_count);
         $this->publicPurchase($token)->assertOk();
+    }
+
+    /** @test */
+    public function a_pending_payment_with_no_reviewing_commerce_raises_an_alert_instead_of_being_ignored() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+        // Vendedor huérfano: ya no resuelve comercializadora.
+        Seller::where('user_id', $this->sellerA->id)->update(['manager_user_id' => null, 'subsidiary_id' => null]);
+        BingoCardLot::whereKey($payment->card_lot_id)->update(['commerce_id' => null]);
+        $this->startRoomIn($this->roomR1, -1);
+
+        $this->runPendingAtStart();
+
+        $this->assertNotNull($payment->fresh()->pending_at_start_at);
+        $this->assertDatabaseHas('financial_reconciliation_items', [
+            'type' => FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER,
+            'idempotency_key' => "bingo-payment-no-reviewer-{$payment->id}",
+        ]);
+
+        // Segunda corrida: no duplica la alerta.
+        $this->runPendingAtStart();
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER)->count());
+    }
+
+    /** @test */
+    public function a_refund_that_cannot_be_queued_is_saved_for_recovery_instead_of_crashing() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+
+        // El broker de colas no acepta el job.
+        $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, new class
+        {
+            public function __call($name, $args)
+            {
+                throw new RuntimeException('broker down');
+            }
+        });
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'x'])
+            ->assertOk();
+
+        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
+        $this->assertDatabaseHas('bingo_lot_refund_failures', ['lot_id' => $payment->card_lot_id, 'status' => 'PENDING']);
+    }
+
+    /** @test */
+    public function a_remittance_cannot_exceed_what_the_agency_owes() : void
+    {
+        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance + 1, 'reference' => 'TRF-3',
+        ])->assertStatus(422);
+
+        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::count());
+    }
+
+    /** @test */
+    public function a_seller_over_the_unreviewed_cap_cannot_register_more_sales_until_they_are_reviewed() : void
+    {
+        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD sin revisar
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])
+            ->assertStatus(409)
+            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_SELLER_EXPOSURE_EXCEEDED')]);
+
+        // El comercio revisa: el tope se libera.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.approve', ['payment' => BingoCardPayment::firstOrFail()]))
+            ->assertOk();
+        Cache::flush();
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])->assertOk();
     }
 
     // ─── Reparto en cascada de la red comercial ──────────────────────────────
@@ -180,6 +286,82 @@ class SellerCardSaleTest extends TestCase
         // El desglose del lote incluye las porciones (se revierten en un reembolso).
         $this->assertEqualsWithDelta(0.50, (float) $lot->financial_breakdown['room_local']['subsidiary_commission'], 0.001);
         $this->assertEqualsWithDelta(0.50, (float) $lot->financial_breakdown['creator_sale']['commerce_commission'], 0.001);
+    }
+
+    /** @test */
+    public function an_agency_cannot_validate_payments_of_other_agencies_or_of_direct_sellers() : void
+    {
+        [$agencyA] = $this->makeAgency('Agencia A');
+        [, $agencyBId] = $this->makeAgency('Agencia B');
+
+        $sellerOfB = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $sellerOfB->id)->update(['subsidiary_id' => $agencyBId]);
+        $this->sale($sellerOfB, $this->roomR1)->assertOk();
+        $this->sale($this->sellerA, $this->roomR1)->assertOk(); // vendedor directo de la comercializadora
+
+        foreach (BingoCardPayment::all() as $payment) {
+            $this->actingAs($agencyA)
+                ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
+                ->assertForbidden();
+            $this->actingAs($agencyA)
+                ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]))
+                ->assertForbidden();
+        }
+        $this->assertSame(0, BingoCardPayment::where('payment_status', '!=', 'PENDING')->count());
+    }
+
+    /** @test */
+    public function an_external_link_lives_from_the_room_start_not_from_the_purchase() : void
+    {
+        $this->startRoomIn($this->roomR1, 60 * 24 * 20); // la sala inicia en 20 días
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+
+        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
+        $days = (int) \App\Services\Roles\Player\External\ExternalPlayerLinkSettings::expirationDays();
+
+        $this->assertGreaterThan(now()->addDays(19 + $days), $player->expiration_date);
+    }
+
+    /** @test */
+    public function an_identical_cash_sale_submitted_twice_in_seconds_is_registered_once() : void
+    {
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
+        $this->sale($this->sellerA, $this->roomR1, $cash)
+            ->assertStatus(409)
+            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_DUPLICATE_SUBMISSION')]);
+
+        $this->assertSame(1, BingoCardLot::count());
+    }
+
+    /** @test */
+    public function an_incoherent_network_commission_is_flagged() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $lot = BingoCardLot::firstOrFail();
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
+
+        BingoCardLot::whereKey($lot->id)->update(['commerce_commission_amount' => (float) $lot->sale_amount + 1]);
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
+    }
+
+    /** @test */
+    public function another_commerce_cannot_reverse_a_payment_outside_its_network() : void
+    {
+        $this->agencyWithApprovedSale();
+        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
+
+        $this->actingAs($this->commerceD)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'intento ajeno'])
+            ->assertForbidden();
+
+        $this->assertSame('APPROVED', $payment->fresh()->payment_status);
     }
 
     /** @test */
@@ -251,6 +433,56 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function cash_closing_is_limited_to_the_reviewers_own_network() : void
+    {
+        [, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $currencyId = (string) BingoCardPayment::firstOrFail()->currency_id;
+
+        $this->actingAs($this->commerceD)->postJson(route('bingo-cash-closings.close'), [
+            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
+            'currency_id' => $currencyId, 'counted' => 0,
+        ])->assertForbidden();
+    }
+
+    // ─── Cierre de caja diario ───────────────────────────────────────────────
+
+    /** @test */
+    public function cash_closing_requires_reviewing_pending_cash_and_records_the_difference() : void
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+        $payment->update(['payment_method' => 'cash']);
+
+        $body = [
+            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
+            'currency_id' => (string) $payment->currency_id, 'counted' => 0,
+        ];
+
+        // Con efectivo sin revisar no se cierra.
+        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), $body)->assertStatus(422);
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
+
+        $expected = (float) $payment->payment_amount;
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-cash-closings.close'), ['counted' => $expected - 2, 'notes' => 'faltan 2'] + $body)
+            ->assertOk()
+            ->assertJsonPath('difference', -2);
+
+        // Un día se cierra una sola vez.
+        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), ['counted' => $expected] + $body)->assertStatus(422);
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Cash\BingoCashClosing::count());
+
+        $this->actingAs($agencyUser)->get(route('bingo-cash-closings.index'))->assertOk();
+    }
+
+    /** @test */
     public function cash_sale_ignores_a_receipt_sent_by_mistake() : void
     {
         // Un número enviado junto con "efectivo" no reserva esa referencia.
@@ -281,233 +513,6 @@ class SellerCardSaleTest extends TestCase
         $this->assertSame('PENDING', $payment->payment_status);
         $this->assertNull($payment->transaction_reference);
         $this->assertSame('', $payment->payment_proof);
-    }
-
-    /** @test */
-    public function an_identical_cash_sale_submitted_twice_in_seconds_is_registered_once() : void
-    {
-        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
-
-        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
-        $this->sale($this->sellerA, $this->roomR1, $cash)
-            ->assertStatus(409)
-            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_DUPLICATE_SUBMISSION')]);
-
-        $this->assertSame(1, BingoCardLot::count());
-    }
-
-    /** @test */
-    public function a_failed_cash_sale_can_be_retried_immediately() : void
-    {
-        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
-
-        // Precio desactualizado: la venta falla y no debe bloquear el reintento.
-        $this->sale($this->sellerA, $this->roomR1, $cash + ['expected_card_price' => 1.23])->assertStatus(409);
-        $this->sale($this->sellerA, $this->roomR1, $cash)->assertOk();
-    }
-
-    /** @test */
-    public function a_refund_that_cannot_be_queued_is_saved_for_recovery_instead_of_crashing() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::firstOrFail();
-
-        // El broker de colas no acepta el job.
-        $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, new class {
-            public function __call($name, $args)
-            {
-                throw new \RuntimeException('broker down');
-            }
-        });
-
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'x'])
-            ->assertOk();
-
-        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
-        $this->assertDatabaseHas('bingo_lot_refund_failures', ['lot_id' => $payment->card_lot_id, 'status' => 'PENDING']);
-    }
-
-    /** @test */
-    public function a_pending_payment_with_no_reviewing_commerce_raises_an_alert_instead_of_being_ignored() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::firstOrFail();
-        // Vendedor huérfano: ya no resuelve comercializadora.
-        Seller::where('user_id', $this->sellerA->id)->update(['manager_user_id' => null, 'subsidiary_id' => null]);
-        BingoCardLot::whereKey($payment->card_lot_id)->update(['commerce_id' => null]);
-        $this->startRoomIn($this->roomR1, -1);
-
-        $this->runPendingAtStart();
-
-        $this->assertNotNull($payment->fresh()->pending_at_start_at);
-        $this->assertDatabaseHas('financial_reconciliation_items', [
-            'type' => FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER,
-            'idempotency_key' => "bingo-payment-no-reviewer-{$payment->id}",
-        ]);
-
-        // Segunda corrida: no duplica la alerta.
-        $this->runPendingAtStart();
-        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_NO_REVIEWER)->count());
-    }
-
-    /** @test */
-    public function a_seller_over_the_unreviewed_cap_cannot_register_more_sales_until_they_are_reviewed() : void
-    {
-        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
-        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
-
-        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD sin revisar
-        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])
-            ->assertStatus(409)
-            ->assertJsonFragment(['message' => __('errors.BINGO_CARD_SELLER_EXPOSURE_EXCEEDED')]);
-
-        // El comercio revisa: el tope se libera.
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-card-payments.approve', ['payment' => BingoCardPayment::firstOrFail()]))
-            ->assertOk();
-        Cache::flush();
-        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 1])->assertOk();
-    }
-
-    /**
-     * El chequeo previo se hace antes de cualquier lock: dos ventas simultáneas
-     * leían el mismo pendiente. El tope se re-evalúa DENTRO del lock por
-     * vendedor, con lo ya comprometido por la venta anterior.
-     *
-     * @test
-     */
-    public function exposure_cap_is_rechecked_inside_the_per_seller_lock() : void
-    {
-        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
-        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
-        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD pendientes
-
-        $this->actingAs($this->sellerA);
-        $service = app(\App\Domains\Games\Bingo\Services\Card\Generate\BingoCardGenerateService::class);
-        $method = new \ReflectionMethod($service, 'runSaleUnderExposureLock');
-        $method->setAccessible(true);
-
-        // Simula la venta que ya pasó el chequeo previo con el pendiente viejo.
-        try {
-            $method->invoke($service, ['saleAmountUsd' => 10.0]);
-            $this->fail('Debía rechazar por tope de exposición');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException $e) {
-            $this->assertSame('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', $e->errorCode());
-        }
-
-        // El lock se liberó aunque la validación falló.
-        $lock = Cache::lock('bingo:seller-exposure:' . $this->sellerA->id, 5);
-        $this->assertTrue($lock->get());
-        $lock->release();
-    }
-
-    /** @test */
-    public function stale_pending_payments_are_escalated_once_and_the_commerce_is_told() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::firstOrFail();
-
-        // Aún reciente: nada.
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
-
-        BingoCardPayment::whereKey($payment->id)->update(['created_at' => now()->subHours(7)]);
-        $before = $this->gameAlertsFor($this->commerceC);
-
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-
-        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
-        $this->assertSame($before + 1, $this->gameAlertsFor($this->commerceC), 'Se avisa una sola vez');
-    }
-
-    /** @test */
-    public function an_incoherent_network_commission_is_flagged() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $lot = BingoCardLot::firstOrFail();
-
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
-
-        BingoCardLot::whereKey($lot->id)->update(['commerce_commission_amount' => (float) $lot->sale_amount + 1]);
-
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-        $this->artisan('bingo:audit-network')->assertSuccessful();
-        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_COMMISSION_MISMATCH)->count());
-    }
-
-    /** @test */
-    public function the_public_code_verification_requires_a_solved_turnstile_when_configured() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $code = $this->issueCode($this->sellerA)->json('code.code');
-        $token = $this->salesLinkToken($this->sellerA);
-        $this->asGuest();
-
-        config(['services.turnstile.secret_key' => 'test-secret']);
-        \Illuminate\Support\Facades\Http::fake([
-            'challenges.cloudflare.com/*' => \Illuminate\Support\Facades\Http::sequence()
-                ->push(['success' => false])
-                ->push(['success' => true]),
-        ]);
-
-        // Sin token: ni siquiera se consulta a Cloudflare ni se cuenta el intento.
-        $this->verifyCode($token, $code)->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
-        // Token rechazado por Cloudflare.
-        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'bad'])->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
-        // Token válido: entra.
-        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'good'])->assertOk();
-
-        // Los fallos de captcha no cuentan como intentos fallidos del teléfono.
-        $this->assertSame(0, \Illuminate\Support\Facades\RateLimiter::attempts('bingo-buy:verify:' . $token . ':' . preg_replace('/\D/', '', '+58 414-111-2233')));
-    }
-
-    /** @test */
-    public function external_links_expire_after_the_grace_period_unless_a_prize_is_unresolved() : void
-    {
-        config(['bingo.external_link_grace_days' => 7]);
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
-
-        $original = $player->expiration_date;
-        $this->assertTrue($original->isFuture());
-
-        // Sala aún sin terminar: no se toca.
-        $this->artisan('bingo:expire-external-links')->assertSuccessful();
-        $this->assertEquals($original, $player->fresh()->expiration_date);
-
-        // Terminada hace 3 días: dentro del plazo de gracia.
-        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(3)]);
-        $this->artisan('bingo:expire-external-links')->assertSuccessful();
-        $this->assertEquals($original, $player->fresh()->expiration_date);
-
-        // Terminada hace 8 días con un premio sin resolver: conserva el acceso.
-        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(8)]);
-        $prizeId = $this->insertExternalPrize($player, 'suspended');
-        $this->artisan('bingo:expire-external-links')->assertSuccessful();
-        $this->assertEquals($original, $player->fresh()->expiration_date);
-
-        // Premio resuelto: el enlace expira y responde 410.
-        DB::table('bingo_card_prizes')->where('id', $prizeId)->update(['prize_status' => 'claimed']);
-        $this->artisan('bingo:expire-external-links')->assertSuccessful();
-        $this->assertTrue($player->fresh()->expiration_date->isPast() || $player->fresh()->expiration_date->lte(now()));
-
-        $this->asGuest();
-        $this->get('/bingo/external/' . $player->link . '/draw-state')->assertStatus(410);
-    }
-
-    /** @test */
-    public function an_external_link_lives_from_the_room_start_not_from_the_purchase() : void
-    {
-        $this->startRoomIn($this->roomR1, 60 * 24 * 20); // la sala inicia en 20 días
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-
-        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
-        $days = (int) \App\Services\Roles\Player\External\ExternalPlayerLinkSettings::expirationDays();
-
-        $this->assertGreaterThan(now()->addDays(19 + $days), $player->expiration_date);
     }
 
     /** @test */
@@ -578,370 +583,6 @@ class SellerCardSaleTest extends TestCase
         // Admin no tiene el permiso ni comisiones propias.
         $this->actingAs($this->admin)->getJson('/commissions/data')->assertForbidden();
         $this->actingAs($this->sellerA)->get('/commissions/export')->assertOk();
-    }
-
-    /** @test */
-    public function external_player_lookup_scope_follows_commerce_agency_and_seller_hierarchy() : void
-    {
-        $agencyUser = $this->makeUserWithRole('commerce');
-        $agencyId = $this->nextId();
-        $commerceId = Commerce::where('user_id', $this->commerceC->id)->value('id');
-
-        DB::table('subsidiaries')->insert([
-            'id' => $agencyId,
-            'name' => 'Agencia de prueba',
-            'commission' => 4.00,
-            'commerce_id' => $commerceId,
-            'user_id' => $agencyUser->id,
-            'country_id' => $this->country->id,
-            'currency_id' => $this->currency->id,
-            'status' => 'ACTIVE',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-
-        $scope = app(\App\Services\Roles\Player\External\ExternalPlayerLinkService::class);
-
-        // La comercializadora ve vendedores directos y de sus agencias, nunca otra red.
-        $this->assertEqualsCanonicalizing(
-            [(string) $this->commerceC->id, (string) $this->sellerA->id, (string) $agencySeller->id],
-            $scope->actorNetworkUserIds($this->commerceC->id),
-        );
-
-        // La agencia solo ve sus vendedores, no vendedores directos ni agencias hermanas.
-        $this->assertEqualsCanonicalizing(
-            [(string) $agencyUser->id, (string) $agencySeller->id],
-            $scope->actorNetworkUserIds($agencyUser->id),
-        );
-
-        // El vendedor solo ve los compradores que él mismo captó.
-        $this->assertSame(
-            [(string) $this->sellerA->id],
-            $scope->actorNetworkUserIds($this->sellerA->id),
-        );
-
-        // Los roles ajenos a la jerarquía no obtienen alcance implícito.
-        $this->assertSame([], $scope->actorNetworkUserIds($this->admin->id));
-    }
-
-    /** @test */
-    public function the_agency_validates_the_payments_of_its_own_sellers_and_their_cards_become_playable() : void
-    {
-        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
-
-        // La cola de la agencia solo muestra los pagos de sus vendedores.
-        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))->assertOk();
-
-        $cards = fn () => \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count();
-        $this->assertSame(0, $cards(), 'Con el pago pendiente los cartones no juegan');
-
-        $this->actingAs($agencyUser)
-            ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]), ['admin_notes' => 'Cobrado en caja'])
-            ->assertOk();
-
-        $payment->refresh();
-        $this->assertSame('APPROVED', $payment->payment_status);
-        $this->assertSame('subsidiary', $payment->reviewed_by_role);
-        $this->assertSame((string) $agencyUser->id, (string) $payment->reviewed_by_user_id);
-        $this->assertStringContainsString('la agencia', $payment->description);
-        $this->assertSame(2, $cards(), 'Aprobado por la agencia: los cartones ya son jugables');
-    }
-
-    /** @test */
-    public function the_agency_can_reject_its_sellers_payment_with_refund() : void
-    {
-        \Illuminate\Support\Facades\Queue::fake();
-        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
-
-        $this->actingAs($agencyUser)
-            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'No llegó el dinero'])
-            ->assertOk();
-
-        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
-        $this->assertSame('subsidiary', $payment->fresh()->reviewed_by_role);
-        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
-    }
-
-    /** @test */
-    public function an_agency_cannot_validate_payments_of_other_agencies_or_of_direct_sellers() : void
-    {
-        [$agencyA] = $this->makeAgency('Agencia A');
-        [, $agencyBId] = $this->makeAgency('Agencia B');
-
-        $sellerOfB = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $sellerOfB->id)->update(['subsidiary_id' => $agencyBId]);
-        $this->sale($sellerOfB, $this->roomR1)->assertOk();
-        $this->sale($this->sellerA, $this->roomR1)->assertOk(); // vendedor directo de la comercializadora
-
-        foreach (BingoCardPayment::all() as $payment) {
-            $this->actingAs($agencyA)
-                ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
-                ->assertForbidden();
-            $this->actingAs($agencyA)
-                ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]))
-                ->assertForbidden();
-        }
-        $this->assertSame(0, BingoCardPayment::where('payment_status', '!=', 'PENDING')->count());
-    }
-
-    /** @test */
-    public function the_commerce_still_reviews_payments_of_its_agencies_sellers_and_is_recorded_as_reviewer() : void
-    {
-        [, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
-
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
-            ->assertOk();
-
-        $this->assertSame('commerce', $payment->fresh()->reviewed_by_role);
-    }
-
-    /** @test */
-    public function the_agency_is_alerted_when_its_sellers_payments_are_about_to_miss_the_draw() : void
-    {
-        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $this->startRoomIn($this->roomR1, 3);
-
-        $this->runPendingAtStart();
-
-        $this->assertSame(1, $this->gameAlertsFor($agencyUser));
-    }
-
-    // ─── Remesas agencia → comercializadora ──────────────────────────────────
-
-    /** @return array{0: User, 1: string, 2: float} agencia, id y saldo adeudado tras aprobar una venta */
-    private function agencyWithApprovedSale() : array
-    {
-        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
-        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
-
-        return [$agencyUser, $agencyId, $this->agencyBalance($agencyId)];
-    }
-
-    private function agencyBalance(string $agencyId) : float
-    {
-        $row = (new \App\Domains\Games\Bingo\Services\Remittance\AgencyRemittanceService())->balances(\App\Models\Roles\Subsidiary::findOrFail($agencyId))->first();
-
-        return (float) ($row['balance'] ?? 0);
-    }
-
-    /** @test */
-    public function the_agency_declares_a_remittance_and_the_commerce_confirms_it() : void
-    {
-        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
-        $this->assertGreaterThan(0, $balance);
-        $half = round($balance / 2, 2);
-
-        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
-            'currency_id' => (string) $this->currency->id, 'amount' => $half, 'reference' => 'TRF-1',
-        ])->assertOk();
-
-        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
-        $this->assertSame('PENDING', $remittance->status);
-        // Lo declarado ya descuenta del saldo: no se puede remitir dos veces lo mismo.
-        $this->assertEqualsWithDelta($balance - $half, $this->agencyBalance($agencyId), 0.001);
-
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
-            ->assertOk();
-        $this->assertSame('CONFIRMED', $remittance->fresh()->status);
-
-        // Una remesa resuelta no vuelve a resolverse.
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]))
-            ->assertStatus(422);
-    }
-
-    /** @test */
-    public function a_disputed_remittance_returns_to_the_agencys_balance() : void
-    {
-        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
-
-        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
-            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-2',
-        ])->assertOk();
-        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
-
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]), ['notes' => 'No llegó'])
-            ->assertOk();
-
-        $this->assertEqualsWithDelta($balance, $this->agencyBalance($agencyId), 0.001);
-    }
-
-    /** @test */
-    public function a_remittance_cannot_exceed_what_the_agency_owes() : void
-    {
-        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
-
-        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
-            'currency_id' => (string) $this->currency->id, 'amount' => $balance + 1, 'reference' => 'TRF-3',
-        ])->assertStatus(422);
-
-        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::count());
-    }
-
-    /** @test */
-    public function only_the_agency_declares_and_only_its_own_commerce_resolves() : void
-    {
-        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
-        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
-            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-4',
-        ])->assertOk();
-        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
-
-        $this->actingAs($this->commerceC)->postJson(route('bingo-remittances.store'), [
-            'currency_id' => (string) $this->currency->id, 'amount' => 1, 'reference' => 'X',
-        ])->assertForbidden();
-
-        // Otra comercializadora no puede confirmar la remesa ajena.
-        $this->actingAs($this->commerceD)
-            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
-            ->assertNotFound();
-
-        $this->assertSame('PENDING', $remittance->fresh()->status);
-    }
-
-    /** @test */
-    public function the_remittance_page_renders_for_agency_and_commerce() : void
-    {
-        [$agencyUser] = $this->agencyWithApprovedSale();
-
-        $this->actingAs($agencyUser)->get(route('bingo-remittances.index'))->assertOk();
-        $this->actingAs($this->commerceC)->get(route('bingo-remittances.index'))->assertOk();
-    }
-
-    /** @test */
-    public function the_commerce_can_reverse_an_agency_approved_payment_and_the_agency_debt_drops() : void
-    {
-        \Illuminate\Support\Facades\Queue::fake();
-        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
-        $this->assertGreaterThan(0, $balance);
-        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
-
-        // La agencia no revierte sus propias aprobaciones.
-        $this->actingAs($agencyUser)
-            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'me equivoqué'])
-            ->assertForbidden();
-
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'El dinero nunca llegó'])
-            ->assertOk();
-
-        $payment->refresh();
-        $this->assertSame('REJECTED', $payment->payment_status);
-        $this->assertSame('commerce', $payment->reviewed_by_role);
-        $this->assertStringContainsString('Revertido', $payment->description);
-        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count());
-        $this->assertEqualsWithDelta(0.0, $this->agencyBalance($agencyId), 0.001);
-        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
-
-        // Ya revertido: no se puede revertir dos veces.
-        $this->actingAs($this->commerceC)
-            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'otra vez'])
-            ->assertStatus(422);
-    }
-
-    /** @test */
-    public function recently_approved_payments_are_listed_and_only_the_commerce_can_reverse_them() : void
-    {
-        [$agencyUser] = $this->agencyWithApprovedSale();
-
-        $this->actingAs($this->commerceC)->get(route('bingo-card-payments.index'))
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page->has('recentApproved', 1));
-
-        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->has('recentApproved', 1)
-                ->where('recentApproved.0.can_reverse', false)
-                ->where('recentApproved.0.phone', fn ($v) => $v !== null));
-    }
-
-    /** @test */
-    public function another_commerce_cannot_reverse_a_payment_outside_its_network() : void
-    {
-        $this->agencyWithApprovedSale();
-        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
-
-        $this->actingAs($this->commerceD)
-            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'intento ajeno'])
-            ->assertForbidden();
-
-        $this->assertSame('APPROVED', $payment->fresh()->payment_status);
-    }
-
-    // ─── Cierre de caja diario ───────────────────────────────────────────────
-
-    /** @test */
-    public function cash_closing_requires_reviewing_pending_cash_and_records_the_difference() : void
-    {
-        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
-        $payment->update(['payment_method' => 'cash']);
-
-        $body = [
-            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
-            'currency_id' => (string) $payment->currency_id, 'counted' => 0,
-        ];
-
-        // Con efectivo sin revisar no se cierra.
-        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), $body)->assertStatus(422);
-
-        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
-
-        $expected = (float) $payment->payment_amount;
-        $this->actingAs($agencyUser)
-            ->postJson(route('bingo-cash-closings.close'), ['counted' => $expected - 2, 'notes' => 'faltan 2'] + $body)
-            ->assertOk()
-            ->assertJsonPath('difference', -2);
-
-        // Un día se cierra una sola vez.
-        $this->actingAs($agencyUser)->postJson(route('bingo-cash-closings.close'), ['counted' => $expected] + $body)->assertStatus(422);
-        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Cash\BingoCashClosing::count());
-
-        $this->actingAs($agencyUser)->get(route('bingo-cash-closings.index'))->assertOk();
-    }
-
-    /** @test */
-    public function cash_closing_is_limited_to_the_reviewers_own_network() : void
-    {
-        [, $agencyId] = $this->makeAgency('Agencia A');
-        $agencySeller = $this->makeSeller($this->commerceC);
-        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
-        $this->sale($agencySeller, $this->roomR1)->assertOk();
-        $currencyId = (string) BingoCardPayment::firstOrFail()->currency_id;
-
-        $this->actingAs($this->commerceD)->postJson(route('bingo-cash-closings.close'), [
-            'date' => now()->toDateString(), 'seller_user_id' => (string) $agencySeller->id,
-            'currency_id' => $currencyId, 'counted' => 0,
-        ])->assertForbidden();
     }
 
     // ─── Mis comisiones ──────────────────────────────────────────────────────
@@ -1020,6 +661,72 @@ class SellerCardSaleTest extends TestCase
         $this->assertNull($lot->subsidiary_id);
     }
 
+    /**
+     * El chequeo previo se hace antes de cualquier lock: dos ventas simultáneas
+     * leían el mismo pendiente. El tope se re-evalúa DENTRO del lock por
+     * vendedor, con lo ya comprometido por la venta anterior.
+     *
+     * @test
+     */
+    public function exposure_cap_is_rechecked_inside_the_per_seller_lock() : void
+    {
+        config(['bingo.seller_max_unreviewed_usd' => 25.0]);
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+        $this->sale($this->sellerA, $this->roomR1, $cash + ['card_count' => 2])->assertOk(); // 20 USD pendientes
+
+        $this->actingAs($this->sellerA);
+        $service = app(\App\Domains\Games\Bingo\Services\Card\Generate\BingoCardGenerateService::class);
+        $method = new ReflectionMethod($service, 'runSaleUnderExposureLock');
+        $method->setAccessible(true);
+
+        // Simula la venta que ya pasó el chequeo previo con el pendiente viejo.
+        try {
+            $method->invoke($service, ['saleAmountUsd' => 10.0]);
+            $this->fail('Debía rechazar por tope de exposición');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException $e) {
+            $this->assertSame('BINGO_CARD_SELLER_EXPOSURE_EXCEEDED', $e->errorCode());
+        }
+
+        // El lock se liberó aunque la validación falló.
+        $lock = Cache::lock('bingo:seller-exposure:' . $this->sellerA->id, 5);
+        $this->assertTrue($lock->get());
+        $lock->release();
+    }
+
+    /** @test */
+    public function external_links_expire_after_the_grace_period_unless_a_prize_is_unresolved() : void
+    {
+        config(['bingo.external_link_grace_days' => 7]);
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $player = \App\Models\Roles\Player\External\ExternalPlayer::firstOrFail();
+
+        $original = $player->expiration_date;
+        $this->assertTrue($original->isFuture());
+
+        // Sala aún sin terminar: no se toca.
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Terminada hace 3 días: dentro del plazo de gracia.
+        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(3)]);
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Terminada hace 8 días con un premio sin resolver: conserva el acceso.
+        BingoRoom::whereKey($this->roomR1->id)->update(['finished_at' => now()->subDays(8)]);
+        $prizeId = $this->insertExternalPrize($player, 'suspended');
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertEquals($original, $player->fresh()->expiration_date);
+
+        // Premio resuelto: el enlace expira y responde 410.
+        DB::table('bingo_card_prizes')->where('id', $prizeId)->update(['prize_status' => 'claimed']);
+        $this->artisan('bingo:expire-external-links')->assertSuccessful();
+        $this->assertTrue($player->fresh()->expiration_date->isPast() || $player->fresh()->expiration_date->lte(now()));
+
+        $this->asGuest();
+        $this->get('/bingo/external/' . $player->link . '/draw-state')->assertStatus(410);
+    }
+
     /** @test */
     public function external_player_link_status_shows_pending_then_rejected_cards_and_who_sold_them() : void
     {
@@ -1045,6 +752,53 @@ class SellerCardSaleTest extends TestCase
         $status = $service->getExternalPlayerPurchaseStatus($player->fresh());
         $this->assertSame(0, $status['pending_cards']);
         $this->assertSame(2, $status['rejected_cards']);
+    }
+
+    /** @test */
+    public function external_player_lookup_scope_follows_commerce_agency_and_seller_hierarchy() : void
+    {
+        $agencyUser = $this->makeUserWithRole('commerce');
+        $agencyId = $this->nextId();
+        $commerceId = Commerce::where('user_id', $this->commerceC->id)->value('id');
+
+        DB::table('subsidiaries')->insert([
+            'id' => $agencyId,
+            'name' => 'Agencia de prueba',
+            'commission' => 4.00,
+            'commerce_id' => $commerceId,
+            'user_id' => $agencyUser->id,
+            'country_id' => $this->country->id,
+            'currency_id' => $this->currency->id,
+            'status' => 'ACTIVE',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+
+        $scope = app(\App\Services\Roles\Player\External\ExternalPlayerLinkService::class);
+
+        // La comercializadora ve vendedores directos y de sus agencias, nunca otra red.
+        $this->assertEqualsCanonicalizing(
+            [(string) $this->commerceC->id, (string) $this->sellerA->id, (string) $agencySeller->id],
+            $scope->actorNetworkUserIds($this->commerceC->id),
+        );
+
+        // La agencia solo ve sus vendedores, no vendedores directos ni agencias hermanas.
+        $this->assertEqualsCanonicalizing(
+            [(string) $agencyUser->id, (string) $agencySeller->id],
+            $scope->actorNetworkUserIds($agencyUser->id),
+        );
+
+        // El vendedor solo ve los compradores que él mismo captó.
+        $this->assertSame(
+            [(string) $this->sellerA->id],
+            $scope->actorNetworkUserIds($this->sellerA->id),
+        );
+
+        // Los roles ajenos a la jerarquía no obtienen alcance implícito.
+        $this->assertSame([], $scope->actorNetworkUserIds($this->admin->id));
     }
 
     /** @test */
@@ -1166,6 +920,36 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function offline_external_player_refund_opens_a_delivery_reconciliation_item() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+
+        $lot = BingoCardLot::firstOrFail();
+        $this->assertSame('offline', $lot->financial_breakdown['channel']);
+
+        $job = new BingoCardLotRefundJob((string) $lot->id, (string) $this->roomR1->id);
+        $job->handle(app(WalletService::class), app(BingoRoomAuditLogger::class));
+
+        $item = FinancialReconciliationItem::where('lot_id', $lot->id)
+            ->where('type', FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING)
+            ->first();
+
+        $this->assertNotNull($item, 'La devolución física al comprador debe quedar en conciliación.');
+        $this->assertSame('OPEN', $item->status);
+        $this->assertEqualsWithDelta((float) $lot->sale_amount, (float) $item->amount, 0.001);
+        $this->assertSame((string) $this->sellerA->id, (string) $item->details['seller_user_id']);
+        $this->assertNotEmpty($item->details['external_player_id']);
+        $this->assertTrue($item->details['delivery_confirmation_required']);
+        $this->assertSame('REFUNDED', $lot->fresh()->status);
+
+        // Reintentar el job no duplica la obligación de devolución.
+        $job->handle(app(WalletService::class), app(BingoRoomAuditLogger::class));
+        $this->assertSame(1, FinancialReconciliationItem::where('lot_id', $lot->id)
+            ->where('type', FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING)
+            ->count());
+    }
+
+    /** @test */
     public function only_invited_players_see_and_enter_a_vip_room() : void
     {
         $vip = $this->makeRoom($this->commerceD, 'VIP');
@@ -1189,6 +973,27 @@ class SellerCardSaleTest extends TestCase
 
         $this->assertTrue($seen($invited)->contains((string) $vip->id));
         $this->assertFalse($seen($stranger)->contains((string) $vip->id));
+    }
+
+    /** @test */
+    public function only_the_agency_declares_and_only_its_own_commerce_resolves() : void
+    {
+        [$agencyUser, , $balance] = $this->agencyWithApprovedSale();
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $balance, 'reference' => 'TRF-4',
+        ])->assertOk();
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+
+        $this->actingAs($this->commerceC)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => 1, 'reference' => 'X',
+        ])->assertForbidden();
+
+        // Otra comercializadora no puede confirmar la remesa ajena.
+        $this->actingAs($this->commerceD)
+            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
+            ->assertNotFound();
+
+        $this->assertSame('PENDING', $remittance->fresh()->status);
     }
 
     /** @test */
@@ -1429,6 +1234,23 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function recently_approved_payments_are_listed_and_only_the_commerce_can_reverse_them() : void
+    {
+        [$agencyUser] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($this->commerceC)->get(route('bingo-card-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('recentApproved', 1));
+
+        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('recentApproved', 1)
+                ->where('recentApproved.0.can_reverse', false)
+                ->where('recentApproved.0.phone', fn ($v) => $v !== null));
+    }
+
+    /** @test */
     public function recurring_buyer_buys_with_code_and_sale_goes_to_review_under_the_seller() : void
     {
         $this->sale($this->sellerA, $this->roomR1)->assertOk();
@@ -1459,36 +1281,6 @@ class SellerCardSaleTest extends TestCase
 
         // Mismo comprador (mismo registro y mismo link en la sala), no un duplicado.
         $this->assertSame(1, \App\Models\Roles\Player\External\ExternalPlayer::count());
-    }
-
-    /** @test */
-    public function offline_external_player_refund_opens_a_delivery_reconciliation_item() : void
-    {
-        $this->sale($this->sellerA, $this->roomR1)->assertOk();
-
-        $lot = BingoCardLot::firstOrFail();
-        $this->assertSame('offline', $lot->financial_breakdown['channel']);
-
-        $job = new BingoCardLotRefundJob((string) $lot->id, (string) $this->roomR1->id);
-        $job->handle(app(WalletService::class), app(BingoRoomAuditLogger::class));
-
-        $item = FinancialReconciliationItem::where('lot_id', $lot->id)
-            ->where('type', FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING)
-            ->first();
-
-        $this->assertNotNull($item, 'La devolución física al comprador debe quedar en conciliación.');
-        $this->assertSame('OPEN', $item->status);
-        $this->assertEqualsWithDelta((float) $lot->sale_amount, (float) $item->amount, 0.001);
-        $this->assertSame((string) $this->sellerA->id, (string) $item->details['seller_user_id']);
-        $this->assertNotEmpty($item->details['external_player_id']);
-        $this->assertTrue($item->details['delivery_confirmation_required']);
-        $this->assertSame('REFUNDED', $lot->fresh()->status);
-
-        // Reintentar el job no duplica la obligación de devolución.
-        $job->handle(app(WalletService::class), app(BingoRoomAuditLogger::class));
-        $this->assertSame(1, FinancialReconciliationItem::where('lot_id', $lot->id)
-            ->where('type', FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING)
-            ->count());
     }
 
     /** @test */
@@ -1523,9 +1315,9 @@ class SellerCardSaleTest extends TestCase
             $this->actingAs($user);
             app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-            $bingo = app(\App\Services\Menu\SidebarMenuService::class)->generateMenu()->get('games_bingo');
+            $cash = app(\App\Services\Menu\SidebarMenuService::class)->generateMenu()->get('cash');
 
-            return collect($bingo['submenu'] ?? [])->firstWhere('route', 'bingo-card-payments.index');
+            return collect($cash['submenu'] ?? [])->firstWhere('route', 'bingo-card-payments.index');
         };
 
         // El comercio de la red ve el ítem con 1 pendiente.
@@ -1832,6 +1624,195 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function stale_pending_payments_are_escalated_once_and_the_commerce_is_told() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::firstOrFail();
+
+        // Aún reciente: nada.
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->assertSame(0, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
+
+        BingoCardPayment::whereKey($payment->id)->update(['created_at' => now()->subHours(7)]);
+        $before = $this->gameAlertsFor($this->commerceC);
+
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+        $this->artisan('bingo:audit-network')->assertSuccessful();
+
+        $this->assertSame(1, FinancialReconciliationItem::where('type', FinancialReconciliationItem::TYPE_BINGO_PAYMENT_STALE)->count());
+        $this->assertSame($before + 1, $this->gameAlertsFor($this->commerceC), 'Se avisa una sola vez');
+    }
+
+    /** @test */
+    public function the_agency_can_reject_its_sellers_payment_with_refund() : void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.reject', ['payment' => $payment]), ['admin_notes' => 'No llegó el dinero'])
+            ->assertOk();
+
+        $this->assertSame('REJECTED', $payment->fresh()->payment_status);
+        $this->assertSame('subsidiary', $payment->fresh()->reviewed_by_role);
+        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
+    }
+
+    /** @test */
+    public function the_agency_declares_a_remittance_and_the_commerce_confirms_it() : void
+    {
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+        $this->assertGreaterThan(0, $balance);
+        $half = round($balance / 2, 2);
+
+        $this->actingAs($agencyUser)->postJson(route('bingo-remittances.store'), [
+            'currency_id' => (string) $this->currency->id, 'amount' => $half, 'reference' => 'TRF-1',
+        ])->assertOk();
+
+        $remittance = \App\Domains\Games\Bingo\Models\Remittance\BingoAgencyRemittance::firstOrFail();
+        $this->assertSame('PENDING', $remittance->status);
+        // Lo declarado ya descuenta del saldo: no se puede remitir dos veces lo mismo.
+        $this->assertEqualsWithDelta($balance - $half, $this->agencyBalance($agencyId), 0.001);
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.confirm', ['remittance' => $remittance->id]))
+            ->assertOk();
+        $this->assertSame('CONFIRMED', $remittance->fresh()->status);
+
+        // Una remesa resuelta no vuelve a resolverse.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-remittances.dispute', ['remittance' => $remittance->id]))
+            ->assertStatus(422);
+    }
+
+    /** @test */
+    public function the_agency_is_alerted_when_its_sellers_payments_are_about_to_miss_the_draw() : void
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $this->startRoomIn($this->roomR1, 3);
+
+        $this->runPendingAtStart();
+
+        $this->assertSame(1, $this->gameAlertsFor($agencyUser));
+    }
+
+    /** @test */
+    public function the_agency_validates_the_payments_of_its_own_sellers_and_their_cards_become_playable() : void
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+
+        // La cola de la agencia solo muestra los pagos de sus vendedores.
+        $this->actingAs($agencyUser)->get(route('bingo-card-payments.index'))->assertOk();
+
+        $cards = fn () => \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count();
+        $this->assertSame(0, $cards(), 'Con el pago pendiente los cartones no juegan');
+
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]), ['admin_notes' => 'Cobrado en caja'])
+            ->assertOk();
+
+        $payment->refresh();
+        $this->assertSame('APPROVED', $payment->payment_status);
+        $this->assertSame('subsidiary', $payment->reviewed_by_role);
+        $this->assertSame((string) $agencyUser->id, (string) $payment->reviewed_by_user_id);
+        $this->assertStringContainsString('la agencia', $payment->description);
+        $this->assertSame(2, $cards(), 'Aprobado por la agencia: los cartones ya son jugables');
+    }
+
+    /** @test */
+    public function the_commerce_can_reverse_an_agency_approved_payment_and_the_agency_debt_drops() : void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        [$agencyUser, $agencyId, $balance] = $this->agencyWithApprovedSale();
+        $this->assertGreaterThan(0, $balance);
+        $payment = BingoCardPayment::where('payment_status', 'APPROVED')->firstOrFail();
+
+        // La agencia no revierte sus propias aprobaciones.
+        $this->actingAs($agencyUser)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'me equivoqué'])
+            ->assertForbidden();
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'El dinero nunca llegó'])
+            ->assertOk();
+
+        $payment->refresh();
+        $this->assertSame('REJECTED', $payment->payment_status);
+        $this->assertSame('commerce', $payment->reviewed_by_role);
+        $this->assertStringContainsString('Revertido', $payment->description);
+        $this->assertSame(0, \App\Domains\Games\Bingo\Models\Card\BingoCard::where('card_lot_id', $payment->card_lot_id)->eligibleForDraw()->count());
+        $this->assertEqualsWithDelta(0.0, $this->agencyBalance($agencyId), 0.001);
+        \Illuminate\Support\Facades\Queue::assertPushed(BingoCardLotRefundJob::class);
+
+        // Ya revertido: no se puede revertir dos veces.
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.reverse', ['payment' => $payment]), ['reason' => 'otra vez'])
+            ->assertStatus(422);
+    }
+
+    /** @test */
+    public function the_commerce_still_reviews_payments_of_its_agencies_sellers_and_is_recorded_as_reviewer() : void
+    {
+        [, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+
+        $this->actingAs($this->commerceC)
+            ->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))
+            ->assertOk();
+
+        $this->assertSame('commerce', $payment->fresh()->reviewed_by_role);
+    }
+
+    /** @test */
+    public function the_public_code_verification_requires_a_solved_turnstile_when_configured() : void
+    {
+        $this->sale($this->sellerA, $this->roomR1)->assertOk();
+        $code = $this->issueCode($this->sellerA)->json('code.code');
+        $token = $this->salesLinkToken($this->sellerA);
+        $this->asGuest();
+
+        config(['services.turnstile.secret_key' => 'test-secret']);
+        \Illuminate\Support\Facades\Http::fake([
+            'challenges.cloudflare.com/*' => \Illuminate\Support\Facades\Http::sequence()
+                ->push(['success' => false])
+                ->push(['success' => true]),
+        ]);
+
+        // Sin token: ni siquiera se consulta a Cloudflare ni se cuenta el intento.
+        $this->verifyCode($token, $code)->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
+        // Token rechazado por Cloudflare.
+        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'bad'])->assertStatus(422)->assertJsonValidationErrors('cf-turnstile-response');
+        // Token válido: entra.
+        $this->verifyCode($token, $code, extra: ['cf-turnstile-response' => 'good'])->assertOk();
+
+        // Los fallos de captcha no cuentan como intentos fallidos del teléfono.
+        $this->assertSame(0, \Illuminate\Support\Facades\RateLimiter::attempts('bingo-buy:verify:' . $token . ':' . preg_replace('/\D/', '', '+58 414-111-2233')));
+    }
+
+    /** @test */
+    public function the_remittance_page_renders_for_agency_and_commerce() : void
+    {
+        [$agencyUser] = $this->agencyWithApprovedSale();
+
+        $this->actingAs($agencyUser)->get(route('bingo-remittances.index'))->assertOk();
+        $this->actingAs($this->commerceC)->get(route('bingo-remittances.index'))->assertOk();
+    }
+
+    /** @test */
     public function the_same_receipt_cannot_back_two_sales() : void
     {
         $this->sale($this->sellerA, $this->roomR1, ['receipt_number' => 'ab 123'])->assertOk();
@@ -1972,6 +1953,28 @@ class SellerCardSaleTest extends TestCase
         $this->verifyCode($token, $code)->assertStatus(429);
     }
 
+    private function agencyBalance(string $agencyId) : float
+    {
+        $row = (new \App\Domains\Games\Bingo\Services\Remittance\AgencyRemittanceService)->balances(\App\Models\Roles\Subsidiary::findOrFail($agencyId))->first();
+
+        return (float) ($row['balance'] ?? 0);
+    }
+
+    // ─── Remesas agencia → comercializadora ──────────────────────────────────
+
+    /** @return array{0: User, 1: string, 2: float} agencia, id y saldo adeudado tras aprobar una venta */
+    private function agencyWithApprovedSale() : array
+    {
+        [$agencyUser, $agencyId] = $this->makeAgency('Agencia A');
+        $agencySeller = $this->makeSeller($this->commerceC);
+        Seller::where('user_id', $agencySeller->id)->update(['subsidiary_id' => $agencyId]);
+        $this->sale($agencySeller, $this->roomR1)->assertOk();
+        $payment = BingoCardPayment::where('seller_user_id', $agencySeller->id)->firstOrFail();
+        $this->actingAs($agencyUser)->postJson(route('bingo-card-payments.approve', ['payment' => $payment]))->assertOk();
+
+        return [$agencyUser, $agencyId, $this->agencyBalance($agencyId)];
+    }
+
     /** El comprador no tiene cuenta: las requests públicas van sin usuario autenticado. */
     private function asGuest() : void
     {
@@ -2008,6 +2011,17 @@ class SellerCardSaleTest extends TestCase
     private function gameAlertsFor(User $user) : int
     {
         return DB::table('notifications')->where('user_id', $user->id)->where('type', 'GAME_ALERT')->count();
+    }
+
+    /**
+     * Versión de assets que Inertia compara contra X-Inertia-Version. Se pide
+     * al middleware real: Inertia::getVersion() solo la conoce DESPUÉS de que
+     * un request pase por él, y con public/build presente (hash del manifest
+     * de Vite) la cabecera no coincidía y el servidor respondía 409.
+     */
+    private function inertiaVersion() : string
+    {
+        return (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request());
     }
 
     /** Premio mínimo ligado a un jugador externo (FK desactivadas: solo importa su estado). */
@@ -2374,16 +2388,5 @@ class SellerCardSaleTest extends TestCase
             'phone' => $phone, // otro formato: se compara por dígitos
             'code' => strtolower($code),
         ] + $extra);
-    }
-
-    /**
-     * Versión de assets que Inertia compara contra X-Inertia-Version. Se pide
-     * al middleware real: Inertia::getVersion() solo la conoce DESPUÉS de que
-     * un request pase por él, y con public/build presente (hash del manifest
-     * de Vite) la cabecera no coincidía y el servidor respondía 409.
-     */
-    private function inertiaVersion() : string
-    {
-        return (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request());
     }
 }

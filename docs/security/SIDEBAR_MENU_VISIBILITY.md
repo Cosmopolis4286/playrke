@@ -118,3 +118,23 @@ echo \$menu->has('dashboard') ? 'VISIBLE (fallo)' : 'OCULTO (ok)';
 - **Menú nuevo «Informes»** (`reports`): vistas de análisis de superadmin que antes solo se alcanzaban desde el tablero o por URL (resumen económico, billeteras y movimientos de la plataforma, conciliación, tasas, RKE, jerarquía comercial, ranking de vendedores, actividad de jugadores, resumen de Trivia).
 - **Ítems nuevos en menús existentes:** Bingo (salas automáticas, patrones, configuración) · Stop (métricas) · Mi Cuenta (perfil y seguridad, notificaciones, oportunidades) · Negocio (tasas de la red) · Billetera (órdenes de pago) · Marketplace (mis órdenes) · Usuarios (administradores, jugadores, vendedores, comercios, clientes, tesoreros, historial de suplantaciones) · Sistema (monedas, secciones de la portada, salud del sistema, jobs fallidos).
 - **Permisos de los ítems nuevos:** cada uno exige el permiso que ya protege su ruta; las rutas solo de superadmin exigen `superadmin.access` (la prueba comprueba que ninguna ruta `role:superadmin` quede sin esa exigencia). Para dar o quitar un ítem a un rol sigue sirviendo la matriz de «Menú del Sidebar».
+
+## Reorganización por secciones (ítems movidos entre menús)
+
+- **Secciones en la raíz.** Cada menú raíz lleva `'section'` y el sidebar pinta un encabezado al cambiar de sección (solo si el usuario ve más de una; el filtro los oculta mientras se busca):
+  - **Juegos:** Bingo · Trivia · Stop
+  - **Dinero:** Caja y pagos · Billetera · Marketplace
+  - **Cuenta y negocio:** Mi Cuenta · Negocio
+  - **Administración:** Informes · Usuarios · Sistema
+- **Menú nuevo «Caja y pagos»** (`cash`): las colas de revisión de dinero que estaban repartidas.
+  - Revisión: pagos de cartones, USDT, órdenes de pago.
+  - Cierre y remesas: cierre de caja, remesas.
+  - Su badge de padre suma los pendientes de las colas visibles.
+- **«Informes» pasa a ser el centro de análisis:** recibe de Sistema retención, referidos, adquisición, embudo de depósitos, pasivo de billeteras, SLA de revisiones, notificaciones y marketplace/anti-trampa, y de Bingo «Jugadores y ventas perdidas». «Sistema» queda para operación, personalización, usuarios y seguridad e infraestructura.
+- **Qué se movió** (la clave `padre.hijo` cambia solo en el padre):
+  - `games_bingo.{card_payments_review, cash_closings, agency_remittances}` → `cash.*`
+  - `wallet.{usdt_deposit_review, payment_orders}` → `cash.*`
+  - `games_bingo.bingo_player_metrics` → `reports.bingo_player_metrics`
+  - `system.{retention, referral_conversion, acquisition, deposit_funnel, wallet_liability, review_sla, notification_stats, outcomes}` → `reports.*`
+- **Migración de datos** (`2026_12_30_100000_move_sidebar_items_to_cash_and_reports_menus`): renombra esas claves en `sidebar_menu_visibilities` (visibilidad y orden por rol) y en `user_sidebar_favorites`, para que ni las exclusiones por rol ni los favoritos se pierdan. Si ya existe una fila con la clave nueva para el mismo rol/usuario, gana la nueva. Es reversible (`down()`).
+- **Regla para el futuro:** mover un ítem a otro padre cambia su clave. Cualquier movimiento futuro debe llevar una migración igual a esta; `SidebarMenuStructureTest` y `SidebarKeyMigrationTest` fallan si una clave desaparece o si el renombrado no coincide con la estructura.

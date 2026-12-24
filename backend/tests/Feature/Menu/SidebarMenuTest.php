@@ -32,7 +32,7 @@ class SidebarMenuTest extends TestCase
         $routes = $menu->flatMap(fn ($item) => array_column($item['submenu'] ?? [], 'route'))->all();
 
         $this->assertFalse($menu->has('reports'));
-        foreach (['bingo-patterns.index', 'bingo-automatic-rooms.index', 'bingo.config.index', 'superadmin.system-health', 'admins.index', 'admin.impersonation.history.page', 'payments-orders.index'] as $route) {
+        foreach (['bingo-patterns.index', 'bingo-automatic-rooms.index', 'bingo.config.index', 'superadmin.system-health', 'admins.index', 'admin.impersonation.history.page', 'payments-orders.index', 'bingo-card-payments.index', 'bingo-cash-closings.index'] as $route) {
             $this->assertNotContains($route, $routes, "Un jugador no debe ver {$route}");
         }
         // Lo de uso general sí le llega.
@@ -92,14 +92,14 @@ class SidebarMenuTest extends TestCase
         $response = $this->actingAs($user)->get('/dashboard');
 
         $response->assertOk();
-        foreach (['sidebar-submenu-group-header', 'Caja y pagos', 'Administración', 'Informes', 'Resumen económico'] as $text) {
+        foreach (['sidebar-submenu-group-header', 'sidebar-section-header', 'Caja y pagos', 'Cierre y remesas', 'Informes', 'Resumen económico', 'Dinero', 'Juegos'] as $text) {
             $response->assertSee($text, false);
         }
 
         $menu = app(SidebarMenuService::class);
         $this->actingAs($user);
         $generated = $menu->generateMenu();
-        $this->assertSame(['Jugar', 'Venta', 'Caja y pagos', 'Administración', 'Reportes'], array_values(array_unique(array_column($generated['games_bingo']['submenu'], 'group'))));
+        $this->assertSame(['Jugar', 'Venta', 'Administración', 'Reportes'], array_values(array_unique(array_column($generated['games_bingo']['submenu'], 'group'))));
         $this->assertArrayHasKey('reports', $generated->all());
     }
 
