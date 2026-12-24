@@ -1,4 +1,4 @@
-import type { StopInvitation, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
+import type { StopInvitation, StopLobbyMeta, StopLobbyRoom, StopMetricsPayload } from '@js/types/stop'
 
 export interface StopApiResult<T> { ok: boolean; status: number; data: T }
 
@@ -37,6 +37,7 @@ export const stopApi = {
   leave: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/leave`),
   answer: (roundId: string, categoryId: string, text: string) => call<Msg>('PUT', `/stop/rounds/${roundId}/answer`, { category_id: categoryId, text }),
   vote: (wordId: string, vote: 'approve' | 'reject') => call<Msg & { status?: string }>('POST', `/stop/words/${wordId}/vote`, { vote }),
+  metrics: (days: number) => call<StopMetricsPayload & Msg>('GET', `/stop/admin/metrics/data?days=${days}`),
   moderate: (wordId: string, status: 'approved' | 'rejected') => call<Msg>('PUT', `/stop/admin/words/${wordId}`, { status }),
   stop: (roundId: string) => call<Msg>('POST', `/stop/rounds/${roundId}/stop`)
 }

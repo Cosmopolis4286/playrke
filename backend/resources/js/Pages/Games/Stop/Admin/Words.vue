@@ -24,6 +24,9 @@ async function decide(id: string, status: 'approved' | 'rejected'): Promise<void
 <template>
   <Head :title="`Stop · ${t('admin.title')}`" />
   <StopPage width="medium" :home-label="t('home')">
+    <template #aside>
+      <a href="/stop/admin/metrics" class="text-sm font-bold text-amber-200 underline">{{ t('metrics.title') }}</a>
+    </template>
     <h1 class="text-2xl font-bold">
       {{ t('admin.title') }}
     </h1>
