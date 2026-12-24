@@ -118,6 +118,13 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     else error.value = res.data.message ?? t('err.leave')
   }
 
+  /** Sale de la sala (el anfitrión la pasa al siguiente jugador) o abandona la partida en curso; vuelve a la entrada. */
+  async function leaveGame(): Promise<void> {
+    const res = await stopApi.leave(gameId)
+    if (res.ok) window.location.href = '/stop'
+    else error.value = res.data.message ?? t('err.leave')
+  }
+
   function listen(): void {
     channelName = `stop.game.${gameId}`
     getEchoInstance().private(channelName)
@@ -157,9 +164,10 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
         else refreshSoon()
       })
       // Sala de espera: entra o sale alguien. El aviso trae la lista de nombres; no hace falta consultar.
-      .listen('.stop.players.changed', (e: { players: Array<{ user_id: string; name: string }> }) => {
-        if (status.value !== 'waiting') return
-        standings.value = e.players.map((p) => ({ ...p, total_score: 0, position: null }))
+      .listen('.stop.players.changed', (e: { players: Array<{ user_id: string; name: string }>; host_changed?: boolean }) => {
+        // Cambió el anfitrión (botones y código de la sala) o alguien abandonó la partida (puntos y estado): se pide el estado.
+        if (e.host_changed || status.value !== 'waiting') refreshSoon()
+        else standings.value = e.players.map((p) => ({ ...p, total_score: 0, position: null }))
       })
   }
 
@@ -206,5 +214,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, leaveRoom, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
 }

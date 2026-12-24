@@ -11,6 +11,12 @@ import StopTimer from '@js/Components/games/Stop/StopTimer.vue'
 const props = defineProps<{ gameId: string; userId: string; uiLocale: string }>()
 const t = stopText(props.uiLocale)
 const g = useStopGame(props.gameId, t)
+/** Abandonó la partida en curso: ve la ronda pero ya no responde. */
+const iLeft = computed(() => g.standings.value.some((s) => s.user_id === props.userId && s.left === true))
+
+function leaveMidGame(): void {
+  if (window.confirm(t('play.leaveGameConfirm'))) void g.leaveGame()
+}
 // Las ayudas en español (nombre de categoría y traducción de la palabra) solo tienen sentido en una interfaz en español.
 const showSpanishHelp = props.uiLocale === 'es'
 
@@ -108,6 +114,9 @@ function medal(position: number | null): string {
       <button class="mt-3 w-full rounded-xl border-2 border-white/30 p-2 font-bold" @click="g.leaveRoom">
         {{ g.room.value?.is_host ? t('play.cancelRoom') : t('play.leaveRoom') }}
       </button>
+      <button v-if="g.room.value?.is_host && g.standings.value.length > 1" class="mt-2 w-full rounded-xl border-2 border-white/30 p-2 text-sm font-bold" @click="g.leaveGame">
+        {{ t('play.passHostAndLeave') }}
+      </button>
     </StopPanel>
 
     <!-- Sala cancelada -->
@@ -166,12 +175,15 @@ function medal(position: number | null): string {
       </StopPanel>
 
       <StopPanel v-if="g.round.value.status !== 'closed'">
+        <p v-if="iLeft" class="mb-3 text-center font-bold text-amber-300" role="status">
+          {{ t('play.youLeft') }}
+        </p>
         <div class="flex flex-col gap-3">
           <label v-for="c in g.round.value.categories" :key="c.id" class="flex flex-col gap-1">
             <span class="font-bold">{{ c.name }}<small v-if="showSpanishHelp && c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-amber-100/70">({{ c.name_es }})</small></span>
             <input
               :value="g.answers.value[c.id] ?? ''"
-              :disabled="!g.writing.value"
+              :disabled="!g.writing.value || iLeft"
               maxlength="80"
               autocomplete="off"
               autocapitalize="off"
@@ -182,11 +194,15 @@ function medal(position: number | null): string {
           </label>
           <button
             class="rounded-xl bg-red-600 p-4 text-2xl font-black tracking-widest text-white disabled:opacity-40"
-            :disabled="!g.writing.value || !g.allFilled.value || !g.stopReady.value || g.round.value.status === 'stopped' || g.stopping.value"
+            :disabled="iLeft || !g.writing.value || !g.allFilled.value || !g.stopReady.value || g.round.value.status === 'stopped' || g.stopping.value"
             @click="g.pressStop"
           >
             {{ t('play.stopBtn') }}
           </button>
+          <button v-if="!iLeft" class="rounded-xl border-2 border-white/30 p-2 text-sm font-bold" @click="leaveMidGame">
+            {{ t('play.leaveGame') }}
+          </button>
+          <a v-else href="/stop" class="rounded-xl border-2 border-white/30 p-2 text-center text-sm font-bold">{{ t('play.backToStop') }}</a>
           <p v-if="g.writing.value && g.allFilled.value && !g.stopReady.value" class="text-center text-sm text-amber-100/70">
             {{ t('play.stopWait') }}
           </p>

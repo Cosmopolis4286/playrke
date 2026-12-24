@@ -52,11 +52,6 @@ final class StopException extends DomainException
         return new self('STOP_GAME_NOT_PLAYING', 409);
     }
 
-    public static function hostCannotLeave() : self
-    {
-        return new self('STOP_HOST_CANNOT_LEAVE', 422);
-    }
-
     public static function incompleteAnswers() : self
     {
         return new self('STOP_INCOMPLETE_ANSWERS', 422);
@@ -105,6 +100,11 @@ final class StopException extends DomainException
     public static function notYetClosable() : self
     {
         return new self('STOP_NOT_YET_CLOSABLE', 409);
+    }
+
+    public static function playerLeft() : self
+    {
+        return new self('STOP_PLAYER_LEFT', 403);
     }
 
     public static function roomFull() : self

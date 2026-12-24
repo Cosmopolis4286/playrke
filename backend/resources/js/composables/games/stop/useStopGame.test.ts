@@ -243,6 +243,18 @@ describe('useStopGame', () => {
     expect(api.show).toHaveBeenCalledTimes(1)
   })
 
+  it('si cambia el anfitrión o alguien abandona la partida, se vuelve a pedir el estado', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null, standings: [{ user_id: 'u1', name: 'Ana', total_score: 0, position: null }] }) })
+    const g = await mountGame()
+    api.show.mockClear()
+
+    handlers['.stop.players.changed']({ players: [{ user_id: 'u2', name: 'Beto' }], host_changed: true })
+
+    expect(g.standings.value.map((s) => s.name)).toEqual(['Ana']) // no pinta la lista del aviso: pide el estado completo
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.show).toHaveBeenCalledTimes(1)
+  })
+
   it('una partida cancelada por inactividad pasa a cancelada, no a terminada', async () => {
     const g = await mountGame()
     api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'cancelled', current_round: 2 } }) })

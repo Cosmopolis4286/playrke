@@ -56,6 +56,7 @@ final class StopInvitationService
 
         if ($invitation->status === StopInvitation::PENDING) {
             $invitation->update(['status' => StopInvitation::DECLINED, 'responded_at' => now()]);
+            $this->notifyDeclined($invitation);
         }
     }
 
@@ -174,6 +175,21 @@ final class StopInvitationService
             );
         } catch (Throwable $e) {
             Log::warning('Stop: no se pudo avisar de la invitación', ['error' => $e->getMessage()]);
+        }
+    }
+
+    /** Avisa al anfitrión (solo el nombre de usuario de quien rechazó). Secundario: si falla, el rechazo ya quedó guardado. */
+    private function notifyDeclined(StopInvitation $invitation) : void
+    {
+        try {
+            $game = StopGame::query()->find($invitation->game_id);
+            $room = $game ? StopRoom::query()->find($game->room_id) : null;
+            $invitee = User::query()->find($invitation->invitee_id);
+            if ($room && $invitee) {
+                $this->notifications->createStopInvitationDeclinedNotification((string) $room->host_id, StopDisplayName::for($invitee, 'Un jugador'), $room->title);
+            }
+        } catch (Throwable $e) {
+            Log::warning('Stop: no se pudo avisar del rechazo', ['error' => $e->getMessage()]);
         }
     }
 

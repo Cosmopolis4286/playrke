@@ -392,6 +392,18 @@ final class NotificationService
         );
     }
 
+    /** Aviso al anfitrión de que un invitado rechazó. Solo lleva el nombre de usuario del invitado. */
+    public function createStopInvitationDeclinedNotification(string $hostId, string $inviteeName, string $roomTitle) : Notification
+    {
+        return $this->create(
+            userId: $hostId,
+            type: 'STOP_INVITATION_DECLINED',
+            title: '🎮 Invitación rechazada',
+            message: "{$inviteeName} rechazó tu invitación a «{$roomTitle}».",
+            data: ['invitee' => $inviteeName, 'room_title' => $roomTitle, 'url' => '/stop'],
+        );
+    }
+
     /** Invitación directa a una sala de Stop. No lleva el código de la sala: se acepta desde la pantalla de Stop. */
     public function createStopInvitationNotification(string $userId, string $hostName, string $roomTitle) : Notification
     {

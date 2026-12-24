@@ -38,6 +38,18 @@ class StopInvitationTest extends TestCase
     }
 
     #[Test]
+    public function a_failing_decline_notice_does_not_break_declining() : void
+    {
+        $game = $this->room('Sala');
+        $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertOk();
+        $this->mock(\App\Contracts\NotificationRepositoryInterface::class)->shouldReceive('create')->andThrow(new RuntimeException('down'));
+
+        $this->actingAs($this->guest)->postJson(route('stop.invitations.decline', StopInvitation::query()->value('id')))->assertOk();
+
+        $this->assertDatabaseHas('stop_invitations', ['game_id' => $game->id, 'status' => 'declined']);
+    }
+
+    #[Test]
     public function a_failing_notification_does_not_break_the_invitation() : void
     {
         $game = $this->room('Sala');
@@ -158,6 +170,11 @@ class StopInvitationTest extends TestCase
         $this->actingAs($this->guest)->postJson(route('stop.invitations.decline', $id))->assertOk(); // idempotente
 
         $this->assertDatabaseHas('stop_invitations', ['id' => $id, 'status' => 'declined']);
+        // El anfitrión recibe un solo aviso (la segunda llamada no repite) y solo con el nombre de usuario del invitado.
+        $notice = Notification::query()->where('user_id', $this->host->id)->where('type', 'STOP_INVITATION_DECLINED')->sole();
+        $this->assertStringContainsString('Invitada', $notice->message);
+        $this->assertStringContainsString('Sala', $notice->message);
+        $this->assertSame(['invitee' => 'Invitada', 'room_title' => 'Sala', 'url' => '/stop'], $notice->data);
         $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertStatus(409);
         $this->actingAs($this->guest)->postJson(route('stop.invitations.accept', $id))->assertStatus(404);
     }

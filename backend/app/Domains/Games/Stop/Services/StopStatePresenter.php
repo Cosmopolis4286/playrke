@@ -131,6 +131,7 @@ final class StopStatePresenter
                 'name' => $names[(string) $p->user_id] ?? 'Jugador',
                 'total_score' => $p->total_score,
                 'position' => $p->position,
+                'left' => $p->left_at !== null,
             ])->all();
     }
 
