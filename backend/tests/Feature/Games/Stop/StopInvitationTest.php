@@ -174,7 +174,7 @@ class StopInvitationTest extends TestCase
         $notice = Notification::query()->where('user_id', $this->host->id)->where('type', 'STOP_INVITATION_DECLINED')->sole();
         $this->assertStringContainsString('Invitada', $notice->message);
         $this->assertStringContainsString('Sala', $notice->message);
-        $this->assertSame(['invitee' => 'Invitada', 'room_title' => 'Sala', 'url' => '/stop'], $notice->data);
+        $this->assertEqualsCanonicalizing(['invitee' => 'Invitada', 'room_title' => 'Sala', 'url' => '/stop'], (array) $notice->data); // MySQL reordena las claves del JSON
         $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertStatus(409);
         $this->actingAs($this->guest)->postJson(route('stop.invitations.accept', $id))->assertStatus(404);
     }
