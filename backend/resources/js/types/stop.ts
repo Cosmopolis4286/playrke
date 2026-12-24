@@ -69,3 +69,32 @@ export interface StopLobbyMeta { page: number; per_page: number; total: number; 
 export type StopLobbyEvent =
   | { action: 'upsert'; game_id: string; room: Omit<StopLobbyRoom, 'mine'>; server_timestamp: number }
   | { action: 'remove'; game_id: string; room: null; server_timestamp: number }
+
+/** Informe de balance de Stop (`stop:report`): recuentos y tasas, sin datos de jugadores. */
+export interface StopBalanceReport {
+  games: number
+  cancelled_games: number
+  players: number
+  avg_players_per_game: number
+  players_left: number
+  rounds: { closed: number; stopped_by_player: number; expired: number; stop_rate: number | null; avg_stop_after_seconds: number | null; stop_bonus: number; stop_penalty: number; penalty_rate: number | null }
+  answers: { total: number; fill_rate: number | null; by_status: Record<string, number>; by_reason: Record<string, number>; unknown_rate: number | null; invalid_rate: number | null; points_distribution: Record<string, number> }
+  letters: Record<string, { rounds: number; answers: number; unknown_rate: number; invalid_rate: number }>
+  categories: Record<string, { answers: number; unknown_rate: number; invalid_rate: number }>
+  dictionary: Record<string, number>
+  invitations: { sent: number; by_status: Record<string, number>; acceptance_rate: number | null }
+  top_unknown_words: Array<{ word: string; category: string; times: number }>
+  alerts: string[]
+}
+
+/** Salud en vivo de Stop (`stop:health`). */
+export interface StopHealthSnapshot {
+  live: { playing_games: number; players_in_play: number; waiting_rooms: number }
+  stuck: { rounds_not_closed: number; games_not_advancing: number; waiting_rooms_not_cancelled: number }
+  close_latency: { samples: number; avg_seconds: number | null; p95_seconds: number | null; max_seconds: number | null }
+  queue: { name: string; size: number | null }
+  pending_words: Record<string, { pending: number; cap: number }>
+  alerts: string[]
+}
+
+export interface StopMetricsPayload { days: number; report: StopBalanceReport; health: StopHealthSnapshot; generated_at: string }

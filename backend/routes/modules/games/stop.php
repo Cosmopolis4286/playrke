@@ -10,6 +10,7 @@
 
 use App\Http\Controllers\Games\Stop\StopGameController;
 use App\Http\Controllers\Games\Stop\StopInvitationController;
+use App\Http\Controllers\Games\Stop\StopMetricsController;
 use App\Http\Controllers\Games\Stop\StopPageController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
 use App\Http\Controllers\Games\Stop\StopWordController;
@@ -45,6 +46,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     // Moderación del diccionario (admin)
     Route::middleware('role:admin,superadmin')->prefix('admin')->name('admin.')->group(function() {
         Route::get('/health', [StopGameController::class, 'health'])->name('health');
+        Route::get('/metrics', [StopMetricsController::class, 'page'])->name('metrics');
+        Route::get('/metrics/data', [StopMetricsController::class, 'data'])->middleware('throttle:30,1')->name('metrics.data');
         Route::get('/words', [StopWordController::class, 'queue'])->name('words');
         Route::put('/words/{wordId}', [StopWordController::class, 'moderate'])->name('words.moderate');
     });
