@@ -8,10 +8,15 @@ namespace App\Domains\Games\Stop\Services;
 final class StopLetterPicker
 {
     /**
+     * Letras posibles para la siguiente ronda, en orden aleatorio. Si ya se usaron todas
+     * (más rondas que letras), el repertorio se reinicia.
+     *
      * @param list<string> $used   letras ya usadas en la partida
      * @param ?string      $locale idioma de la sala (por defecto config('stop.default_locale'))
+     *
+     * @return list<string>
      */
-    public function pick(array $used, bool $hard = false, ?string $locale = null) : string
+    public function candidates(array $used, bool $hard = false, ?string $locale = null) : array
     {
         $letters = (array) (config('stop.letters.' . ($locale ?? config('stop.default_locale'))) ?? config('stop.letters.' . config('stop.default_locale')));
         $pool = (array) $letters['classic'];
@@ -20,9 +25,15 @@ final class StopLetterPicker
         }
 
         $available = array_values(array_diff($pool, $used));
-        // Si se agotaron (más rondas que letras), se reinicia el repertorio.
         $available = $available === [] ? $pool : $available;
+        shuffle($available);
 
-        return $available[random_int(0, count($available) - 1)];
+        return $available;
+    }
+
+    /** @param list<string> $used letras ya usadas en la partida */
+    public function pick(array $used, bool $hard = false, ?string $locale = null) : string
+    {
+        return $this->candidates($used, $hard, $locale)[0];
     }
 }

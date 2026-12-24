@@ -15,6 +15,10 @@ return [
     // Cola de los jobs de cierre/avance de ronda (null = la por defecto).
     'queue' => env('STOP_QUEUE'),
 
+    // Palabras aprobadas que debe tener una categoría para una letra para entrar al sorteo de
+    // esa ronda (evita rondas imposibles). Sin cobertura suficiente se cae al sorteo libre.
+    'min_words_per_letter' => (int) env('STOP_MIN_WORDS_PER_LETTER', 2),
+
     // Minutos que una sala puede esperar jugadores antes de cancelarse (stop:sweep).
     'waiting_ttl_minutes' => (int) env('STOP_WAITING_TTL_MINUTES', 60),
 

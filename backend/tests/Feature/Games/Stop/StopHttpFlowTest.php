@@ -110,13 +110,13 @@ class StopHttpFlowTest extends TestCase
         $this->actingAs($this->host)->postJson(route('stop.games.start', $this->gameId))->assertOk();
         $round = StopRound::where('game_id', $this->gameId)->firstOrFail();
         $this->travelTo($round->started_at->addSeconds(5));
-        $this->fillAnswers($round, $this->guest, 'ola');
+        $this->fillAnswers($round, $this->guest, 'zqxv');
         $this->fillAnswers($round, $this->host, 'ala');
 
         $open = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->assertOk()->json();
         $this->assertCount(3, (array) $open['my_answers']);
         $this->assertNull($open['reveal']);
-        $this->assertStringNotContainsString('ola', json_encode($open));
+        $this->assertStringNotContainsString('zqxv', json_encode($open));
 
         $this->travelTo($round->ends_at->addSeconds(2));
         app(StopGameRunner::class)->closeRound($round->id);

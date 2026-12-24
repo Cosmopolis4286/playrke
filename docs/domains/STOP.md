@@ -161,3 +161,8 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 - **`stop:sweep`** (cada minuto, también en el panel de Jobs; no hace nada con `STOP_ENABLED=false`): cierra rondas vencidas cuyo job se perdió, avanza partidas paradas tras la revisión y cancela salas en espera más de `STOP_WAITING_TTL_MINUTES` (60). Respeta 15 s de cortesía para no pisar al job normal; todo es idempotente.
 - **Validación por lote:** `StopAnswerValidator::validateMany` resuelve todas las respuestas de la ronda con **una** consulta al diccionario (antes una por respuesta, dentro del bloqueo de la ronda). La comparación es exacta (sin la coincidencia sin distinguir mayúsculas/tildes de MySQL).
 - **Salas:** el anfitrión se une dentro de la misma petición que crea la sala; los códigos usan un alfabeto sin caracteres ambiguos y reintentan si chocan; `join` y `store` tienen límite de 20/min.
+
+## Rondas jugables y pruebas del cliente
+
+- **Letra y categorías juntas:** al iniciar una ronda se elige primero una letra con cobertura: solo cuentan las categorías con al menos `STOP_MIN_WORDS_PER_LETTER` (2) palabras aprobadas para esa letra en el idioma de la sala. Con el diccionario base, ninguna ronda sale sin palabras posibles. Si el diccionario aún no alcanza para ninguna letra (p. ej. uno vacío), cae al sorteo libre.
+- **Frontend:** `useStopGame` tiene pruebas de Vitest (carga, guardado con debounce, STOP, eventos de websocket, votos, resincronización y limpieza al desmontar).

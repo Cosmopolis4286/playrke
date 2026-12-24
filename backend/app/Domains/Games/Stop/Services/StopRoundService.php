@@ -14,6 +14,7 @@ use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
+use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\ValueObjects\StopScoringRules;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -200,26 +201,25 @@ final class StopRoundService
             }
 
             $room = StopRoom::query()->findOrFail($game->room_id);
-            $categories = StopCategory::query()
+            $eligible = StopCategory::query()
                 ->where('is_active', true)
                 ->when(! $room->hard_letters, fn ($q) => $q->where('difficulty', 'normal'))
-                ->inRandomOrder()
-                ->limit($room->categories_per_round)
                 ->pluck('id')
                 ->map(fn ($id) => (string) $id)
                 ->all();
 
-            if (count($categories) < $room->categories_per_round) {
+            if (count($eligible) < $room->categories_per_round) {
                 throw StopException::notEnoughCategories();
             }
 
             $used = StopRound::query()->where('game_id', $game->id)->pluck('letter')->all();
+            [$letter, $categories] = $this->chooseLetterAndCategories($room, $eligible, $used);
             $startedAt = $now->copy()->addSeconds((int) config('stop.countdown_seconds'));
 
             $round = StopRound::create([
                 'game_id' => $game->id,
                 'number' => $game->current_round + 1,
-                'letter' => $this->letters->pick($used, (bool) $room->hard_letters, $room->locale),
+                'letter' => $letter,
                 'category_ids' => $categories,
                 'status' => StopRoundStatus::OPEN->value,
                 'started_at' => $startedAt,
@@ -237,6 +237,43 @@ final class StopRoundService
         if (! StopPlayer::query()->where(['game_id' => $round->game_id, 'user_id' => $userId])->exists()) {
             throw StopException::notInGame();
         }
+    }
+
+    /**
+     * Elige letra y categorías juntas: solo cuentan las categorías con suficientes palabras
+     * aprobadas para esa letra (`stop.min_words_per_letter`), así ninguna ronda sale imposible.
+     * Si el diccionario aún no alcanza para ninguna letra, cae al sorteo libre.
+     *
+     * @param list<string> $eligible categorías activas
+     * @param list<string> $used     letras ya usadas en la partida
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    private function chooseLetterAndCategories(StopRoom $room, array $eligible, array $used) : array
+    {
+        $candidates = $this->letters->candidates($used, (bool) $room->hard_letters, $room->locale);
+        $min = max(1, (int) config('stop.min_words_per_letter'));
+
+        $coverage = StopWord::query()
+            ->where('locale', $room->locale)->where('status', 'approved')
+            ->whereIn('letter', $candidates)->whereIn('category_id', $eligible)
+            ->selectRaw('letter, category_id')->groupBy('letter', 'category_id')->havingRaw('COUNT(*) >= ?', [$min])
+            ->get()
+            ->groupBy('letter')
+            ->map(fn ($rows) => $rows->pluck('category_id')->map(fn ($id) => (string) $id)->all());
+
+        foreach ($candidates as $letter) {
+            $playable = $coverage[$letter] ?? [];
+            if (count($playable) >= $room->categories_per_round) {
+                shuffle($playable);
+
+                return [$letter, array_slice($playable, 0, $room->categories_per_round)];
+            }
+        }
+
+        shuffle($eligible);
+
+        return [$candidates[0], array_slice($eligible, 0, $room->categories_per_round)];
     }
 
     /** Las respuestas se aceptan entre el fin de la cuenta regresiva y el vencimiento (o el margen tras STOP). */
