@@ -59,6 +59,9 @@ export interface StopSnapshot {
   reveal: StopReveal | null
 }
 
+/** Paginación del lobby (GET /stop/lobby): `total` cuenta solo salas públicas abiertas que el jugador puede ver. */
+export interface StopLobbyMeta { page: number; per_page: number; total: number; last_page: number }
+
 /** Aviso en tiempo real del lobby (canal privado `stop.lobby`): solo salas públicas, sin código de acceso. */
 export type StopLobbyEvent =
   | { action: 'upsert'; game_id: string; room: Omit<StopLobbyRoom, 'mine'>; server_timestamp: number }

@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { stopApi } from '@js/composables/games/stop/stopApi'
 import { stopText } from '@js/composables/games/stop/stopText'
-import { useStopLobby } from '@js/composables/games/stop/useStopLobby'
+import { useStopLobby, type LobbyView } from '@js/composables/games/stop/useStopLobby'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
-import type { StopLobbyRoom } from '@js/types/stop'
+import type { StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
   canCreate: boolean
   uiLocale: string
   locales: string[]
   rooms: StopLobbyRoom[]
+  lobbyMeta: StopLobbyMeta
   limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
 }>()
 
@@ -25,19 +26,49 @@ const rounds = ref(props.limits.rounds.default)
 const seconds = ref(props.limits.round_seconds.default)
 const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'en'))
 const visibility = ref<'public' | 'private'>('public')
-const rooms = ref<StopLobbyRoom[]>([...props.rooms])
+const view = ref<LobbyView>({ rooms: [...props.rooms], meta: { ...props.lobbyMeta } })
+const search = ref('')
+const filterLocale = ref('')
+const page = ref(props.lobbyMeta.page)
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-/** Consulta completa de las salas abiertas (solo con la pestaña visible). Los avisos en vivo la mantienen al día entre consultas. */
+let requestSeq = 0
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+const filtering = computed(() => search.value.trim() !== '' || filterLocale.value !== '')
+
+/** Consulta completa de las salas abiertas con la búsqueda, el idioma y la página actuales. */
+async function loadRooms(): Promise<void> {
+  const seq = ++requestSeq
+  const res = await stopApi.lobby({ q: search.value.trim(), locale: filterLocale.value, page: page.value })
+  if (seq !== requestSeq) return // ya salió una consulta más nueva: esta respuesta quedó vieja
+  if (res.ok && res.data.rooms && res.data.meta) {
+    view.value = { rooms: res.data.rooms, meta: res.data.meta }
+    page.value = res.data.meta.page
+  }
+}
+
+/** Respaldo periódico: solo con la pestaña visible. Los avisos en vivo mantienen la lista al día entre consultas. */
 async function refreshRooms(): Promise<void> {
   if (document.visibilityState !== 'visible') return
-  const res = await stopApi.lobby()
-  if (res.ok && res.data.rooms) rooms.value = res.data.rooms
+  await loadRooms()
+}
+
+// Escribir en el buscador consulta al dejar de teclear 300 ms; cambiar de idioma, al instante. Ambos vuelven a la página 1.
+watch(search, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => { page.value = 1; void loadRooms() }, 300)
+})
+watch(filterLocale, () => { page.value = 1; void loadRooms() })
+onUnmounted(() => { if (searchTimer) clearTimeout(searchTimer) })
+
+function goToPage(next: number): void {
+  page.value = Math.min(Math.max(1, next), view.value.meta.last_page)
+  void loadRooms()
 }
 
 // Avisos en tiempo real del lobby (canal privado) con sondeo de respaldo.
-useStopLobby(rooms, refreshRooms)
+useStopLobby(view, () => !filtering.value && page.value === 1, refreshRooms)
 
 async function joinRoom(room: StopLobbyRoom): Promise<void> {
   busy.value = true
@@ -88,11 +119,40 @@ async function create(): Promise<void> {
       <h2 class="mb-2 text-lg font-bold">
         {{ t('lobby.openRooms') }}
       </h2>
-      <p v-if="rooms.length === 0" class="text-amber-100/70">
-        {{ t('lobby.noRooms') }}
+      <div class="mb-3 flex flex-wrap gap-2">
+        <label for="stop-search" class="sr-only">{{ t('lobby.search') }}</label>
+        <input
+          id="stop-search"
+          v-model="search"
+          type="search"
+          maxlength="40"
+          autocomplete="off"
+          :placeholder="t('lobby.search')"
+          :class="INPUT"
+          class="min-w-0 flex-1"
+        >
+        <template v-if="locales.length > 1">
+          <label for="stop-filter-locale" class="sr-only">{{ t('lobby.language') }}</label>
+          <select
+            id="stop-filter-locale"
+            v-model="filterLocale"
+            :class="INPUT"
+            class="w-auto"
+          >
+            <option value="">
+              {{ t('lobby.allLanguages') }}
+            </option>
+            <option v-for="l in locales" :key="l" :value="l">
+              {{ localeLabel(l) }}
+            </option>
+          </select>
+        </template>
+      </div>
+      <p v-if="view.rooms.length === 0" class="text-amber-100/70">
+        {{ filtering ? t('lobby.noResults') : t('lobby.noRooms') }}
       </p>
       <ul class="flex flex-col gap-2">
-        <li v-for="r in rooms" :key="r.game_id" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 p-3">
+        <li v-for="r in view.rooms" :key="r.game_id" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 p-3">
           <div>
             <strong>{{ r.title }}</strong>
             <span class="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-xs uppercase">{{ localeLabel(r.locale) }}</span>
@@ -105,6 +165,17 @@ async function create(): Promise<void> {
           </button>
         </li>
       </ul>
+      <nav v-if="view.meta.last_page > 1" class="mt-3 flex items-center justify-between gap-2" aria-label="Paginación">
+        <button class="rounded-lg bg-white/10 px-3 py-1 disabled:opacity-40" :disabled="view.meta.page <= 1" @click="goToPage(view.meta.page - 1)">
+          {{ t('lobby.prev') }}
+        </button>
+        <span class="text-sm text-amber-100/80">
+          {{ t('lobby.pageOf', { page: view.meta.page, pages: view.meta.last_page, total: view.meta.total }) }}
+        </span>
+        <button class="rounded-lg bg-white/10 px-3 py-1 disabled:opacity-40" :disabled="view.meta.page >= view.meta.last_page" @click="goToPage(view.meta.page + 1)">
+          {{ t('lobby.next') }}
+        </button>
+      </nav>
     </StopPanel>
 
     <StopPanel>

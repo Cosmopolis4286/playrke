@@ -16,12 +16,15 @@ final class StopPageController extends Controller
 {
     public function index(RoleAuthorizationService $roles, StopLobby $lobby) : Response
     {
+        $open = $lobby->openRooms(null, (string) Auth::id());
+
         return Inertia::render('Games/Stop/Index', [
             'uiLocale' => app()->getLocale(),
             'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
             'limits' => config('stop.rooms'),
             'locales' => array_values((array) config('stop.locales')),
-            'rooms' => $lobby->openRooms(null, (string) Auth::id()),
+            'rooms' => $open['rooms'],
+            'lobbyMeta' => $open['meta'],
         ]);
     }
 

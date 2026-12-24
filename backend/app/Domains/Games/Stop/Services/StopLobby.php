@@ -13,29 +13,57 @@ use App\Models\User;
 /** Salas públicas abiertas para entrar sin código. Las privadas nunca aparecen aquí. */
 final class StopLobby
 {
+    /** Máximo de salas por página que se puede pedir. */
     public const LIMIT = 30;
+
+    public const PER_PAGE = 12;
 
     private const HOST_FALLBACK = 'Anfitrión';
 
+    private const SEARCH_MAX = 40;
+
     /**
-     * @return list<array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int, mine: bool}>
+     * Salas públicas abiertas, paginadas en la base de datos. La búsqueda mira el título de la sala y el nombre de
+     * usuario del anfitrión; solo recorre salas públicas en espera, así que una privada nunca sale aunque coincida.
+     *
+     * @return array{rooms: list<array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int, mine: bool}>, meta: array{page: int, per_page: int, total: int, last_page: int}}
      */
-    public function openRooms(?string $locale, string $userId) : array
+    public function openRooms(?string $locale, string $userId, ?string $search = null, int $page = 1, int $perPage = self::PER_PAGE) : array
     {
+        $perPage = max(1, min($perPage, self::LIMIT));
+        $term = mb_substr(trim((string) $search), 0, self::SEARCH_MAX);
+
         // Una sala que ya superó su tiempo de espera no se ofrece aunque stop:sweep aún no la haya cancelado.
         $oldest = now()->subMinutes((int) config('stop.waiting_ttl_minutes'));
-        $visibleRooms = StopRoom::query()->where('visibility', 'public')->where('status', StopGameStatus::WAITING->value)
-            ->when($locale, fn ($q) => $q->where('locale', $locale))->select('id');
 
-        $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->where('created_at', '>=', $oldest)
-            ->whereIn('room_id', $visibleRooms)->orderByDesc('id')->limit(self::LIMIT * 2)->get(['id', 'room_id']);
+        $query = StopGame::query()
+            ->join('stop_rooms', 'stop_rooms.id', '=', 'stop_games.room_id')
+            ->where('stop_games.status', StopGameStatus::WAITING->value)->where('stop_games.created_at', '>=', $oldest)
+            ->where('stop_rooms.visibility', 'public')->where('stop_rooms.status', StopGameStatus::WAITING->value)
+            ->when($locale, fn ($q) => $q->where('stop_rooms.locale', $locale))
+            ->when($term !== '', function($q) use ($term) {
+                // Los comodines del usuario (% _ \) se escapan: se busca el texto tal cual.
+                $like = '%' . addcslashes($term, '\\%_') . '%';
+                $q->where(fn ($w) => $w->where('stop_rooms.title', 'like', $like)
+                    ->orWhereIn('stop_rooms.host_id', User::query()->where('username', 'like', $like)->select('id')));
+            })
+            // Una sala llena no se ofrece, salvo a quien ya está dentro (para volver a ella).
+            ->where(fn ($q) => $q
+                ->whereRaw('(SELECT COUNT(*) FROM stop_players WHERE stop_players.game_id = stop_games.id) < stop_rooms.max_players')
+                ->orWhereExists(fn ($e) => $e->from('stop_players')->whereColumn('stop_players.game_id', 'stop_games.id')->where('stop_players.user_id', $userId)));
 
+        $total = (clone $query)->count('stop_games.id');
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        // Si la última página se vació (salas que empezaron), se devuelve la última que exista en vez de una página en blanco.
+        $page = max(1, min($page, $lastPage));
+        $meta = ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $lastPage];
+
+        $games = $query->orderByDesc('stop_games.id')->forPage($page, $perPage)->get(['stop_games.id', 'stop_games.room_id']);
         if ($games->isEmpty()) {
-            return [];
+            return ['rooms' => [], 'meta' => $meta];
         }
 
         $rooms = StopRoom::query()->whereIn('id', $games->pluck('room_id'))->get()->keyBy('id');
-
         $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
         $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
         $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
@@ -45,21 +73,11 @@ final class StopLobby
         $out = [];
         foreach ($games as $game) {
             $room = $rooms[$game->room_id];
-            $players = (int) ($counts[$game->id] ?? 0);
-            // Una sala llena no se ofrece, salvo a quien ya está dentro (para volver a ella).
-            if ($players >= $room->max_players && ! in_array((string) $game->id, $mine, true)) {
-                continue;
-            }
-
-            $out[] = $this->row($room, $game, $players, $hosts[(string) $room->host_id] ?? self::HOST_FALLBACK)
+            $out[] = $this->row($room, $game, (int) ($counts[$game->id] ?? 0), $hosts[(string) $room->host_id] ?? self::HOST_FALLBACK)
                 + ['mine' => in_array((string) $game->id, $mine, true)];
-
-            if (count($out) >= self::LIMIT) {
-                break;
-            }
         }
 
-        return $out;
+        return ['rooms' => $out, 'meta' => $meta];
     }
 
     /**

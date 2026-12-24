@@ -1,4 +1,4 @@
-import type { StopLobbyRoom } from '@js/types/stop'
+import type { StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 export interface StopApiResult<T> { ok: boolean; status: number; data: T }
 
@@ -18,7 +18,14 @@ type Msg = { success: boolean; message?: string }
 export const stopApi = {
   show: <T>(gameId: string) => call<T>('GET', `/stop/games/${gameId}`),
   create: (payload: Record<string, unknown>) => call<Msg & { game_id?: string; code?: string }>('POST', '/stop/games', payload),
-  lobby: (locale?: string) => call<Msg & { rooms?: StopLobbyRoom[] }>('GET', `/stop/lobby${locale ? `?locale=${locale}` : ''}`),
+  lobby: (params: { q?: string; locale?: string; page?: number } = {}) => {
+    const query = new URLSearchParams()
+    if (params.q) query.set('q', params.q)
+    if (params.locale) query.set('locale', params.locale)
+    if (params.page && params.page > 1) query.set('page', String(params.page))
+    const qs = query.toString()
+    return call<Msg & { rooms?: StopLobbyRoom[]; meta?: StopLobbyMeta }>('GET', `/stop/lobby${qs ? `?${qs}` : ''}`)
+  },
   joinGame: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/join`),
   join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
   start: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/start`),
