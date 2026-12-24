@@ -24,7 +24,7 @@ final class StopWatchdog
     /** Segundos de cortesía tras un vencimiento antes de intervenir (deja trabajar al job normal). */
     private const SLACK_SECONDS = 15;
 
-    public function __construct(private readonly StopGameRunner $runner)
+    public function __construct(private readonly StopGameRunner $runner, private readonly StopLobbyBroadcaster $lobby)
     {
     }
 
@@ -82,6 +82,7 @@ final class StopWatchdog
                     ->update(['status' => StopGameStatus::CANCELLED->value]);
                 if ($cancelled > 0) {
                     StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::CANCELLED->value]);
+                    $this->lobby->roomClosed($game);
                 }
             });
         }

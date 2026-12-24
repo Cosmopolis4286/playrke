@@ -175,10 +175,11 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 
 ## Lobby de salas públicas
 
-- `/stop` lista las salas **públicas** en espera (título, anfitrión, idioma, jugadores/máximo, rondas, segundos) y se refresca cada 10 s con `GET /stop/lobby[?locale=]`. Entrar sin código: `POST /stop/games/{id}/join`. Las salas llenas no se ofrecen salvo a quien ya está dentro ("Volver"); máximo 30.
+- `/stop` lista las salas **públicas** en espera (título, anfitrión, idioma, jugadores/máximo, rondas, segundos) y se mantiene al día en tiempo real (ver abajo); `GET /stop/lobby[?locale=]` devuelve la lista completa. El anfitrión se muestra solo por su nombre de usuario. Entrar sin código: `POST /stop/games/{id}/join`. Las salas llenas no se ofrecen salvo a quien ya está dentro ("Volver"); máximo 30.
 - Las salas **privadas** nunca aparecen y responden 404 al intento de entrar por id: solo se entra con el código. Al crear sala (admin) se elige Pública/Privada.
 - En la sala de espera el anfitrión ve el código para invitar (los demás no) y es el único con el botón de empezar.
-- Sin tiempo real en el lobby: se refresca por sondeo (suficiente mientras haya pocas salas).
+- **Tiempo real:** el lobby escucha el canal privado `stop.lobby` (cualquier usuario autenticado mientras `STOP_ENABLED`) y el evento `stop.lobby.changed`: `upsert` con el resumen público de la sala (título, idioma, anfitrión, jugadores/máximo, rondas, segundos; nunca el código) cuando alguien entra, y `remove` con solo el `game_id` cuando la partida empieza o se cancela por inactividad. De las salas privadas no sale ningún aviso. El cliente aplica el aviso a su lista con las mismas reglas que el servidor (más nuevas primero, máximo 30, una sala llena solo se muestra a quien ya está dentro), así que no hay una consulta por cada cambio.
+- **Respaldo:** si Reverb falla el aviso se pierde pero la acción (entrar, empezar) sigue; por eso el cliente sondea `GET /stop/lobby` cada 10 s hasta confirmar la suscripción y cada 30 s después, y la consulta completa se repite al suscribirse y en cada reconexión.
 
 ## Idiomas de la interfaz y de los mensajes
 
