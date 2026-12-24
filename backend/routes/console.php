@@ -61,6 +61,7 @@ schedule_dynamic('exchange-rates:alerts', fn (Event $e) => $e->everyFifteenMinut
 schedule_dynamic('trivia:start-scheduled-rooms', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:notify-starting-soon', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:recover-stuck-games', fn (Event $e) => $e->everyMinute());
+schedule_dynamic('stop:sweep', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:auto-finish-stale-games', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:retry-failed-prize-payouts', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('audit:prune', fn (Event $e) => $e->daily());

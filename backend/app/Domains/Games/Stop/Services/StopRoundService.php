@@ -63,8 +63,13 @@ final class StopRoundService
 
             $answers = StopAnswer::query()->where('round_id', $round->id)->get()->values();
             $checked = [];
+            $results = $this->validator->validateMany(
+                $round->letter,
+                $answers->map(fn (StopAnswer $a) => ['category_id' => (string) $a->category_id, 'normalized' => $a->normalized])->all(),
+                $room->locale,
+            );
             foreach ($answers as $index => $answer) {
-                $result = $this->validator->validate($round->letter, (string) $answer->category_id, $answer->normalized, $room->locale);
+                $result = $results[$index];
                 $checked[$index] = [
                     'user_id' => (string) $answer->user_id,
                     'category_id' => (string) $answer->category_id,

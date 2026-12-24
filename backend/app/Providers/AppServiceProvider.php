@@ -118,6 +118,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('id'));
         });
 
+        // Entrar por código y crear salas: frena la adivinanza de códigos y el spam de salas.
+        RateLimiter::for('stop-join', function(Request $request) {
+            return Limit::perMinute(20)->by($request->user()?->id ?? $request->ip());
+        });
+
         RateLimiter::for('trivia-power-up', function(Request $request) {
             return Limit::perMinute(20)->by(($request->user()?->id ?? $request->ip()) . '|' . $request->route('gameId'));
         });

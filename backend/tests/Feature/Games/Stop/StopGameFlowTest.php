@@ -171,7 +171,7 @@ class StopGameFlowTest extends TestCase
         $open = $this->t0->addSeconds(3);
         [$c1, $c2] = $round->category_ids;
 
-        StopWord::create(['category_id' => $c2, 'letter' => $round->letter, 'word' => "{$round->letter}veto", 'status' => 'rejected']);
+        StopWord::create(['category_id' => $c2, 'letter' => $round->letter, 'word' => mb_strtolower("{$round->letter}veto"), 'status' => 'rejected']);
         $rounds->saveAnswer($round->id, (string) $a->id, $c1, "{$round->letter}nueva", $open->addSecond());
         $rounds->saveAnswer($round->id, (string) $a->id, $c2, "{$round->letter}veto", $open->addSecond());
         $rounds->closeRound($round->id, $open->addSeconds(61));

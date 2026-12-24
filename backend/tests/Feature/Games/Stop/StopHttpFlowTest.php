@@ -16,6 +16,7 @@ use App\Http\Middleware\RoleMiddleware;
 use App\Jobs\Games\Stop\AdvanceStopGame;
 use App\Jobs\Games\Stop\CloseStopRound;
 use App\Models\User;
+use DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -150,6 +151,27 @@ class StopHttpFlowTest extends TestCase
 
         $state = $this->actingAs($this->host)->getJson(route('stop.games.show', $this->gameId))->json();
         $this->assertSame('Categoría', $state['round']['categories'][0]['name']);
+    }
+
+    #[Test]
+    public function the_batch_validator_matches_the_single_answer_rules_with_one_dictionary_query() : void
+    {
+        $category = StopCategory::first();
+        StopWord::create(['category_id' => $category->id, 'locale' => 'en', 'letter' => 'A', 'word' => 'ant', 'status' => 'approved']);
+        StopWord::create(['category_id' => $category->id, 'locale' => 'en', 'letter' => 'A', 'word' => 'axx', 'status' => 'rejected']);
+        $validator = app(\App\Domains\Games\Stop\Services\StopAnswerValidator::class);
+        $id = (string) $category->id;
+
+        DB::enableQueryLog();
+        $results = $validator->validateMany('A', [
+            ['category_id' => $id, 'normalized' => 'ant'], ['category_id' => $id, 'normalized' => 'axx'],
+            ['category_id' => $id, 'normalized' => 'ayy'], ['category_id' => $id, 'normalized' => 'bee'], ['category_id' => $id, 'normalized' => ''],
+        ], 'en');
+        $queries = count(DB::getQueryLog());
+
+        $this->assertSame(['valid', 'invalid', 'pending_review', 'invalid', 'invalid'], array_map(fn ($r) => $r['status']->value, $results));
+        $this->assertSame(['rejected_word', 'unknown_word', 'wrong_letter', 'empty'], array_column(array_slice($results, 1), 'reason'));
+        $this->assertSame(1, $queries);
     }
 
     #[Test]

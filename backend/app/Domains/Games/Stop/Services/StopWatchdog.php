@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domains\Games\Stop\Services;
+
+use App\Domains\Games\Stop\Enums\StopGameStatus;
+use App\Domains\Games\Stop\Enums\StopRoundStatus;
+use App\Domains\Games\Stop\Exceptions\StopException;
+use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopRoom;
+use App\Domains\Games\Stop\Models\StopRound;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * Red de seguridad de las partidas en vivo: si un job de cierre o de avance se perdió
+ * (worker caído, despliegue, cola atrasada), retoma la partida por su cuenta. Cada paso
+ * es idempotente, así que convive sin problema con los jobs normales.
+ */
+final class StopWatchdog
+{
+    /** Segundos de cortesía tras un vencimiento antes de intervenir (deja trabajar al job normal). */
+    private const SLACK_SECONDS = 15;
+
+    public function __construct(private readonly StopGameRunner $runner)
+    {
+    }
+
+    /** @return array{closed: int, advanced: int, cancelled: int, errors: int} */
+    public function sweep(?CarbonInterface $now = null) : array
+    {
+        $now ??= now();
+        $result = ['closed' => 0, 'advanced' => 0, 'cancelled' => 0, 'errors' => 0];
+
+        $this->closeOverdueRounds($now, $result);
+        $this->advanceStalledGames($now, $result);
+        $this->cancelAbandonedRooms($now, $result);
+
+        return $result;
+    }
+
+    /** @param array<string, int> $result */
+    private function advanceStalledGames(CarbonInterface $now, array &$result) : void
+    {
+        $limit = $now->copy()->subSeconds((int) config('stop.reveal_seconds') + self::SLACK_SECONDS);
+
+        $games = StopGame::query()->where('status', StopGameStatus::PLAYING->value)->get(['id', 'current_round']);
+        foreach ($games as $game) {
+            $last = StopRound::query()->where('game_id', $game->id)->where('number', $game->current_round)->first();
+            if ($last && $last->status === StopRoundStatus::CLOSED->value && $last->closed_at && $last->closed_at->lt($limit)) {
+                $this->attempt($result, 'advanced', fn () => $this->runner->advance((string) $game->id, (int) $game->current_round, $now));
+            }
+        }
+    }
+
+    /** @param array<string, int> $result */
+    private function attempt(array &$result, string $key, callable $action) : void
+    {
+        try {
+            $action();
+            $result[$key]++;
+        } catch (StopException) {
+            // Otro camino ya la resolvió (job normal u otro barrido): no cuenta como error.
+        } catch (Throwable $e) {
+            $result['errors']++;
+            Log::error('[Stop] watchdog: ' . $e->getMessage());
+        }
+    }
+
+    /** @param array<string, int> $result */
+    private function cancelAbandonedRooms(CarbonInterface $now, array &$result) : void
+    {
+        $limit = $now->copy()->subMinutes((int) config('stop.waiting_ttl_minutes'));
+
+        $games = StopGame::query()->where('status', StopGameStatus::WAITING->value)->where('created_at', '<', $limit)->get(['id', 'room_id']);
+        foreach ($games as $game) {
+            $this->attempt($result, 'cancelled', function() use ($game) : void {
+                $game->update(['status' => StopGameStatus::CANCELLED->value]);
+                StopRoom::query()->whereKey($game->room_id)->update(['status' => StopGameStatus::CANCELLED->value]);
+            });
+        }
+    }
+
+    /** @param array<string, int> $result */
+    private function closeOverdueRounds(CarbonInterface $now, array &$result) : void
+    {
+        $limit = $now->copy()->subSeconds(self::SLACK_SECONDS);
+
+        $rounds = StopRound::query()
+            ->where(fn ($q) => $q
+                ->where(fn ($q) => $q->where('status', StopRoundStatus::OPEN->value)->where('ends_at', '<', $limit))
+                ->orWhere(fn ($q) => $q->where('status', StopRoundStatus::STOPPED->value)->where('grace_ends_at', '<', $limit)))
+            ->pluck('id');
+
+        foreach ($rounds as $roundId) {
+            $this->attempt($result, 'closed', fn () => $this->runner->closeRound((string) $roundId, $now));
+        }
+    }
+}
