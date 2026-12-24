@@ -172,3 +172,10 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 `php artisan stop:report [--days=30] [--json]` resume las partidas terminadas: partidas y jugadores, rondas con ¡STOP! (tasa, tiempo medio, bonus/penalización), calidad de las respuestas (casillas rellenas, % desconocidas e inválidas, por razón), reparto de puntos de las válidas, tablas por letra y por categoría, las palabras desconocidas más escritas (candidatas al diccionario) y el estado del diccionario por idioma. Con ≥20 partidas terminadas añade alertas (muchas palabras fuera del diccionario, pocas casillas rellenas, nadie usa ¡STOP!, demasiadas penalizaciones, letras con diccionario corto, cola de moderación grande). Los umbrales son iniciales: ajústalos con datos reales.
 
 El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las palabras de la revisión actual.
+
+## Lobby de salas públicas
+
+- `/stop` lista las salas **públicas** en espera (título, anfitrión, idioma, jugadores/máximo, rondas, segundos) y se refresca cada 10 s con `GET /stop/lobby[?locale=]`. Entrar sin código: `POST /stop/games/{id}/join`. Las salas llenas no se ofrecen salvo a quien ya está dentro ("Volver"); máximo 30.
+- Las salas **privadas** nunca aparecen y responden 404 al intento de entrar por id: solo se entra con el código. Al crear sala (admin) se elige Pública/Privada.
+- En la sala de espera el anfitrión ve el código para invitar (los demás no) y es el único con el botón de empezar.
+- Sin tiempo real en el lobby: se refresca por sondeo (suficiente mientras haya pocas salas).

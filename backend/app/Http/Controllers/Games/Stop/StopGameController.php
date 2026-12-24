@@ -10,6 +10,7 @@ use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
+use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
 use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
@@ -28,6 +29,7 @@ final class StopGameController extends Controller
         private readonly StopGameService $games,
         private readonly StopGameRunner $runner,
         private readonly StopStatePresenter $presenter,
+        private readonly StopLobby $lobby,
     ) {
     }
 
@@ -48,6 +50,33 @@ final class StopGameController extends Controller
         }
 
         return response()->json(['success' => true, 'game_id' => (string) $game->id]);
+    }
+
+    /** Entrar a una sala pública desde el lobby. Una sala privada responde 404 (no revela que existe). */
+    public function joinPublic(string $gameId) : JsonResponse
+    {
+        $game = StopGame::query()->find($gameId);
+        $room = $game ? StopRoom::query()->find($game->room_id) : null;
+        if (! $game || ! $room || $room->visibility !== 'public') {
+            return response()->json(['success' => false, 'message' => 'No hay una sala abierta con ese código.'], 404);
+        }
+
+        try {
+            $this->games->join($game, (string) Auth::id());
+        } catch (DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], $e->httpStatus());
+        }
+
+        return response()->json(['success' => true, 'game_id' => (string) $game->id]);
+    }
+
+    /** Salas públicas abiertas (para el lobby; el cliente la consulta cada pocos segundos). */
+    public function lobby(Request $request) : JsonResponse
+    {
+        $locale = $request->query('locale');
+        $locale = is_string($locale) && in_array($locale, (array) config('stop.locales'), true) ? $locale : null;
+
+        return response()->json(['success' => true, 'rooms' => $this->lobby->openRooms($locale, (string) Auth::id())]);
     }
 
     /** Estado para pintar o re-sincronizar al reconectar. Solo jugadores y anfitrión. */

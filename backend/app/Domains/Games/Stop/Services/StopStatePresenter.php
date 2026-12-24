@@ -80,7 +80,12 @@ final class StopStatePresenter
     {
         $round = StopRound::query()->where('game_id', $game->id)->orderByDesc('number')->first();
 
+        $room = StopRoom::query()->find($game->room_id);
+        $isHost = $room && (string) $room->host_id === $userId;
+
         $snapshot = [
+            // El código solo lo ve el anfitrión: es lo que comparte para invitar a una sala privada.
+            'room' => $room ? ['title' => $room->title, 'locale' => $room->locale, 'visibility' => $room->visibility, 'is_host' => $isHost, 'code' => $isHost ? $room->code : null] : null,
             'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round],
             'standings' => $this->standings((string) $game->id),
             'server_now_ms' => $this->ms($now),

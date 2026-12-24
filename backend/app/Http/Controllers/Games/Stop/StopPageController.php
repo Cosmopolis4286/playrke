@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Games\Stop;
 
+use App\Domains\Games\Stop\Services\StopLobby;
 use App\Http\Controllers\Controller;
 use App\Services\Auth\RoleAuthorizationService;
 use Illuminate\Support\Facades\Auth;
@@ -13,12 +14,13 @@ use Inertia\Response;
 /** Páginas de Stop: entrada (crear/unirse por código) y sala de juego. */
 final class StopPageController extends Controller
 {
-    public function index(RoleAuthorizationService $roles) : Response
+    public function index(RoleAuthorizationService $roles, StopLobby $lobby) : Response
     {
         return Inertia::render('Games/Stop/Index', [
             'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
             'limits' => config('stop.rooms'),
             'locales' => array_values((array) config('stop.locales')),
+            'rooms' => $lobby->openRooms(null, (string) Auth::id()),
         ]);
     }
 
