@@ -217,3 +217,14 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
   - **Por idioma:** como máximo `STOP_MAX_PENDING_WORDS` (500) pendientes a la vez; cada idioma tiene su cupo.
 - Lo que no entra a la cola no pierde nada: su respuesta queda en revisión sin puntos, igual que antes; solo no se puede votar. Se deja un `Log::info` con cuántas se descartaron.
 - Límite conocido: un grupo puede seguir llenando el cupo con palabras con forma de palabra (p. ej. «asdfgh»), pero el daño queda acotado a 8 por ronda y 500 en total; un admin vacía la cola rechazando.
+
+## Retención de datos (`stop:prune`)
+
+- **Qué borra (diario, entrada en el panel de tareas vía `ScheduledCommandSeeder`):**
+  - Salas `finished` o `cancelled` sin cambios desde hace más de `STOP_RETENTION_GAMES_DAYS` (90), con sus partidas, jugadores, rondas y respuestas. Se borra de abajo hacia arriba y con subconsultas, sin depender del borrado en cascada de la base. Incluye las salas con borrado lógico.
+  - Palabras `pending` sin ningún voto con más de `STOP_RETENTION_PENDING_WORDS_DAYS` (60) días.
+- **Qué no toca:** salas en espera o en juego (de eso se ocupa `stop:sweep`), palabras aprobadas o rechazadas y palabras pendientes con votos.
+- **Por tandas:** `STOP_RETENTION_CHUNK` (500) salas y 500 palabras por ejecución, para no bloquear tablas; si hay más, las recoge la siguiente corrida.
+- `php artisan stop:prune --dry-run` solo cuenta lo que se borraría.
+- **Efecto en el informe:** `stop:report` solo ve las partidas que aún existen; con `--days=0` es «todo lo retenido». Con 90 días de retención la ventana por defecto (30 días) queda cubierta.
+- **Al desplegar:** ejecutar `php artisan db:seed --class=ScheduledCommandSeeder` para que aparezca `stop:prune` en el panel.
