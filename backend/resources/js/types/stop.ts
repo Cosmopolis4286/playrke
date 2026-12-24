@@ -19,6 +19,7 @@ export interface StopRevealAnswer {
   category_id: string
   text: string
   translation_es: string | null
+  word_id: string | null
   status: 'valid' | 'invalid' | 'pending_review' | 'pending'
   points: number
 }
@@ -38,5 +39,6 @@ export interface StopSnapshot {
   server_now_ms: number
   round: StopRound | null
   my_answers: Record<string, string>
+  my_votes: Record<string, 'approve' | 'reject'>
   reveal: StopReveal | null
 }

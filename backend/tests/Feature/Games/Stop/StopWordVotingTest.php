@@ -1,0 +1,136 @@
+<?php
+
+namespace Tests\Feature\Games\Stop;
+
+use App\Domains\Games\Stop\Models\StopCategory;
+use App\Domains\Games\Stop\Models\StopRound;
+use App\Domains\Games\Stop\Models\StopWord;
+use App\Domains\Games\Stop\Services\StopAnswerValidator;
+use App\Domains\Games\Stop\Services\StopGameRunner;
+use App\Events\Games\Stop\StopGameFinished;
+use App\Events\Games\Stop\StopRoundClosed;
+use App\Events\Games\Stop\StopRoundStarted;
+use App\Events\Games\Stop\StopStopPressed;
+use App\Http\Middleware\RoleMiddleware;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/** Palabras desconocidas: se registran, los jugadores las votan y el diccionario aprende. */
+class StopWordVotingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $author;
+    private string $categoryId;
+    private User $voterA;
+    private User $voterB;
+    private string $wordId;
+
+    protected function setUp() : void
+    {
+        parent::setUp();
+        config(['stop.enabled' => true, 'stop.unknown_word_policy' => 'pending', 'stop.moderation.votes_to_decide' => 2]);
+        Queue::fake();
+        Event::fake([StopRoundStarted::class, StopStopPressed::class, StopRoundClosed::class, StopGameFinished::class]);
+        $this->withoutMiddleware(RoleMiddleware::class);
+
+        foreach (['Uno', 'Dos', 'Tres'] as $name) {
+            StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
+        }
+        [$this->author, $this->voterA, $this->voterB] = [User::factory()->create(), User::factory()->create(), User::factory()->create()];
+        $this->playRoundWithUnknownWord();
+    }
+
+    #[Test]
+    public function a_contested_word_is_not_decided_and_a_voter_can_change_the_vote() : void
+    {
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertOk();
+        $this->actingAs($this->voterB)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])
+            ->assertOk()->assertJson(['status' => 'pending', 'approvals' => 1, 'rejections' => 1]);
+
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])
+            ->assertOk()->assertJson(['status' => 'rejected', 'approvals' => 0, 'rejections' => 2]);
+    }
+
+    #[Test]
+    public function an_admin_can_decide_a_pending_word_from_the_queue() : void
+    {
+        $this->actingAs($this->voterA)->get(route('stop.admin.words'))->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Games/Stop/Admin/Words')->has('words', 3));
+
+        $this->actingAs($this->voterA)->putJson(route('stop.admin.words.moderate', $this->wordId), ['status' => 'rejected'])
+            ->assertOk()->assertJson(['status' => 'rejected']);
+        $this->assertSame('rejected', StopWord::findOrFail($this->wordId)->status);
+    }
+
+    #[Test]
+    public function an_unknown_word_is_registered_as_pending_and_offered_for_voting() : void
+    {
+        $word = StopWord::findOrFail($this->wordId);
+        $this->assertSame('pending', $word->status);
+
+        $state = $this->actingAs($this->voterA)->getJson(route('stop.games.show', StopRound::first()->game_id))->json();
+        $offered = collect($state['reveal']['answers'])->firstWhere('word_id', $this->wordId);
+        $this->assertNotNull($offered);
+        $this->assertSame(0, $offered['points']);
+    }
+
+    #[Test]
+    public function enough_votes_decide_the_word_and_the_dictionary_learns_it() : void
+    {
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])
+            ->assertOk()->assertJson(['status' => 'pending', 'approvals' => 1]);
+        $this->actingAs($this->voterB)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])
+            ->assertOk()->assertJson(['status' => 'approved']);
+
+        $round = StopRound::first();
+        $word = StopWord::findOrFail($this->wordId);
+        $result = app(StopAnswerValidator::class)->validate($round->letter, (string) $word->category_id, $word->word, $word->locale);
+        $this->assertSame('valid', $result['status']->value);
+
+        // Decidida: ya no se vota.
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'reject'])->assertStatus(409);
+    }
+
+    #[Test]
+    public function the_author_and_outsiders_cannot_vote_and_votes_are_validated() : void
+    {
+        $this->actingAs($this->author)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
+        $this->actingAs(User::factory()->create())->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'approve'])->assertForbidden();
+        $this->actingAs($this->voterA)->postJson(route('stop.words.vote', $this->wordId), ['vote' => 'maybe'])->assertStatus(422);
+        $this->assertSame(0, StopWord::findOrFail($this->wordId)->approvals_count);
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    private function playRoundWithUnknownWord() : void
+    {
+        $created = $this->actingAs($this->author)->postJson(route('stop.games.store'), [
+            'title' => 'Votación', 'rounds_count' => 1, 'categories_per_round' => 3, 'round_seconds' => 30,
+        ])->json();
+        foreach ([$this->author, $this->voterA, $this->voterB] as $user) {
+            $this->actingAs($user)->postJson(route('stop.games.join'), ['code' => $created['code']])->assertOk();
+        }
+        $this->actingAs($this->author)->postJson(route('stop.games.start', $created['game_id']))->assertOk();
+
+        $round = StopRound::firstOrFail();
+        $this->travelTo($round->started_at->addSeconds(5));
+        $unknown = $round->letter . 'qzxv';
+        foreach ($round->category_ids as $i => $categoryId) {
+            $this->categoryId = (string) $categoryId;
+            $this->actingAs($this->author)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => (string) $categoryId, 'text' => $unknown])->assertOk();
+            $this->actingAs($this->voterA)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => (string) $categoryId, 'text' => $round->letter . 'abc' . $i])->assertOk();
+        }
+        $this->travelTo($round->ends_at->addSeconds(2));
+        app(StopGameRunner::class)->closeRound((string) $round->id);
+
+        // Las palabras válidas de relleno no interesan; quedan las tres desconocidas (una por categoría).
+        StopWord::query()->where('word', 'like', '%abc%')->delete();
+        $this->wordId = (string) StopWord::query()->where('word', mb_strtolower($unknown))->where('category_id', $round->category_ids[0])->value('id');
+    }
+}

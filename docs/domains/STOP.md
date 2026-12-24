@@ -136,3 +136,11 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 - `STOP_LOCALES` ahora vale `en,es` por defecto: **hay que correr el seeder antes de crear salas en español** (sin diccionario todo cae en la política de palabras desconocidas).
 - En salas en español la categoría se muestra con su nombre en español.
 - Cobertura parcial en letras raras (K, Q, W, X, Y, Z, Ñ). Pendiente: revisión por hablantes nativos y ampliar con listas más grandes.
+
+## Votación y moderación de palabras
+
+- Una palabra fuera del diccionario se registra como `pending` al cerrar la ronda (`StopWordModerationService`).
+- En la revisión, los demás jugadores que la vieron la votan (👍/👎; el autor no vota; un voto se puede cambiar). Con `STOP_VOTES_TO_DECIDE` votos (3 por defecto) y la parte contraria en la mitad o menos, queda `approved` o `rejected` para las siguientes partidas.
+- **Los votos no cambian los puntos de la ronda ya cerrada** (difiere del diseño original de votar 5 s antes de puntuar): alimentan el diccionario. Con la política `pending` la palabra puntúa 0 hoy y vale mañana si se aprueba.
+- Los administradores deciden desde `/stop/admin/words` (cola con votos) sin esperar votos.
+- Salas con pocos jugadores pueden no alcanzar el umbral: la cola de admin cubre ese caso.

@@ -19,5 +19,7 @@ export const stopApi = {
   join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
   start: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/start`),
   answer: (roundId: string, categoryId: string, text: string) => call<Msg>('PUT', `/stop/rounds/${roundId}/answer`, { category_id: categoryId, text }),
+  vote: (wordId: string, vote: 'approve' | 'reject') => call<Msg & { status?: string }>('POST', `/stop/words/${wordId}/vote`, { vote }),
+  moderate: (wordId: string, status: 'approved' | 'rejected') => call<Msg>('PUT', `/stop/admin/words/${wordId}`, { status }),
   stop: (roundId: string) => call<Msg>('POST', `/stop/rounds/${roundId}/stop`)
 }

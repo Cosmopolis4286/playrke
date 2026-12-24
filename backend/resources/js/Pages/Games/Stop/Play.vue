@@ -109,7 +109,26 @@ function answersFor(categoryId: string) {
           </h2>
           <ul>
             <li v-for="a in answersFor(c.id)" :key="a.user_id" class="flex justify-between">
-              <span>{{ a.user_name }}: {{ a.text }}<em v-if="a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()"> = {{ a.translation_es }}</em> <small>({{ STATUS_LABEL[a.status] }})</small></span><strong>{{ a.points }}</strong>
+              <span>{{ a.user_name }}: {{ a.text }}<em v-if="a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()"> = {{ a.translation_es }}</em> <small>({{ STATUS_LABEL[a.status] }})</small>
+                <span
+                  v-if="a.word_id && a.user_id !== userId"
+                  class="ml-2 inline-flex gap-1"
+                  role="group"
+                  aria-label="¿Es una palabra válida?"
+                >
+                  <button
+                    type="button"
+                    :class="['rounded border px-2 text-sm', g.myVotes.value[a.word_id] === 'approve' && 'bg-green-100']"
+                    :aria-pressed="g.myVotes.value[a.word_id] === 'approve'"
+                    @click="g.vote(a.word_id, 'approve')"
+                  >👍 Válida</button>
+                  <button
+                    type="button"
+                    :class="['rounded border px-2 text-sm', g.myVotes.value[a.word_id] === 'reject' && 'bg-red-100']"
+                    :aria-pressed="g.myVotes.value[a.word_id] === 'reject'"
+                    @click="g.vote(a.word_id, 'reject')"
+                  >👎 No</button>
+                </span></span><strong>{{ a.points }}</strong>
             </li>
           </ul>
         </div>

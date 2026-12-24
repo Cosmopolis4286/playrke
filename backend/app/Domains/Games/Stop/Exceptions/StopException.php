@@ -17,6 +17,11 @@ final class StopException extends DomainException
         return new self('Otro jugador ya pulsó ¡STOP! en esta ronda.', 409);
     }
 
+    public static function cannotVote() : self
+    {
+        return new self('No puedes votar esa palabra: solo votan los jugadores que la vieron en una ronda ya cerrada, y no su autor.', 403);
+    }
+
     public static function categoryNotInRound() : self
     {
         return new self('Esa categoría no pertenece a esta ronda.', 422);
@@ -65,5 +70,10 @@ final class StopException extends DomainException
     public static function roundNotAccepting() : self
     {
         return new self('La ronda no admite más respuestas.', 409);
+    }
+
+    public static function wordNotPending() : self
+    {
+        return new self('Esa palabra ya fue decidida.', 409);
     }
 }

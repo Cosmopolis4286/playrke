@@ -11,6 +11,7 @@
 use App\Http\Controllers\Games\Stop\StopGameController;
 use App\Http\Controllers\Games\Stop\StopPageController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
+use App\Http\Controllers\Games\Stop\StopWordController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
@@ -26,4 +27,13 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
 
     Route::put('/rounds/{roundId}/answer', [StopRoundController::class, 'answer'])->middleware('throttle:stop-answer')->name('rounds.answer');
     Route::post('/rounds/{roundId}/stop', [StopRoundController::class, 'stop'])->middleware('throttle:stop-answer')->name('rounds.stop');
+
+    // Votación de palabras desconocidas (solo quien las vio en una ronda cerrada)
+    Route::post('/words/{wordId}/vote', [StopWordController::class, 'vote'])->middleware('throttle:stop-answer')->name('words.vote');
+
+    // Moderación del diccionario (admin)
+    Route::middleware('role:admin,superadmin')->prefix('admin')->name('admin.')->group(function() {
+        Route::get('/words', [StopWordController::class, 'queue'])->name('words');
+        Route::put('/words/{wordId}', [StopWordController::class, 'moderate'])->name('words.moderate');
+    });
 });

@@ -12,6 +12,7 @@ use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
+use App\Domains\Games\Stop\Models\StopWordVote;
 use App\Models\User;
 use Carbon\CarbonInterface;
 
@@ -33,7 +34,9 @@ final class StopStatePresenter
     {
         $names = $this->playerNames((string) $round->game_id);
         // La traducción al español acompaña a las palabras en inglés; en salas en español no aplica.
-        $translations = $this->roomLocale($round) === 'en' ? $this->translations($round) : [];
+        $locale = $this->roomLocale($round);
+        $translations = $locale === 'en' ? $this->translations($round) : [];
+        $pending = $this->pendingWordIds($round, $locale);
 
         return [
             'round' => $this->round($round),
@@ -46,6 +49,7 @@ final class StopStatePresenter
                 'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
                 'category_id' => (string) $a->category_id,
                 'text' => $a->raw,
+                'word_id' => $a->reason === 'unknown_word' ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
                 'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
                 'points' => $a->points,
@@ -82,12 +86,15 @@ final class StopStatePresenter
             'server_now_ms' => $this->ms($now),
             'round' => $round ? $this->round($round) : null,
             'my_answers' => (object) [],
+            'my_votes' => (object) [],
             'reveal' => null,
         ];
 
         if ($round) {
             $snapshot['my_answers'] = (object) StopAnswer::query()
                 ->where(['round_id' => $round->id, 'user_id' => $userId])->pluck('raw', 'category_id')->all();
+
+            $snapshot['my_votes'] = (object) StopWordVote::query()->where('user_id', $userId)->pluck('vote', 'word_id')->all();
 
             if ($round->status === StopRoundStatus::CLOSED->value) {
                 $totals = StopAnswer::query()->where('round_id', $round->id)->selectRaw('user_id, SUM(points) as pts')->groupBy('user_id')->pluck('pts', 'user_id')
@@ -120,6 +127,20 @@ final class StopStatePresenter
     private function ms(CarbonInterface $time) : int
     {
         return (int) round($time->getPreciseTimestamp(3));
+    }
+
+    /**
+     * Palabras de la ronda que siguen pendientes de votación.
+     *
+     * @return array<string, string> clave "categoryId|palabraNormalizada" → id de la palabra
+     */
+    private function pendingWordIds(StopRound $round, string $locale) : array
+    {
+        $normalized = StopAnswer::query()->where('round_id', $round->id)->pluck('normalized')->unique()->all();
+
+        return StopWord::query()->where(['locale' => $locale, 'status' => 'pending'])
+            ->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)->get()
+            ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => (string) $w->id])->all();
     }
 
     /** @return array<string, string> */
