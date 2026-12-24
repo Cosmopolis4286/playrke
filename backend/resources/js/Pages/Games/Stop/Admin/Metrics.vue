@@ -370,6 +370,29 @@ async function load(next: number = days.value): Promise<void> {
           </li>
         </ul>
       </StopPanel>
+      <StopPanel>
+        <h2 class="mb-2 font-bold">
+          {{ t('metrics.reports') }}
+        </h2>
+        <p v-if="!report.reports.total" class="text-amber-100/80">
+          {{ t('metrics.empty') }}
+        </p>
+        <template v-else>
+          <p class="text-sm">
+            {{ t('metrics.reportsTotal') }}: <strong>{{ report.reports.total }}</strong> ·
+            {{ t('metrics.reportsHidden') }}: <strong>{{ report.reports.hidden_answers }}</strong> ·
+            <span v-for="(n, reason) in report.reports.by_reason" :key="reason" class="mr-2">{{ t(`metrics.reason.${reason}`) }} = {{ n }}</span>
+          </p>
+          <h3 class="mt-2 text-sm font-bold">
+            {{ t('metrics.reportsTop') }}
+          </h3>
+          <ul class="flex flex-col gap-1 text-sm">
+            <li v-for="w in report.reports.top_words" :key="w.word">
+              <strong>{{ w.word }}</strong> · {{ t('metrics.times', { n: w.times }) }}
+            </li>
+          </ul>
+        </template>
+      </StopPanel>
     </template>
     <StopPanel v-else>
       {{ t('metrics.empty') }}

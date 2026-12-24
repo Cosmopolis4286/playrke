@@ -37,6 +37,14 @@ async function invite(): Promise<void> {
   if (res.ok) inviteName.value = ''
 }
 
+const REPORT_REASONS = ['offensive', 'spam', 'other'] as const
+const reportingId = ref<string | null>(null)
+
+async function sendReport(answerId: string, reason: (typeof REPORT_REASONS)[number]): Promise<void> {
+  reportingId.value = null
+  await g.reportAnswer(answerId, reason)
+}
+
 const myResult = computed(() => g.reveal.value?.round_totals[props.userId])
 const nameOf = computed(() => Object.fromEntries(g.standings.value.map((s) => [s.user_id, s.name])))
 const stopperName = computed(() => (g.reveal.value?.stopper_id ? nameOf.value[g.reveal.value.stopper_id] : null))
@@ -260,6 +268,30 @@ function medal(position: number | null): string {
                     :aria-pressed="g.myVotes.value[a.word_id] === 'reject'"
                     @click="g.vote(a.word_id, 'reject')"
                   >{{ t('play.voteNo') }}</button>
+                </span>
+                <span v-if="a.user_id !== userId && a.text !== '•••'" class="inline-flex items-center gap-1">
+                  <small v-if="g.reported.value[a.id]" class="text-amber-100/70" role="status">{{ t('play.reported') }}</small>
+                  <button
+                    v-else-if="reportingId !== a.id"
+                    type="button"
+                    class="rounded-lg border border-white/20 px-2 py-1 text-xs"
+                    :aria-label="t('play.report')"
+                    @click="reportingId = a.id"
+                  >⚑ {{ t('play.report') }}</button>
+                  <span
+                    v-else
+                    class="inline-flex flex-wrap gap-1"
+                    role="group"
+                    :aria-label="t('play.reportWhy')"
+                  >
+                    <button
+                      v-for="r in REPORT_REASONS"
+                      :key="r"
+                      type="button"
+                      class="rounded-lg border border-red-300/50 px-2 py-1 text-xs"
+                      @click="sendReport(a.id, r)"
+                    >{{ t(`play.report.${r}`) }}</button>
+                  </span>
                 </span>
                 <strong class="w-12 text-right text-lg">{{ a.points }}</strong>
               </span>

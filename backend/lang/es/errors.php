@@ -208,6 +208,8 @@ return [
     // Stop (Basta)
     'STOP_TOO_EARLY' => 'Es muy pronto para pulsar ¡STOP!: espera :seconds s desde que empieza la ronda.',
     'STOP_PLAYER_LEFT' => 'Saliste de esta partida y ya no puedes responder.',
+    'STOP_CANNOT_REPORT' => 'No puedes reportar esta respuesta: solo se reportan las de otros jugadores durante la revisión de una ronda.',
+    'STOP_TOO_MANY_REPORTS' => 'Ya reportaste suficientes respuestas en esta partida.',
     'STOP_REMATCH_NOT_AVAILABLE' => 'La revancha no está disponible: la partida no terminó, ya empezó otra o no jugaste en ella.',
     'STOP_TOO_MANY_OPEN_ROOMS' => 'Ya tienes varias salas esperando jugadores: empieza o cancela alguna antes de crear otra.',
     'STOP_ACCOUNT_TOO_NEW' => 'Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.',

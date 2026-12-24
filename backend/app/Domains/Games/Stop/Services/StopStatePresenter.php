@@ -8,6 +8,7 @@ use App\Domains\Games\Stop\Enums\StopAnswerStatus;
 use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Models\StopAnswer;
+use App\Domains\Games\Stop\Models\StopAnswerReport;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
@@ -39,6 +40,8 @@ final class StopStatePresenter
         $locale = $this->roomLocale($round);
         $translations = $locale === 'en' ? $this->translations($round) : [];
         $pending = $this->pendingWordIds($round, $locale);
+        $answers = StopAnswer::query()->where('round_id', $round->id)->get();
+        $reported = array_flip(app(StopAnswerReportService::class)->hiddenAnswerIds($answers->pluck('id')->map(fn ($id) => (string) $id)->all()));
 
         return [
             'round' => $this->round($round),
@@ -46,11 +49,12 @@ final class StopStatePresenter
             'stop_adjustment' => $stopAdjustment,
             'round_totals' => $roundTotals,
             'standings' => $this->standings((string) $round->game_id),
-            'answers' => StopAnswer::query()->where('round_id', $round->id)->get()->map(fn (StopAnswer $a) => [
+            'answers' => $answers->map(fn (StopAnswer $a) => [
+                'id' => (string) $a->id,
                 'user_id' => (string) $a->user_id,
                 'user_name' => $names[(string) $a->user_id] ?? 'Jugador',
                 'category_id' => (string) $a->category_id,
-                'text' => $this->visibleText($a, $viewerId),
+                'text' => $this->visibleText($a, $viewerId, isset($reported[(string) $a->id])),
                 'word_id' => in_array($a->reason, ['unknown_word', 'unknown_word_consensus'], true) ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
                 'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
@@ -95,6 +99,7 @@ final class StopStatePresenter
             'round' => $round ? $this->round($round) : null,
             'my_answers' => (object) [],
             'my_votes' => (object) [],
+            'my_reports' => [],
             'reveal' => null,
         ];
 
@@ -114,6 +119,8 @@ final class StopStatePresenter
                     $stopper = (string) $round->stopped_by_user_id;
                     $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
                 }
+                // Respuestas de esta revisión que ya reporté (para no ofrecer el botón otra vez).
+                $snapshot['my_reports'] = StopAnswerReport::query()->where(['round_id' => $round->id, 'reporter_id' => $userId])->pluck('answer_id')->map(fn ($id) => (string) $id)->all();
                 $snapshot['reveal'] = $this->reveal($round, $totals, $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null, (int) $round->stop_adjustment, $userId);
             }
         }
@@ -188,15 +195,15 @@ final class StopStatePresenter
 
     /**
      * Lo que se enseña de una respuesta en la revisión. Su autor siempre ve la suya; los demás no ven una palabra
-     * prohibida ni un texto desconocido que no parece una palabra (números, enlaces, frases): ahí cabe cualquier cosa.
+     * prohibida, ni una reportada por varios jugadores, ni un texto desconocido que no parece una palabra (números, enlaces, frases): ahí cabe cualquier cosa.
      */
-    private function visibleText(StopAnswer $a, ?string $viewerId) : string
+    private function visibleText(StopAnswer $a, ?string $viewerId, bool $reported = false) : string
     {
         if ($viewerId !== null && (string) $a->user_id === $viewerId) {
             return $a->raw;
         }
 
-        $hidden = $a->reason === StopAnswerValidator::REASON_BLOCKED_WORD
+        $hidden = $reported || $a->reason === StopAnswerValidator::REASON_BLOCKED_WORD
             || ($a->status === StopAnswerStatus::PENDING_REVIEW->value && ! StopWordModerationService::looksLikeAWord($a->normalized));
 
         return $hidden ? '•••' : $a->raw;

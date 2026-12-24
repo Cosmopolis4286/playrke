@@ -21,7 +21,7 @@ const privateChannel = vi.fn(() => channel)
 vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave }) }))
 
 const api = vi.hoisted(() => ({
-  show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn()
+  show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn(), reportAnswer: vi.fn()
 }))
 vi.mock('./stopApi', () => ({ stopApi: api }))
 
@@ -253,6 +253,22 @@ describe('useStopGame', () => {
     expect(g.standings.value.map((s) => s.name)).toEqual(['Ana']) // no pinta la lista del aviso: pide el estado completo
     await vi.advanceTimersByTimeAsync(2000)
     expect(api.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('reportar una respuesta la marca como reportada y el estado recupera las ya reportadas', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ my_reports: ['a1'] }) })
+    api.reportAnswer.mockResolvedValue({ ok: true, status: 200, data: { success: true, hidden: false } })
+    const g = await mountGame()
+    expect(g.reported.value).toEqual({ a1: true })
+
+    await g.reportAnswer('a2', 'spam')
+    expect(api.reportAnswer).toHaveBeenCalledWith('a2', 'spam')
+    expect(g.reported.value).toEqual({ a1: true, a2: true })
+
+    api.reportAnswer.mockResolvedValue({ ok: false, status: 422, data: { message: 'no' } })
+    await g.reportAnswer('a3', 'other')
+    expect(g.reported.value.a3).toBeUndefined()
+    expect(g.error.value).toBe('no')
   })
 
   it('la revancha llega por aviso y por el estado de la partida terminada', async () => {

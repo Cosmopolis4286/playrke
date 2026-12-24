@@ -48,6 +48,11 @@ class StopBalanceReportCommand extends Command
             $this->table(['Palabra', 'Categoría', 'Veces'], array_map(fn (array $w) => [$w['word'], $w['category'], $w['times']], $report['top_unknown_words']));
         }
 
+        if ($report['reports']['total'] > 0) {
+            $this->line("Reportes de respuestas: {$report['reports']['total']} (ocultas a los demás: {$report['reports']['hidden_answers']}) · " . implode(' · ', array_map(fn ($k, $n) => "{$k} = {$n}", array_keys($report['reports']['by_reason']), $report['reports']['by_reason'])));
+            $this->table(['Palabra más reportada', 'Veces'], array_map(fn (array $w) => [$w['word'], $w['times']], $report['reports']['top_words']));
+        }
+
         $this->line('Diccionario: ' . implode(' · ', array_map(fn ($k, $n) => "{$k} = {$n}", array_keys($report['dictionary']), $report['dictionary'])));
 
         foreach ($report['alerts'] as $alert) {

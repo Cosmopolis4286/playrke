@@ -12,6 +12,7 @@ use App\Http\Controllers\Games\Stop\StopGameController;
 use App\Http\Controllers\Games\Stop\StopInvitationController;
 use App\Http\Controllers\Games\Stop\StopMetricsController;
 use App\Http\Controllers\Games\Stop\StopPageController;
+use App\Http\Controllers\Games\Stop\StopReportController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
 use App\Http\Controllers\Games\Stop\StopWordController;
 use Illuminate\Support\Facades\Route;
@@ -41,6 +42,9 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
 
     Route::put('/rounds/{roundId}/answer', [StopRoundController::class, 'answer'])->middleware('throttle:stop-answer')->name('rounds.answer');
     Route::post('/rounds/{roundId}/stop', [StopRoundController::class, 'stop'])->middleware('throttle:stop-answer')->name('rounds.stop');
+
+    // Reportar la respuesta de otro jugador (solo quien juega esa partida, en la revisión)
+    Route::post('/answers/{answerId}/report', [StopReportController::class, 'store'])->middleware('throttle:stop-answer')->name('answers.report');
 
     // Votación de palabras desconocidas (solo quien las vio en una ronda cerrada)
     Route::post('/words/{wordId}/vote', [StopWordController::class, 'vote'])->middleware('throttle:stop-answer')->name('words.vote');

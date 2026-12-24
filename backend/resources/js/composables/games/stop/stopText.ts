@@ -69,6 +69,7 @@ const es: Dict = {
   'play.status.valid': 'Válida', 'play.status.invalid': 'Inválida', 'play.status.pending_review': 'En revisión', 'play.status.pending': 'En revisión',
   'play.voteGroup': '¿Es una palabra válida?',
   'play.voteYes': '👍 Válida', 'play.voteNo': '👎 No',
+  'play.report': 'Reportar', 'play.reported': 'Reportada', 'play.reportWhy': 'Motivo del reporte', 'play.report.offensive': 'Ofensiva', 'play.report.spam': 'Spam', 'play.report.other': 'Otra',
   'timer.label': '{n} segundos restantes',
   'admin.title': 'Palabras por revisar',
   'admin.empty': 'No hay palabras pendientes.',
@@ -81,7 +82,7 @@ const es: Dict = {
   'metrics.live': 'En vivo', 'metrics.playingGames': 'Partidas en juego', 'metrics.playersInPlay': 'Jugadores jugando', 'metrics.waitingRooms': 'Salas esperando',
   'metrics.stuck': 'Atascos', 'metrics.roundsNotClosed': 'Rondas sin cerrar', 'metrics.gamesNotAdvancing': 'Partidas sin avanzar', 'metrics.waitingNotCancelled': 'Salas sin cancelar',
   'metrics.closeLatency': 'Retraso al cerrar ronda (p95)', 'metrics.queue': 'Cola de jobs', 'metrics.pendingWords': 'Palabras pendientes', 'metrics.seconds': '{n} s',
-  'metrics.games': 'Partidas terminadas', 'metrics.cancelled': 'Canceladas', 'metrics.players': 'Jugadores', 'metrics.avgPlayers': 'Por partida', 'metrics.left': 'Abandonos en juego', 'metrics.rematches': 'Revanchas',
+  'metrics.games': 'Partidas terminadas', 'metrics.cancelled': 'Canceladas', 'metrics.players': 'Jugadores', 'metrics.avgPlayers': 'Por partida', 'metrics.left': 'Abandonos en juego', 'metrics.rematches': 'Revanchas', 'metrics.reports': 'Reportes de respuestas', 'metrics.reportsTotal': 'Reportes', 'metrics.reportsHidden': 'Respuestas ocultadas', 'metrics.reportsTop': 'Palabras más reportadas', 'metrics.reason.offensive': 'Ofensiva', 'metrics.reason.spam': 'Spam', 'metrics.reason.other': 'Otra',
   'metrics.rounds': 'Rondas', 'metrics.closedRounds': 'Cerradas', 'metrics.stopRate': 'Con ¡STOP!', 'metrics.stopAfter': 'Tiempo hasta ¡STOP!', 'metrics.penaltyRate': '¡STOP! penalizados',
   'metrics.answers': 'Respuestas', 'metrics.fillRate': 'Casillas rellenas', 'metrics.unknownRate': 'Desconocidas', 'metrics.invalidRate': 'Inválidas',
   'metrics.byStatus': 'Por estado', 'metrics.byReason': 'Por motivo', 'metrics.letters': 'Por letra', 'metrics.categories': 'Por categoría',
@@ -94,7 +95,8 @@ const es: Dict = {
   'err.vote': 'No se pudo registrar tu voto.',
   'err.start': 'No se pudo empezar la partida.',
   'err.leave': 'No se pudo salir de la sala.',
-  'err.rematch': 'No se pudo abrir la revancha.'
+  'err.rematch': 'No se pudo abrir la revancha.',
+  'err.report': 'No se pudo enviar el reporte.'
 }
 
 const en: Dict = {
@@ -160,6 +162,7 @@ const en: Dict = {
   'play.status.valid': 'Valid', 'play.status.invalid': 'Invalid', 'play.status.pending_review': 'Under review', 'play.status.pending': 'Under review',
   'play.voteGroup': 'Is it a valid word?',
   'play.voteYes': '👍 Valid', 'play.voteNo': '👎 No',
+  'play.report': 'Report', 'play.reported': 'Reported', 'play.reportWhy': 'Reason for the report', 'play.report.offensive': 'Offensive', 'play.report.spam': 'Spam', 'play.report.other': 'Other',
   'timer.label': '{n} seconds left',
   'admin.title': 'Words to review',
   'admin.empty': 'There are no pending words.',
@@ -172,7 +175,7 @@ const en: Dict = {
   'metrics.live': 'Live', 'metrics.playingGames': 'Games in play', 'metrics.playersInPlay': 'Players playing', 'metrics.waitingRooms': 'Rooms waiting',
   'metrics.stuck': 'Stuck', 'metrics.roundsNotClosed': 'Rounds not closed', 'metrics.gamesNotAdvancing': 'Games not advancing', 'metrics.waitingNotCancelled': 'Rooms not cancelled',
   'metrics.closeLatency': 'Round close delay (p95)', 'metrics.queue': 'Job queue', 'metrics.pendingWords': 'Pending words', 'metrics.seconds': '{n} s',
-  'metrics.games': 'Finished games', 'metrics.cancelled': 'Cancelled', 'metrics.players': 'Players', 'metrics.avgPlayers': 'Per game', 'metrics.left': 'Left mid-game', 'metrics.rematches': 'Rematches',
+  'metrics.games': 'Finished games', 'metrics.cancelled': 'Cancelled', 'metrics.players': 'Players', 'metrics.avgPlayers': 'Per game', 'metrics.left': 'Left mid-game', 'metrics.rematches': 'Rematches', 'metrics.reports': 'Answer reports', 'metrics.reportsTotal': 'Reports', 'metrics.reportsHidden': 'Answers hidden', 'metrics.reportsTop': 'Most reported words', 'metrics.reason.offensive': 'Offensive', 'metrics.reason.spam': 'Spam', 'metrics.reason.other': 'Other',
   'metrics.rounds': 'Rounds', 'metrics.closedRounds': 'Closed', 'metrics.stopRate': 'With STOP!', 'metrics.stopAfter': 'Time to STOP!', 'metrics.penaltyRate': 'Penalized STOP!',
   'metrics.answers': 'Answers', 'metrics.fillRate': 'Boxes filled', 'metrics.unknownRate': 'Unknown', 'metrics.invalidRate': 'Invalid',
   'metrics.byStatus': 'By status', 'metrics.byReason': 'By reason', 'metrics.letters': 'By letter', 'metrics.categories': 'By category',
@@ -185,7 +188,8 @@ const en: Dict = {
   'err.vote': 'Could not register your vote.',
   'err.start': 'Could not start the game.',
   'err.leave': 'Could not leave the room.',
-  'err.rematch': 'Could not open the rematch.'
+  'err.rematch': 'Could not open the rematch.',
+  'err.report': 'Could not send the report.'
 }
 
 const DICTS: Record<string, Dict> = { es, en }

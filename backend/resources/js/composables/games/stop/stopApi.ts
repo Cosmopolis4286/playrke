@@ -34,6 +34,7 @@ export const stopApi = {
   join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
   rematch: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/rematch`),
   joinRematch: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/rematch/join`),
+  reportAnswer: (answerId: string, reason: 'offensive' | 'spam' | 'other') => call<Msg & { hidden?: boolean }>('POST', `/stop/answers/${answerId}/report`, { reason }),
   start: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/start`),
   cancel: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/cancel`),
   leave: (gameId: string) => call<Msg>('POST', `/stop/games/${gameId}/leave`),

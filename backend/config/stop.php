@@ -54,6 +54,13 @@ return [
     'unknown_word_policy' => env('STOP_UNKNOWN_WORD_POLICY', 'pending'),
 
     // Invitaciones directas del anfitrión: tope por sala (anti-spam) y cuántas ve un jugador a la vez.
+    // Reportes de respuestas ofensivas/spam en la revisión: tope por jugador y partida, y jugadores distintos que hacen
+    // falta para que la respuesta deje de mostrarse a los demás.
+    'reports' => [
+        'max_per_game' => (int) env('STOP_REPORTS_MAX_PER_GAME', 10),
+        'hide_threshold' => (int) env('STOP_REPORTS_HIDE_THRESHOLD', 3),
+    ],
+
     'invitations' => [
         'max_per_game' => (int) env('STOP_MAX_INVITATIONS_PER_GAME', 20),
         'max_listed' => 20,
