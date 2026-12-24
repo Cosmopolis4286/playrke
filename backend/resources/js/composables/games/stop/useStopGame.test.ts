@@ -1,0 +1,203 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Ciclo de vida de Vue: se capturan los hooks para dispararlos a mano.
+const mounted: Array<() => unknown> = []
+const unmounted: Array<() => unknown> = []
+vi.mock('vue', async (orig) => ({
+  ...(await orig<typeof import('vue')>()),
+  onMounted: (fn: () => unknown) => { mounted.push(fn) },
+  onUnmounted: (fn: () => unknown) => { unmounted.push(fn) }
+}))
+
+// Echo falso: guarda los listeners por evento para emitirlos desde la prueba.
+const handlers: Record<string, (payload: unknown) => void> = {}
+const leave = vi.fn()
+const channel = {
+  listen(event: string, fn: (payload: unknown) => void) { handlers[event] = fn; return channel }
+}
+const privateChannel = vi.fn(() => channel)
+vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave }) }))
+
+const api = vi.hoisted(() => ({
+  show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn()
+}))
+vi.mock('./stopApi', () => ({ stopApi: api }))
+
+import { useStopGame } from './useStopGame'
+import type { StopRound, StopSnapshot } from '@js/types/stop'
+
+const NOW = 1_000_000
+
+function round(over: Partial<StopRound> = {}): StopRound {
+  return {
+    id: 'r1', number: 1, letter: 'A', status: 'open',
+    categories: [{ id: 'c1', name: 'Animal', name_es: null }, { id: 'c2', name: 'Color', name_es: null }],
+    started_at_ms: NOW, ends_at_ms: NOW + 60_000, grace_ends_at_ms: null, ...over
+  }
+}
+
+function snapshot(over: Partial<StopSnapshot> = {}): StopSnapshot {
+  return {
+    game: { id: 'g1', status: 'playing', current_round: 1 },
+    standings: [{ user_id: 'u1', name: 'Ana', total_score: 0, position: null }],
+    server_now_ms: NOW + 5_000, round: round(), my_answers: { c1: 'ant' }, my_votes: {}, reveal: null, ...over
+  }
+}
+
+async function mountGame() {
+  const game = useStopGame('g1')
+  await Promise.all(mounted.map((fn) => fn()))
+  return game
+}
+
+describe('useStopGame', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW + 5_000) // el reloj local coincide con el del servidor en el snapshot
+    mounted.length = 0
+    unmounted.length = 0
+    Object.keys(handlers).forEach((k) => delete handlers[k])
+    Object.values(api).forEach((m) => m.mockReset())
+    leave.mockReset()
+    privateChannel.mockClear()
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot() })
+    api.answer.mockResolvedValue({ ok: true, status: 200, data: { success: true } })
+    api.stop.mockResolvedValue({ ok: true, status: 200, data: { success: true } })
+  })
+
+  it('carga el estado al montar y escucha el canal privado de la partida', async () => {
+    const g = await mountGame()
+
+    expect(api.show).toHaveBeenCalledWith('g1')
+    expect(privateChannel).toHaveBeenCalledWith('stop.game.g1')
+    expect(g.status.value).toBe('playing')
+    expect(g.round.value?.letter).toBe('A')
+    expect(g.answers.value).toEqual({ c1: 'ant' })
+    expect(g.loading.value).toBe(false)
+  })
+
+  it('muestra el mensaje del servidor si no puede cargar la partida', async () => {
+    api.show.mockResolvedValue({ ok: false, status: 403, data: { message: 'No participas en esta partida.' } })
+    const g = await mountGame()
+
+    expect(g.error.value).toBe('No participas en esta partida.')
+    expect(g.loading.value).toBe(false)
+  })
+
+  it('guarda cada respuesta 400 ms después de dejar de escribir, una sola vez con el último texto', async () => {
+    const g = await mountGame()
+
+    g.setAnswer('c2', 'r')
+    g.setAnswer('c2', 'ro')
+    g.setAnswer('c2', 'rojo')
+    await vi.advanceTimersByTimeAsync(399)
+    expect(api.answer).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(2)
+    expect(api.answer).toHaveBeenCalledTimes(1)
+    expect(api.answer).toHaveBeenCalledWith('r1', 'c2', 'rojo')
+    expect(g.answers.value.c2).toBe('rojo')
+  })
+
+  it('indica cuándo se puede escribir y cuándo se puede pulsar STOP', async () => {
+    vi.setSystemTime(NOW - 2_000)
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ server_now_ms: NOW - 2_000 }) })
+    const g = await mountGame()
+    expect(g.countdown.value).toBe(2)
+    expect(g.writing.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(g.countdown.value).toBe(0)
+    expect(g.writing.value).toBe(true)
+    expect(g.allFilled.value).toBe(false) // falta c2
+
+    g.setAnswer('c2', 'rojo')
+    expect(g.allFilled.value).toBe(true)
+  })
+
+  it('envía las respuestas pendientes antes de ¡STOP!', async () => {
+    const g = await mountGame()
+    const order: string[] = []
+    api.answer.mockImplementation(async () => { order.push('answer'); return { ok: true, status: 200, data: { success: true } } })
+    api.stop.mockImplementation(async () => { order.push('stop'); return { ok: true, status: 200, data: { success: true } } })
+
+    g.setAnswer('c2', 'rojo')
+    await g.pressStop()
+
+    expect(order).toEqual(['answer', 'stop'])
+    expect(api.answer).toHaveBeenCalledWith('r1', 'c2', 'rojo')
+    expect(g.stopping.value).toBe(false)
+  })
+
+  it('muestra el error si otro jugador ya pulsó STOP', async () => {
+    api.stop.mockResolvedValue({ ok: false, status: 409, data: { message: 'Otro jugador ya pulsó ¡STOP! en esta ronda.' } })
+    const g = await mountGame()
+
+    await g.pressStop()
+
+    expect(g.error.value).toBe('Otro jugador ya pulsó ¡STOP! en esta ronda.')
+    expect(g.stopping.value).toBe(false)
+  })
+
+  it('una ronda nueva por websocket limpia respuestas y revisión', async () => {
+    const g = await mountGame()
+    g.setAnswer('c2', 'rojo')
+
+    handlers['.stop.round.started']({ round: round({ id: 'r2', number: 2, letter: 'B' }), server_timestamp: NOW + 70_000 })
+
+    expect(g.round.value?.id).toBe('r2')
+    expect(g.answers.value).toEqual({})
+    expect(g.reveal.value).toBeNull()
+  })
+
+  it('¡STOP! mueve el plazo al margen de gracia y el cierre muestra la revisión', async () => {
+    const g = await mountGame()
+
+    handlers['.stop.stop.pressed']({ grace_ends_at_ms: NOW + 20_000, server_timestamp: NOW + 15_000 })
+    expect(g.round.value?.status).toBe('stopped')
+    expect(g.round.value?.grace_ends_at_ms).toBe(NOW + 20_000)
+
+    const reveal = { round: round({ status: 'closed' }), stopper_id: 'u1', stop_adjustment: 25, round_totals: { u1: 250 }, standings: [], answers: [] }
+    handlers['.stop.round.closed']({ ...reveal, server_timestamp: NOW + 22_000 })
+    expect(g.round.value?.status).toBe('closed')
+    expect(g.reveal.value?.round_totals.u1).toBe(250)
+  })
+
+  it('al terminar la partida muestra el ranking final', async () => {
+    const g = await mountGame()
+
+    handlers['.stop.game.finished']({ standings: [{ user_id: 'u1', name: 'Ana', total_score: 300, position: 1 }] })
+
+    expect(g.status.value).toBe('finished')
+    expect(g.standings.value[0].total_score).toBe(300)
+  })
+
+  it('registra el voto propio al votar y muestra el error si falla', async () => {
+    const g = await mountGame()
+
+    api.vote.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true } })
+    await g.vote('w1', 'approve')
+    expect(g.myVotes.value).toEqual({ w1: 'approve' })
+
+    api.vote.mockResolvedValueOnce({ ok: false, status: 403, data: { message: 'Tu cuenta es demasiado nueva para votar palabras. Inténtalo más adelante.' } })
+    await g.vote('w2', 'reject')
+    expect(g.myVotes.value).toEqual({ w1: 'approve' })
+    expect(g.error.value).toContain('demasiado nueva')
+  })
+
+  it('se resincroniza cada 15 s y al desmontar cierra el canal y cancela los guardados pendientes', async () => {
+    const g = await mountGame()
+    expect(api.show).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(api.show).toHaveBeenCalledTimes(2)
+
+    g.setAnswer('c2', 'rojo')
+    await Promise.all(unmounted.map((fn) => fn()))
+    expect(leave).toHaveBeenCalledWith('stop.game.g1')
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.answer).not.toHaveBeenCalled()
+    expect(api.show).toHaveBeenCalledTimes(2)
+  })
+})
