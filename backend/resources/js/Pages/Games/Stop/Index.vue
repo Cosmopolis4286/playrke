@@ -6,7 +6,7 @@ import { stopText } from '@js/composables/games/stop/stopText'
 import { useStopLobby, type LobbyView } from '@js/composables/games/stop/useStopLobby'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
-import type { StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
+import type { StopInvitation, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
   canCreate: boolean
@@ -14,6 +14,7 @@ const props = defineProps<{
   locales: string[]
   rooms: StopLobbyRoom[]
   lobbyMeta: StopLobbyMeta
+  invitations: StopInvitation[]
   limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
 }>()
 
@@ -27,6 +28,7 @@ const seconds = ref(props.limits.round_seconds.default)
 const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'en'))
 const visibility = ref<'public' | 'private'>('public')
 const view = ref<LobbyView>({ rooms: [...props.rooms], meta: { ...props.lobbyMeta } })
+const invitations = ref<StopInvitation[]>([...props.invitations])
 const search = ref('')
 const filterLocale = ref('')
 const page = ref(props.lobbyMeta.page)
@@ -51,7 +53,32 @@ async function loadRooms(): Promise<void> {
 /** Respaldo periódico: solo con la pestaña visible. Los avisos en vivo mantienen la lista al día entre consultas. */
 async function refreshRooms(): Promise<void> {
   if (document.visibilityState !== 'visible') return
-  await loadRooms()
+  await Promise.all([loadRooms(), loadInvitations()])
+}
+
+async function loadInvitations(): Promise<void> {
+  const res = await stopApi.invitations()
+  if (res.ok && res.data.invitations) invitations.value = res.data.invitations
+}
+
+async function answerInvitation(invitation: StopInvitation, accept: boolean): Promise<void> {
+  busy.value = true
+  error.value = null
+  if (accept) {
+    const joined = await stopApi.acceptInvitation(invitation.id)
+    busy.value = false
+    if (joined.ok && joined.data.game_id) {
+      router.visit(`/stop/play/${joined.data.game_id}`)
+      return
+    }
+    error.value = joined.data.message ?? t('lobby.invitationFailed')
+    void loadInvitations()
+    return
+  }
+  const res = await stopApi.declineInvitation(invitation.id)
+  busy.value = false
+  if (!res.ok) error.value = res.data.message ?? t('lobby.invitationFailed')
+  void loadInvitations()
 }
 
 // Escribir en el buscador consulta al dejar de teclear 300 ms; cambiar de idioma, al instante. Ambos vuelven a la página 1.
@@ -114,6 +141,30 @@ async function create(): Promise<void> {
     <p v-if="error" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ error }}
     </p>
+
+    <StopPanel v-if="invitations.length" tone="success">
+      <h2 class="mb-2 text-lg font-bold">
+        {{ t('lobby.invitations') }}
+      </h2>
+      <ul class="flex flex-col gap-2">
+        <li v-for="i in invitations" :key="i.id" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 p-3">
+          <div>
+            <strong>{{ i.title }}</strong>
+            <div class="text-sm text-amber-100/70">
+              {{ t('lobby.invitedBy', { host: i.host, players: i.players, max: i.max_players, rounds: i.rounds, seconds: i.round_seconds }) }}
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button class="rounded-lg bg-amber-400 px-4 py-2 font-black text-[#1f1030] disabled:opacity-50" :disabled="busy" @click="answerInvitation(i, true)">
+              {{ t('lobby.accept') }}
+            </button>
+            <button class="rounded-lg border-2 border-white/30 px-3 py-2 font-bold disabled:opacity-50" :disabled="busy" @click="answerInvitation(i, false)">
+              {{ t('lobby.decline') }}
+            </button>
+          </div>
+        </li>
+      </ul>
+    </StopPanel>
 
     <StopPanel>
       <h2 class="mb-2 text-lg font-bold">

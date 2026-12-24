@@ -10,6 +10,9 @@ export interface StopLobbyRoom {
   mine: boolean
 }
 
+/** Invitación directa recibida: la sala puede ser privada, así que no lleva código. */
+export interface StopInvitation extends Omit<StopLobbyRoom, 'mine'> { id: string }
+
 export interface StopCategory { id: string; name: string; name_es: string | null }
 
 export interface StopRound {

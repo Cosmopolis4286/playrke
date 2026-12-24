@@ -17,9 +17,19 @@ final class StopException extends DomainException
         return new self('STOP_ACCOUNT_TOO_NEW', 403);
     }
 
+    public static function alreadyInGame() : self
+    {
+        return new self('STOP_ALREADY_IN_GAME', 409);
+    }
+
     public static function alreadyStopped() : self
     {
         return new self('STOP_ALREADY_STOPPED', 409);
+    }
+
+    public static function cannotInviteSelf() : self
+    {
+        return new self('STOP_CANNOT_INVITE_SELF', 422);
     }
 
     public static function cannotVote() : self
@@ -50,6 +60,21 @@ final class StopException extends DomainException
     public static function incompleteAnswers() : self
     {
         return new self('STOP_INCOMPLETE_ANSWERS', 422);
+    }
+
+    public static function invitationDeclined() : self
+    {
+        return new self('STOP_INVITATION_DECLINED', 409);
+    }
+
+    public static function invitationNotFound() : self
+    {
+        return new self('STOP_INVITATION_NOT_FOUND', 404);
+    }
+
+    public static function inviteeNotFound() : self
+    {
+        return new self('STOP_INVITEE_NOT_FOUND', 404);
     }
 
     public static function notEnoughCategories() : self
@@ -95,6 +120,11 @@ final class StopException extends DomainException
     public static function stopTooEarly(int $seconds) : self
     {
         return new self('STOP_TOO_EARLY', 422, null, ['seconds' => $seconds]);
+    }
+
+    public static function tooManyInvitations() : self
+    {
+        return new self('STOP_TOO_MANY_INVITATIONS', 429);
     }
 
     public static function tooManyOpenRooms() : self

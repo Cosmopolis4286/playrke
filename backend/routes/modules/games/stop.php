@@ -9,6 +9,7 @@
 */
 
 use App\Http\Controllers\Games\Stop\StopGameController;
+use App\Http\Controllers\Games\Stop\StopInvitationController;
 use App\Http\Controllers\Games\Stop\StopPageController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
 use App\Http\Controllers\Games\Stop\StopWordController;
@@ -28,6 +29,12 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::post('/games/{gameId}/cancel', [StopGameController::class, 'cancel'])->name('games.cancel');
     Route::post('/games/{gameId}/leave', [StopGameController::class, 'leave'])->name('games.leave');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
+
+    // Invitaciones directas: el anfitrión invita por usuario; el invitado acepta (entra aunque sea privada) o rechaza.
+    Route::get('/invitations', [StopInvitationController::class, 'index'])->middleware('throttle:stop-lobby')->name('invitations.index');
+    Route::post('/games/{gameId}/invitations', [StopInvitationController::class, 'store'])->middleware('throttle:stop-invite')->name('invitations.store');
+    Route::post('/invitations/{invitationId}/accept', [StopInvitationController::class, 'accept'])->middleware('throttle:stop-join')->name('invitations.accept');
+    Route::post('/invitations/{invitationId}/decline', [StopInvitationController::class, 'decline'])->middleware('throttle:stop-join')->name('invitations.decline');
 
     Route::put('/rounds/{roundId}/answer', [StopRoundController::class, 'answer'])->middleware('throttle:stop-answer')->name('rounds.answer');
     Route::post('/rounds/{roundId}/stop', [StopRoundController::class, 'stop'])->middleware('throttle:stop-answer')->name('rounds.stop');

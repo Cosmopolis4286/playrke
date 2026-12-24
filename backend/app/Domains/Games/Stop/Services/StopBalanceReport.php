@@ -40,6 +40,7 @@ final class StopBalanceReport
             'answers' => ['total' => 0, 'fill_rate' => null, 'by_status' => [], 'by_reason' => [], 'unknown_rate' => null, 'invalid_rate' => null, 'points_distribution' => []],
             'letters' => [], 'categories' => [],
             'dictionary' => $this->dictionary(),
+            'invitations' => $this->invitations($since),
             'top_unknown_words' => [],
             'alerts' => [],
         ];
@@ -195,6 +196,28 @@ final class StopBalanceReport
     {
         return StopWord::query()->selectRaw("CONCAT(locale, ':', status) as k, COUNT(*) as n")->groupBy('locale', 'status')->pluck('n', 'k')
             ->map(fn ($n) => (int) $n)->all();
+    }
+
+    /**
+     * Invitaciones directas creadas en la ventana, por estado, y la tasa de aceptación sobre las ya respondidas.
+     * Solo cuentas: nunca quién invitó a quién.
+     *
+     * @return array{sent: int, by_status: array<string, int>, acceptance_rate: float|null}
+     */
+    private function invitations(?CarbonInterface $since) : array
+    {
+        $byStatus = DB::table('stop_invitations')->whereNull('deleted_at')
+            ->when($since, fn ($q) => $q->where('created_at', '>=', $since))
+            ->groupBy('status')->selectRaw('status, COUNT(*) as n')->pluck('n', 'status')->map(fn ($n) => (int) $n)->all();
+        ksort($byStatus);
+
+        $answered = ($byStatus['accepted'] ?? 0) + ($byStatus['declined'] ?? 0);
+
+        return [
+            'sent' => array_sum($byStatus),
+            'by_status' => $byStatus,
+            'acceptance_rate' => $answered > 0 ? round(($byStatus['accepted'] ?? 0) / $answered, 2) : null,
+        ];
     }
 
     /**
