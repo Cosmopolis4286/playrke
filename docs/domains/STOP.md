@@ -149,3 +149,9 @@ Nuevo dominio `app/Domains/Games/Stop`, con la misma estructura que Trivia ([TRI
 
 - El menú lateral muestra "Stop" (Jugar y, para admin, Moderar palabras) solo cuando `STOP_ENABLED=true`.
 - Las pantallas usan `StopPage`/`StopPanel`/`StopTimer` (`Components/games/Stop`): tema oscuro propio, repone los bordes de Tailwind (la app corre sin preflight) y anula los márgenes de Bootstrap 4, igual que el tema arcade de Trivia. El temporizador es una barra con rol `timer` y la revisión conserva el foco visible.
+
+## Endurecimiento de la votación
+
+- **Salas pequeñas:** el umbral baja al número de votantes posibles de la partida (jugadores menos autores), con mínimo 2 votos. Los votos se acumulan entre partidas, así que una palabra sigue pudiendo decidirse.
+- **Cuentas múltiples (mitigación, no solución):** quien escribió la palabra en cualquier partida no puede votarla; la cuenta debe tener `STOP_VOTE_MIN_ACCOUNT_AGE_HOURS` (24 h); tope de `STOP_VOTE_MAX_PER_DAY` votos (100) al día (cambiar un voto no cuenta). No detecta a dos personas reales coludidas ni a cuentas viejas coordinadas.
+- **Aviso al admin:** el ítem "Moderar palabras" del menú muestra un badge con las palabras pendientes.
