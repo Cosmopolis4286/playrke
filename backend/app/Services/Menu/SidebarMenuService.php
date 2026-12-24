@@ -44,26 +44,27 @@ class SidebarMenuService
             'title' => 'Bingo',
             'icon' => 'fas fa-dice',
             'submenu' => [
-                'bingo_rooms' => [
-                    'title' => 'Gestionar Salas',
-                    'route' => 'bingo-rooms.index',
-                    // games.bingo.manage (no games.view): antes exigía
-                    // games.view, permiso que SOLO tiene admin — commerce/
-                    // subsidiary/customer nunca veían este ítem pese a que la
-                    // ruta bingo-rooms.* ya los autoriza (ver
-                    // RolePermissionSeeder + BingoRoomPolicy). games.view
-                    // quedó de un menú viejo "Gestión de Juegos" que agrupaba
-                    // solo-admin; el submenú se reorganizó pero el permiso
-                    // nunca se actualizó para reflejarlo.
-                    'permission' => 'games.bingo.manage',
-                ],
                 'game_rooms' => [
                     'title' => 'Salas de Bingo',
+                    'group' => 'Jugar',
                     'route' => 'bingo-game-rooms.index',
                     'permission' => 'games.bingo.game_rooms',
                 ],
+                'my_games' => [
+                    'title' => 'Mis Partidas',
+                    'group' => 'Jugar',
+                    'route' => 'bingo.my-games',
+                    'permission' => null,
+                ],
+                'responsible_gaming' => [
+                    'title' => 'Juego responsable',
+                    'group' => 'Jugar',
+                    'route' => 'bingo.responsible-gaming',
+                    'permission' => null,
+                ],
                 'generate_card' => [
                     'title' => 'Generar Cartón',
+                    'group' => 'Venta',
                     'route' => 'bingo-card.view-generate-card',
                     // sellers.manage-own: solo el rol seller lo tiene (mismo
                     // permiso que "Mi Perfil" del vendedor) — la venta a
@@ -75,6 +76,7 @@ class SidebarMenuService
                 ],
                 'card_payments_review' => [
                     'title' => 'Revisión de Pagos',
+                    'group' => 'Caja y pagos',
                     'route' => 'bingo-card-payments.index',
                     // Solo quien puede revisar (admin: todo; commerce: su
                     // red — ver BingoCardPaymentReviewController). Antes la
@@ -84,27 +86,52 @@ class SidebarMenuService
                 ],
                 'cash_closings' => [
                     'title' => 'Cierre de caja',
+                    'group' => 'Caja y pagos',
                     'route' => 'bingo-cash-closings.index',
                     'permission' => 'games.bingo.payments.review',
                 ],
                 'agency_remittances' => [
                     'title' => 'Remesas',
+                    'group' => 'Caja y pagos',
                     'route' => 'bingo-remittances.index',
                     // Agencia: declara lo que remite; comercializadora: confirma.
                     'permission' => 'games.bingo.payments.review',
                 ],
-                'my_games' => [
-                    'title' => 'Mis Partidas',
-                    'route' => 'bingo.my-games',
-                    'permission' => null,
+                'bingo_rooms' => [
+                    'title' => 'Gestionar Salas',
+                    'group' => 'Administración',
+                    'route' => 'bingo-rooms.index',
+                    // games.bingo.manage (no games.view): antes exigía
+                    // games.view, permiso que SOLO tiene admin — commerce/
+                    // subsidiary/customer nunca veían este ítem pese a que la
+                    // ruta bingo-rooms.* ya los autoriza (ver
+                    // RolePermissionSeeder + BingoRoomPolicy). games.view
+                    // quedó de un menú viejo "Gestión de Juegos" que agrupaba
+                    // solo-admin; el submenú se reorganizó pero el permiso
+                    // nunca se actualizó para reflejarlo.
+                    'permission' => 'games.bingo.manage',
                 ],
-                'responsible_gaming' => [
-                    'title' => 'Juego responsable',
-                    'route' => 'bingo.responsible-gaming',
-                    'permission' => null,
+                'bingo_auto_rooms' => [
+                    'title' => 'Salas automáticas',
+                    'group' => 'Administración',
+                    'route' => 'bingo-automatic-rooms.index',
+                    'permission' => 'games.manage',
+                ],
+                'bingo_patterns' => [
+                    'title' => 'Patrones de juego',
+                    'group' => 'Administración',
+                    'route' => 'bingo-patterns.index',
+                    'permission' => 'games.manage',
+                ],
+                'bingo_config' => [
+                    'title' => 'Configuración de Bingo',
+                    'group' => 'Administración',
+                    'route' => 'bingo.config.index',
+                    'permission' => 'games.manage',
                 ],
                 'bingo_cards_sold' => [
                     'title' => 'Cartones',
+                    'group' => 'Reportes',
                     'route' => 'bingo.cards-sold',
                     // games.bingo.sales_report (no null): la ruta real es un
                     // reporte de VENTAS de cartones ("Reporte de Cartones
@@ -119,16 +146,19 @@ class SidebarMenuService
                 ],
                 'bingo_winners' => [
                     'title' => 'Ganadores',
+                    'group' => 'Reportes',
                     'route' => 'bingo.winners',
                     'permission' => 'games.bingo.winners',
                 ],
                 'bingo_sales_report' => [
                     'title' => 'Reporte de Ventas',
+                    'group' => 'Reportes',
                     'route' => 'bingo.sales-report',
                     'permission' => 'games.bingo.sales_report',
                 ],
                 'bingo_player_metrics' => [
                     'title' => 'Jugadores y ventas perdidas',
+                    'group' => 'Reportes',
                     'route' => 'bingo.player-metrics',
                     'permission' => 'games.manage',
                 ],
@@ -142,48 +172,56 @@ class SidebarMenuService
                 // Lobby: solo para rol player (puede unirse a salas)
                 'play' => [
                     'title' => 'Jugar',
+                    'group' => 'Jugar',
                     'route' => 'trivia.lobby',
                     'permission' => 'games.trivia.play',
-                ],
-                // Gestión de salas: solo admin/superadmin
-                'rooms' => [
-                    'title' => 'Gestionar Salas',
-                    'route' => 'trivia-rooms-admin.index',
-                    'permission' => 'games.trivia.rooms.manage',
-                ],
-                // Banco de preguntas: solo admin/superadmin
-                'questions' => [
-                    'title' => 'Banco de Preguntas',
-                    'route' => 'trivia.questions.index',
-                    'permission' => 'games.trivia.questions.manage',
                 ],
                 // Partidas: todos los que tengan games.trivia.games.view (player, admin, commerce, seller)
                 'games' => [
                     'title' => 'Partidas',
+                    'group' => 'Jugar',
                     'route' => 'trivia.games.index',
                     'permission' => 'games.trivia.games.view',
                 ],
                 // Clasificación: todos con leaderboard.view
                 'leaderboard' => [
                     'title' => 'Clasificación',
+                    'group' => 'Jugar',
                     'route' => 'trivia.leaderboard',
                     'permission' => 'games.trivia.leaderboard.view',
-                ],
-                // Estadísticas: admin, superadmin, treasurer
-                'stats' => [
-                    'title' => 'Estadísticas',
-                    'route' => 'trivia.stats',
-                    'permission' => 'games.trivia.stats.view',
                 ],
                 // Juego responsable: los mismos límites y autoexclusión que en Bingo.
                 'responsible_gaming' => [
                     'title' => 'Juego responsable',
+                    'group' => 'Jugar',
                     'route' => 'trivia.responsible-gaming',
                     'permission' => 'games.trivia.play',
+                ],
+                // Gestión de salas: solo admin/superadmin
+                'rooms' => [
+                    'title' => 'Gestionar Salas',
+                    'group' => 'Administración',
+                    'route' => 'trivia-rooms-admin.index',
+                    'permission' => 'games.trivia.rooms.manage',
+                ],
+                // Banco de preguntas: solo admin/superadmin
+                'questions' => [
+                    'title' => 'Banco de Preguntas',
+                    'group' => 'Administración',
+                    'route' => 'trivia.questions.index',
+                    'permission' => 'games.trivia.questions.manage',
+                ],
+                // Estadísticas: admin, superadmin, treasurer
+                'stats' => [
+                    'title' => 'Estadísticas',
+                    'group' => 'Análisis',
+                    'route' => 'trivia.stats',
+                    'permission' => 'games.trivia.stats.view',
                 ],
                 // Métricas: calidad de preguntas, embudo, economía y disputas
                 'metrics' => [
                     'title' => 'Métricas',
+                    'group' => 'Análisis',
                     'route' => 'trivia.metrics',
                     'permission' => 'games.trivia.rooms.manage',
                 ],
@@ -199,14 +237,22 @@ class SidebarMenuService
             'submenu' => [
                 'stop_play' => [
                     'title' => 'Jugar',
+                    'group' => 'Jugar',
                     'route' => 'stop.index',
                     'permission' => null,
                 ],
                 'stop_moderation' => [
                     'title' => 'Moderar palabras',
+                    'group' => 'Administración',
                     'route' => 'stop.admin.words',
                     'permission' => 'games.manage',
                     'badge_counter' => 'pendingStopWordsCount',
+                ],
+                'stop_metrics' => [
+                    'title' => 'Métricas',
+                    'group' => 'Administración',
+                    'route' => 'stop.admin.metrics',
+                    'permission' => 'games.manage',
                 ],
             ],
         ],
@@ -221,33 +267,57 @@ class SidebarMenuService
             'title' => 'Mi Cuenta',
             'icon' => 'fa-solid fa-id-card',
             'submenu' => [
+                'my_profile_general' => [
+                    'title' => 'Mi perfil y seguridad',
+                    'group' => 'General',
+                    'route' => 'profile.index',
+                    'permission' => null,
+                ],
+                'my_notifications' => [
+                    'title' => 'Notificaciones',
+                    'group' => 'General',
+                    'route' => 'notifications.index',
+                    'permission' => null,
+                ],
+                'my_opportunities' => [
+                    'title' => 'Oportunidades',
+                    'group' => 'General',
+                    'route' => 'opportunities.index',
+                    'permission' => null,
+                ],
                 'my_profile_subsidiary' => [
                     'title' => 'Mi Agencia',
+                    'group' => 'Mi rol',
                     'route' => 'subsidiary.profile.show',
                     'permission' => 'subsidiaries.manage-own',
                 ],
                 'my_profile_commerce' => [
                     'title' => 'Mi Comercio',
+                    'group' => 'Mi rol',
                     'route' => 'commerce.profile.show',
                     'permission' => 'commerces.manage-own',
                 ],
                 'commerce_economy_summary' => [
                     'title' => 'Resumen Financiero',
+                    'group' => 'Mi rol',
                     'route' => 'commerce.economy-summary.index',
                     'permission' => 'commerces.manage-own',
                 ],
                 'my_profile_seller' => [
                     'title' => 'Mi Perfil',
+                    'group' => 'Mi rol',
                     'route' => 'seller.profile.show',
                     'permission' => 'sellers.manage-own',
                 ],
                 'my_profile_customer' => [
                     'title' => 'Mi Cliente',
+                    'group' => 'Mi rol',
                     'route' => 'customer.profile.show',
                     'permission' => 'customers.manage-own',
                 ],
                 'my_profile_treasurer' => [
                     'title' => 'Mi Tesorería',
+                    'group' => 'Mi rol',
                     'route' => 'treasurer.profile.show',
                     'permission' => 'treasurers.manage-own',
                 ],
@@ -261,35 +331,47 @@ class SidebarMenuService
             'title' => 'Negocio',
             'icon' => 'fa-solid fa-briefcase',
             'submenu' => [
-                'exchange_rates' => [
-                    'title' => 'Tasa de Cambio',
-                    'route' => 'exchange-rate.index',
-                    'permission' => 'exchange.view',
-                ],
                 'my_sellers' => [
                     'title' => 'Mis Vendedores',
+                    'group' => 'Mi red',
                     'route' => 'manager-seller.index',
                     'permission' => 'sellers.view',
                 ],
                 'my_subsidiaries' => [
                     'title' => 'Mis Sucursales',
+                    'group' => 'Mi red',
                     'route' => 'admin.subsidiaries',
                     'permission' => 'subsidiaries.view',
                 ],
                 'my_external_players' => [
                     'title' => 'Jugadores Externos',
+                    'group' => 'Mi red',
                     'route' => 'admin.external-players.index',
                     'permission' => 'external-players.view',
                 ],
                 'prizes' => [
                     'title' => 'Gestión de Premios',
+                    'group' => 'Operación',
                     'route' => 'prizes.index',
                     'permission' => 'prizes.view',
                 ],
                 'win_events' => [
                     'title' => 'Eventos de Ganancia',
+                    'group' => 'Operación',
                     'route' => 'admin.win-event.index',
                     'permission' => 'win-events.manage',
+                ],
+                'exchange_rates' => [
+                    'title' => 'Tasa de Cambio',
+                    'group' => 'Finanzas',
+                    'route' => 'exchange-rate.index',
+                    'permission' => 'exchange.view',
+                ],
+                'network_exchange_rates' => [
+                    'title' => 'Tasas de la red',
+                    'group' => 'Finanzas',
+                    'route' => 'exchange-rates.network',
+                    'permission' => 'exchange.view-network',
                 ],
             ],
         ],
@@ -301,18 +383,15 @@ class SidebarMenuService
             'title' => 'Billetera',
             'icon' => 'fas fa-wallet',
             'submenu' => [
-                'directory' => [
-                    'title' => 'Directorio',
-                    'route' => 'directory.index',
-                    'permission' => null, // Accesible para todos
-                ],
                 'my_wallet' => [
                     'title' => 'Mi Billetera',
+                    'group' => 'Mi dinero',
                     'route' => 'wallet.index',
                     'permission' => 'wallet.view',
                 ],
                 'usdt_deposit' => [
                     'title' => 'Depositar USDT',
+                    'group' => 'Mi dinero',
                     'route' => 'wallet.usdt-deposit',
                     'permission' => 'wallet.deposit',
                     'enabled_config' => 'payments.usdt_deposits.enabled',
@@ -321,11 +400,13 @@ class SidebarMenuService
                 // creador). Solo roles de negocio: ver CommissionLedgerPolicy.
                 'my_commissions' => [
                     'title' => 'Mis Comisiones',
+                    'group' => 'Mi dinero',
                     'route' => 'commissions.index',
                     'permission' => 'commissions.view-own',
                 ],
                 'movements' => [
                     'title' => 'Movimientos',
+                    'group' => 'Mi dinero',
                     'route' => 'wallet-movements.index',
                     'permission' => 'wallet.movements.view',
                     // Recalculado también en tiempo real por
@@ -334,30 +415,43 @@ class SidebarMenuService
                     // conteo inicial al cargar la página.
                     'badge_counter' => 'pendingWalletMovementsCount',
                 ],
+                'directory' => [
+                    'title' => 'Directorio',
+                    'group' => 'Mi dinero',
+                    'route' => 'directory.index',
+                    'permission' => null, // Accesible para todos
+                ],
                 'usdt_deposit_review' => [
                     'title' => 'Revisión USDT',
+                    'group' => 'Revisión',
                     'route' => 'usdt-deposits.review',
                     'permission' => 'wallet.movements.manage',
                     'enabled_config' => 'payments.usdt_deposits.enabled',
                     'badge_counter' => 'pendingUsdtDepositReviewCount',
                 ],
+                'payment_orders' => [
+                    'title' => 'Órdenes de pago',
+                    'group' => 'Revisión',
+                    'route' => 'payments-orders.index',
+                    'permission' => 'payments.manage',
+                ],
                 'deposit_accounts' => [
                     'title' => 'Cuentas para Depósitos',
+                    'group' => 'Configuración',
                     'route' => 'deposit-accounts.index',
                     'permission' => 'wallet.movements.manage',
-                    'group' => 'Configuración',
                 ],
                 'movement_types' => [
                     'title' => 'Tipos de Movimiento',
+                    'group' => 'Configuración',
                     'route' => 'movement-types.index',
                     'permission' => 'movement-types.view',
-                    'group' => 'Configuración',
                 ],
                 'wallet_limits' => [
                     'title' => 'Límites de Billetera',
+                    'group' => 'Configuración',
                     'route' => 'wallet-limits.index',
                     'permission' => 'wallet-limits.view',
-                    'group' => 'Configuración',
                 ],
             ],
         ],
@@ -372,18 +466,97 @@ class SidebarMenuService
             'submenu' => [
                 'browse' => [
                     'title' => 'Explorar',
+                    'group' => 'Comprar y vender',
                     'route' => 'marketplace.index',
                     'permission' => 'marketplace.listings.view',
                 ],
+                'my_orders' => [
+                    'title' => 'Mis órdenes',
+                    'group' => 'Comprar y vender',
+                    'route' => 'marketplace.orders.mine',
+                    'permission' => 'marketplace.orders.view',
+                ],
                 'my_inventory' => [
                     'title' => 'Mi Inventario',
+                    'group' => 'Comprar y vender',
                     'route' => 'inventory.index',
                     'permission' => 'inventory.view',
                 ],
                 'moderation' => [
                     'title' => 'Moderación (Escrows)',
+                    'group' => 'Administración',
                     'route' => 'marketplace-escrows.index',
                     'permission' => 'marketplace.manage',
+                ],
+            ],
+        ],
+
+        // ── Informes: vistas de análisis de superadmin que antes solo se alcanzaban
+        // desde el tablero o escribiendo la URL. Agrupadas por tema; cada subitem se
+        // autofiltra por su permiso (el padre no exige ninguno). ──────────────
+        'reports' => [
+            'title' => 'Informes',
+            'icon' => 'fas fa-chart-line',
+            'submenu' => [
+                'economy_summary' => [
+                    'title' => 'Resumen económico',
+                    'route' => 'superadmin.economy-summary',
+                    'permission' => 'reports.financial',
+                    'group' => 'Finanzas',
+                ],
+                'platform_wallets' => [
+                    'title' => 'Billeteras de la plataforma',
+                    'route' => 'superadmin.platform-wallets',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Finanzas',
+                ],
+                'platform_movements' => [
+                    'title' => 'Movimientos de la plataforma',
+                    'route' => 'superadmin.platform-movements',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Finanzas',
+                ],
+                'reconciliation' => [
+                    'title' => 'Conciliación',
+                    'route' => 'superadmin.reconciliation.index',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Finanzas',
+                ],
+                'exchange_rate_summary' => [
+                    'title' => 'Tasas de cambio',
+                    'route' => 'superadmin.exchange-rate-summary',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Finanzas',
+                ],
+                'rke_summary' => [
+                    'title' => 'Resumen RKE',
+                    'route' => 'superadmin.rke-summary',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Negocio',
+                ],
+                'commerce_hierarchy' => [
+                    'title' => 'Jerarquía comercial',
+                    'route' => 'superadmin.commerce-hierarchy',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Negocio',
+                ],
+                'seller_ranking' => [
+                    'title' => 'Ranking de vendedores',
+                    'route' => 'superadmin.seller-ranking',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Negocio',
+                ],
+                'player_activity' => [
+                    'title' => 'Actividad de jugadores',
+                    'route' => 'superadmin.player-activity-summary',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Jugadores',
+                ],
+                'trivia_summary' => [
+                    'title' => 'Resumen de Trivia',
+                    'route' => 'superadmin.trivia-summary',
+                    'permission' => 'superadmin.access',
+                    'group' => 'Jugadores',
                 ],
             ],
         ],
@@ -394,15 +567,59 @@ class SidebarMenuService
             'icon' => 'fa-solid fa-users-gear',
             'permission' => 'users.view',
             'submenu' => [
+                'all_users' => [
+                    'title' => 'Listado',
+                    'group' => 'Gestión',
+                    'route' => 'admin.users',
+                    'permission' => 'users.manage',
+                ],
+                'admin_administrators' => [
+                    'title' => 'Administradores',
+                    'group' => 'Gestión',
+                    'route' => 'admins.index',
+                    'permission' => 'superadmin.access',
+                ],
+                'admin_players' => [
+                    'title' => 'Jugadores',
+                    'group' => 'Por tipo de usuario',
+                    'route' => 'admin.players',
+                    'permission' => 'users.manage',
+                ],
+                'admin_sellers' => [
+                    'title' => 'Vendedores',
+                    'group' => 'Por tipo de usuario',
+                    'route' => 'admin.sellers',
+                    'permission' => 'users.manage',
+                ],
+                'admin_commerces' => [
+                    'title' => 'Comercios',
+                    'group' => 'Por tipo de usuario',
+                    'route' => 'admin.commerces',
+                    'permission' => 'users.manage',
+                ],
+                'admin_customers' => [
+                    'title' => 'Clientes',
+                    'group' => 'Por tipo de usuario',
+                    'route' => 'admin.customers',
+                    'permission' => 'users.manage',
+                ],
+                'admin_treasurers' => [
+                    'title' => 'Tesoreros',
+                    'group' => 'Por tipo de usuario',
+                    'route' => 'admin.treasurers',
+                    'permission' => 'users.manage',
+                ],
                 'permissions' => [
                     'title' => 'Permisos',
+                    'group' => 'Accesos',
                     'route' => 'permissions.index',
                     'permission' => 'superadmin.access',
                 ],
-                'all_users' => [
-                    'title' => 'Listado',
-                    'route' => 'admin.users',
-                    'permission' => 'users.manage',
+                'impersonation_history' => [
+                    'title' => 'Historial de suplantaciones',
+                    'group' => 'Accesos',
+                    'route' => 'admin.impersonation.history.page',
+                    'permission' => 'superadmin.access',
                 ],
             ],
         ],
@@ -416,18 +633,31 @@ class SidebarMenuService
                 // permiso/rol ni ninguna otra lógica de SidebarMenuService.
                 'games_catalog' => [
                     'title' => 'Catálogo de Juegos',
+                    'group' => 'Operación',
                     'route' => 'games.index',
                     'permission' => 'games.manage',
-                    'group' => 'Operación',
                 ],
                 'app-parameters' => [
                     'title' => 'Configuración',
+                    'group' => 'Operación',
                     'route' => 'app-parameters.index',
                     'permission' => 'app-parameters.manage',
+                ],
+                'currency' => [
+                    'title' => 'Monedas',
                     'group' => 'Operación',
+                    'route' => 'currency.index',
+                    'permission' => 'app-parameters.manage',
+                ],
+                'landing_sections' => [
+                    'title' => 'Secciones de la portada',
+                    'group' => 'Operación',
+                    'route' => 'admin.landing-sections.index',
+                    'permission' => 'app-parameters.manage',
                 ],
                 'sidebar_menu' => [
                     'title' => 'Menú del Sidebar',
+                    'group' => 'Personalización',
                     'route' => 'sidebar-menu.index',
                     // sidebar-menu.view (no superadmin.access): la ruta se
                     // migró a permisos granulares (multiPermission:
@@ -439,93 +669,104 @@ class SidebarMenuService
                     // solo superadmin tiene sidebar-menu.view, mismo acceso
                     // efectivo que antes.
                     'permission' => 'sidebar-menu.view',
-                    'group' => 'Operación',
                 ],
                 'dashboard_widgets' => [
                     'title' => 'Widgets del Dashboard',
+                    'group' => 'Personalización',
                     'route' => 'dashboard-widgets.index',
                     // dashboard-widgets.view (no superadmin.access) — mismo
                     // criterio que sidebar_menu de arriba.
                     'permission' => 'dashboard-widgets.view',
-                    'group' => 'Operación',
-                ],
-                'audit' => [
-                    'title' => 'Auditoría',
-                    'route' => 'audit.index',
-                    'permission' => 'audit.view',
-                    'group' => 'Monitoreo',
-                ],
-                'notification_stats' => [
-                    'title' => 'Notificaciones',
-                    'route' => 'admin.notifications-stats.page',
-                    'permission' => 'users.view',
-                    'group' => 'Monitoreo',
-                ],
-                'outcomes' => [
-                    'title' => 'Marketplace y anti-trampa',
-                    'route' => 'admin.outcomes.page',
-                    'permission' => 'marketplace.manage',
-                    'group' => 'Monitoreo',
-                ],
-                'retention' => [
-                    'title' => 'Retención',
-                    'route' => 'admin.retention.page',
-                    'permission' => 'users.view',
-                    'group' => 'Monitoreo',
-                ],
-                'referral_conversion' => [
-                    'title' => 'Referidos',
-                    'route' => 'admin.referrals.page',
-                    'permission' => 'users.view',
-                    'group' => 'Monitoreo',
-                ],
-                'wallet_liability' => [
-                    'title' => 'Pasivo de billeteras',
-                    'route' => 'admin.wallets.liability.page',
-                    'permission' => 'wallet.movements.manage',
-                    'group' => 'Monitoreo',
-                ],
-                'review_sla' => [
-                    'title' => 'SLA de revisiones',
-                    'route' => 'admin.review-sla.page',
-                    'permission' => 'kyc.view',
-                    'group' => 'Monitoreo',
-                ],
-                'acquisition' => [
-                    'title' => 'Adquisición',
-                    'route' => 'admin.acquisition',
-                    'permission' => 'payments.manage',
-                    'group' => 'Monitoreo',
-                ],
-                'deposit_funnel' => [
-                    'title' => 'Embudo de depósitos',
-                    'route' => 'admin.deposits.funnel.page',
-                    'permission' => 'payments.manage',
-                    'group' => 'Monitoreo',
                 ],
                 'account_security' => [
                     'title' => 'Seguridad de cuentas',
+                    'group' => 'Usuarios y seguridad',
                     'route' => 'admin.security',
                     'permission' => 'users.view',
-                    'group' => 'Monitoreo',
                 ],
                 'kyc' => [
                     'title' => 'Verificación KYC',
+                    'group' => 'Usuarios y seguridad',
                     'route' => 'admin.kyc.index',
                     'permission' => 'kyc.view',
-                    'group' => 'Monitoreo',
+                ],
+                'review_sla' => [
+                    'title' => 'SLA de revisiones',
+                    'group' => 'Usuarios y seguridad',
+                    'route' => 'admin.review-sla.page',
+                    'permission' => 'kyc.view',
+                ],
+                'audit' => [
+                    'title' => 'Auditoría',
+                    'group' => 'Usuarios y seguridad',
+                    'route' => 'audit.index',
+                    'permission' => 'audit.view',
+                ],
+                'acquisition' => [
+                    'title' => 'Adquisición',
+                    'group' => 'Negocio',
+                    'route' => 'admin.acquisition',
+                    'permission' => 'payments.manage',
+                ],
+                'deposit_funnel' => [
+                    'title' => 'Embudo de depósitos',
+                    'group' => 'Negocio',
+                    'route' => 'admin.deposits.funnel.page',
+                    'permission' => 'payments.manage',
+                ],
+                'wallet_liability' => [
+                    'title' => 'Pasivo de billeteras',
+                    'group' => 'Negocio',
+                    'route' => 'admin.wallets.liability.page',
+                    'permission' => 'wallet.movements.manage',
+                ],
+                'retention' => [
+                    'title' => 'Retención',
+                    'group' => 'Negocio',
+                    'route' => 'admin.retention.page',
+                    'permission' => 'users.view',
+                ],
+                'referral_conversion' => [
+                    'title' => 'Referidos',
+                    'group' => 'Negocio',
+                    'route' => 'admin.referrals.page',
+                    'permission' => 'users.view',
+                ],
+                'notification_stats' => [
+                    'title' => 'Notificaciones',
+                    'group' => 'Negocio',
+                    'route' => 'admin.notifications-stats.page',
+                    'permission' => 'users.view',
+                ],
+                'outcomes' => [
+                    'title' => 'Marketplace y anti-trampa',
+                    'group' => 'Negocio',
+                    'route' => 'admin.outcomes.page',
+                    'permission' => 'marketplace.manage',
+                ],
+                'system_health' => [
+                    'title' => 'Salud del sistema',
+                    'group' => 'Infraestructura',
+                    'route' => 'superadmin.system-health',
+                    'permission' => 'superadmin.access',
                 ],
                 'logs' => [
                     'title' => 'Logs del Sistema',
+                    'group' => 'Infraestructura',
                     'route' => 'logs.index',
                     'permission' => 'system.logs',
-                    'group' => 'Monitoreo',
                 ],
                 'jobs' => [
                     'title' => 'Jobs y Scheduler',
+                    'group' => 'Infraestructura',
                     'route' => 'system.jobs.index',
                     'permission' => 'system.jobs',
-                    'group' => 'Monitoreo',
+                ],
+                'failed_jobs' => [
+                    'title' => 'Jobs fallidos',
+                    'group' => 'Infraestructura',
+                    'route' => 'superadmin.failed-jobs.index',
+                    'permission' => 'superadmin.access',
                 ],
             ],
         ],

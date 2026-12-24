@@ -100,14 +100,19 @@
                                 </p>
                             </a>
                             <ul class="nav nav-treeview">
-                                @php $previousGroup = null; @endphp
+                                @php
+                                    $previousGroup = null;
+                                    // Con un solo grupo visible el encabezado no aporta: se omite
+                                    // (un jugador ve "Jugar" suelto; un admin ve todos los grupos).
+                                    $showGroupHeaders = collect($item['submenu'])->pluck('group')->filter()->unique()->count() > 1;
+                                @endphp
                                 @foreach($item['submenu'] as $subkey => $subitem)
                                     @php $subItemKey = "{$key}.{$subkey}"; @endphp
                                     {{-- Separador entre grupos de subitems (ver clave opcional
                                          'group' en $menuStructure, ej. "Sistema": Operación vs
                                          Monitoreo) — solo entre grupos ya filtrados/visibles,
                                          nunca antes del primero ni si el item no declara grupo. --}}
-                                    @if(!empty($subitem['group']) && $subitem['group'] !== $previousGroup)
+                                    @if($showGroupHeaders && !empty($subitem['group']) && $subitem['group'] !== $previousGroup)
                                         <li class="nav-header sidebar-submenu-group-header">{{ $subitem['group'] }}</li>
                                         @php $previousGroup = $subitem['group']; @endphp
                                     @endif
@@ -474,12 +479,22 @@
             if (isTreeview) {
                 var subItems = li.querySelectorAll('.nav-treeview > li');
                 var subMatch = false;
+                // Encabezados de grupo: buscar el nombre de un grupo ("Reportes") muestra todo el
+                // grupo; si no, el encabezado solo se ve cuando algún ítem de su grupo coincide.
+                var header = null, headerMatch = false, groupHasMatch = false;
+                function closeGroup() { if (header) header.hidden = !(headerMatch || groupHasMatch); }
                 subItems.forEach(function (sub) {
                     var text = (sub.textContent || '').toLowerCase();
-                    var matches = text.indexOf(term) !== -1;
+                    if (sub.classList.contains('sidebar-submenu-group-header')) {
+                        closeGroup();
+                        header = sub; headerMatch = text.indexOf(term) !== -1; groupHasMatch = false;
+                        return;
+                    }
+                    var matches = headerMatch || text.indexOf(term) !== -1;
                     sub.hidden = !matches;
-                    if (matches) subMatch = true;
+                    if (matches) { subMatch = true; groupHasMatch = true; }
                 });
+                closeGroup();
                 var parentText = (li.querySelector(':scope > a p') || {}).textContent || '';
                 var parentMatch = parentText.toLowerCase().indexOf(term) !== -1;
                 var show = subMatch || parentMatch;
