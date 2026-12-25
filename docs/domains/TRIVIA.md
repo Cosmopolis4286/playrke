@@ -267,3 +267,10 @@ El 50/50 se sortea **una sola vez** por jugador y pregunta y el resultado queda 
 ### Aviso de cobertura del premio garantizado
 
 Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en la misma moneda del premio, el formulario muestra cuántos jugadores hacen falta para que las entradas cubran el premio (`useTriviaPrizeCoverage`) y avisa en rojo si ni con la sala llena se cubre. No bloquea: la decisión es del organizador. No aplica a salas gratis (el premio es una promoción), a pozo, a premio acumulado ni a monedas distintas. El aporte del sponsor no cuenta como riesgo de la plataforma.
+
+## Cachés de lectura
+
+- **Ranking y estadísticas globales** (`/trivia/leaderboard`, `/trivia/stats`) recorren todas las partidas y son iguales para todos: se comparten `TRIVIA_REPORTS_CACHE_SECONDS` (60 s; `0` las apaga). El ranking tiene una entrada por periodo; un periodo desconocido cuenta como «todo».
+- **Lobby:** máximo 200 salas por consulta, un solo recorrido para los conteos y el catálogo de modos de juego en caché 5 min.
+- **Banco de preguntas (admin):** los cinco conteos son una consulta; la búsqueda escapa `%`, `_` y `\` (antes `%` coincidía con todo) y se limita a 100 caracteres.
+

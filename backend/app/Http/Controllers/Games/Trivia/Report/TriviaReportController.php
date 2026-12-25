@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Games\Trivia\Report;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Http\Controllers\Controller;
+use App\Support\ShortCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -31,9 +32,28 @@ final class TriviaReportController extends Controller
      */
     public function leaderboard(Request $request) : Response
     {
-        $pgsql = DB::connection('pgsql_trivia');
+        $period = in_array($request->get('period', 'all'), ['week', 'month'], true) ? $request->get('period') : 'all'; // all | month | week
 
-        $period = $request->get('period', 'all'); // all | month | week
+        // El ranking recorre todos los puntajes (crece con la historia) y es igual para todos: se comparte un minuto.
+        $data = ShortCache::remember("trivia:leaderboard:{$period}", (int) config('trivia.reports.cache_seconds', 60), fn () => $this->leaderboardData($period));
+
+        return Inertia::render('Games/Trivia/Leaderboard', ['players' => $data['players'], 'period' => $period, 'globalStats' => $data['globalStats']]);
+    }
+
+    /**
+     * Estadísticas globales del sistema de Trivia (nuevo sistema DDD).
+     * Ruta: GET /trivia/stats
+     */
+    public function stats() : Response
+    {
+        // Una veintena de agregados sobre todas las partidas, iguales para todos: se comparten un minuto.
+        return Inertia::render('Games/Trivia/Stats', ShortCache::remember('trivia:stats', (int) config('trivia.reports.cache_seconds', 60), fn () => $this->statsData()));
+    }
+
+    /** @return array{players: list<array<string, mixed>>, globalStats: array<string, mixed>} */
+    private function leaderboardData(string $period) : array
+    {
+        $pgsql = DB::connection('pgsql_trivia');
 
         // ── Agrupación de scores por jugador ─────────────────────────────────
         $scoresQuery = $pgsql->table('trivia_scores')
@@ -73,11 +93,7 @@ final class TriviaReportController extends Controller
         ];
 
         if ($scores->isEmpty()) {
-            return Inertia::render('Games/Trivia/Leaderboard', [
-                'players' => [],
-                'period' => $period,
-                'globalStats' => $globalStats,
-            ]);
+            return ['players' => [], 'globalStats' => $globalStats];
         }
 
         // ── Obtener datos de usuarios desde MySQL ─────────────────────────────
@@ -138,18 +154,11 @@ final class TriviaReportController extends Controller
         $globalStats['top_score'] = $players[0]['total_score'] ?? 0;
         $globalStats['top_name'] = $players[0]['name'] ?? '-';
 
-        return Inertia::render('Games/Trivia/Leaderboard', [
-            'players' => $players,
-            'period' => $period,
-            'globalStats' => $globalStats,
-        ]);
+        return ['players' => $players, 'globalStats' => $globalStats];
     }
 
-    /**
-     * Estadísticas globales del sistema de Trivia (nuevo sistema DDD).
-     * Ruta: GET /trivia/stats
-     */
-    public function stats() : Response
+    /** @return array<string, mixed> */
+    private function statsData() : array
     {
         $pgsql = DB::connection('pgsql_trivia');
 
@@ -225,7 +234,7 @@ final class TriviaReportController extends Controller
             ->value('t');
         $accuracyRate = $totalAnswers > 0 ? round(($totalCorrect / $totalAnswers) * 100, 1) : 0;
 
-        return Inertia::render('Games/Trivia/Stats', [
+        return [
             'roomStats' => $roomStats,
             'gameStats' => $gameStats,
             'questionStats' => $questionStats,
@@ -234,6 +243,6 @@ final class TriviaReportController extends Controller
             'monthlyActivity' => $monthlyActivity,
             'avgResponseMs' => $avgResponseMs,
             'accuracyRate' => $accuracyRate,
-        ]);
+        ];
     }
 }

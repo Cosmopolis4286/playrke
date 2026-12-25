@@ -263,3 +263,9 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - `GET /stop/admin/health` (solo admin/superadmin) devuelve el mismo informe en JSON, para un panel.
 - Distinto de `stop:report`, que mide el *balance del juego* (uso de ¡STOP!, diccionario) y se consulta a mano.
 - **Al desplegar:** `php artisan db:seed --class=ScheduledCommandSeeder` para que aparezca en el panel.
+
+## Revisión en caché (rendimiento)
+
+- Al cerrarse una ronda cada jugador pide su estado (hasta 50 a la vez). La parte común de la revisión (totales, palabras pendientes, respuestas ajenas ya enmascaradas) se arma una vez y se comparte `STOP_REVEAL_CACHE_SECONDS` (2 s; `0` la apaga). Lo propio de cada jugador (su texto original, sus votos, sus reportes) se consulta aparte y nunca sale del caché de otro.
+- Al reportar una respuesta se descarta la caché de esa ronda, para que lo que se oculta por reportes se oculte ya.
+- El lobby no se cachea a propósito: «sala llena salvo para quien ya está dentro» depende del usuario, y ya va paginado y con avisos en tiempo real fusionados.

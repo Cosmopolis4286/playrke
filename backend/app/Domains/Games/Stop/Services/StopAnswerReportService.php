@@ -72,6 +72,9 @@ final class StopAnswerReportService
             }
         }
 
+        // El reporte puede ocultar la respuesta a los demás: la revisión en caché ya no vale.
+        StopStatePresenter::forgetReveal($round);
+
         return ['hidden' => in_array($answer->id, $this->hiddenAnswerIds([(string) $answer->id]), true)];
     }
 }

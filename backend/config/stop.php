@@ -23,6 +23,9 @@ return [
     'waiting_ttl_minutes' => (int) env('STOP_WAITING_TTL_MINUTES', 60),
 
     // Segundos desde que arranca el reloj de la ronda antes de poder pulsar ¡STOP! (frena a los bots).
+    // Segundos que se comparte en caché la parte común de la revisión de una ronda (cada jugador la pide al cerrarse). 0 = sin caché.
+    'reveal_cache_seconds' => (int) env('STOP_REVEAL_CACHE_SECONDS', 2),
+
     'min_seconds_before_stop' => (int) env('STOP_MIN_SECONDS_BEFORE_STOP', 8),
 
     // Salas en espera que un mismo anfitrión puede tener a la vez (evita inundar el lobby).
