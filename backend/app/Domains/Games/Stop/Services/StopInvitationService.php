@@ -65,7 +65,7 @@ final class StopInvitationService
     {
         $room = StopRoom::query()->findOrFail($game->room_id);
         if ((string) $room->host_id !== $hostId) {
-            throw StopException::notHost();
+            throw StopException::notHostFor($game->hasPlayer($hostId));
         }
 
         if ($game->status !== StopGameStatus::WAITING->value) {

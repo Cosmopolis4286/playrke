@@ -33,7 +33,7 @@ class StopWatchdogTest extends TestCase
     protected function setUp() : void
     {
         parent::setUp();
-        config(['stop.enabled' => true, 'stop.waiting_ttl_minutes' => 60, 'stop.reveal_seconds' => 8]);
+        config(['stop.enabled' => true, 'stop.waiting_ttl_minutes' => 60, 'stop.reveal_seconds' => 8, 'stop.reveal_seconds_max' => 8]);
         Queue::fake(); // los jobs "se pierden": solo el barrido puede retomar
         Event::fake([StopRoundStarted::class, StopStopPressed::class, StopRoundClosed::class, StopGameFinished::class]);
         $this->withoutMiddleware(RoleMiddleware::class);

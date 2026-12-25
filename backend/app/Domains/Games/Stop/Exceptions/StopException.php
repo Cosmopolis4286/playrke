@@ -97,9 +97,19 @@ final class StopException extends DomainException
         return new self('STOP_NOT_HOST', 403);
     }
 
+    /** No es el anfitrión: 403 si juega en la partida; 404 si es un extraño (ver notInGame). */
+    public static function notHostFor(bool $isPlayer) : self
+    {
+        return $isPlayer ? self::notHost() : self::notInGame();
+    }
+
+    /**
+     * Quien no participa recibe 404, igual que si la partida no existiera: un 403 confirmaría que el id existe (las salas
+     * privadas no se pueden sondear por id).
+     */
     public static function notInGame() : self
     {
-        return new self('STOP_NOT_IN_GAME', 403);
+        return new self('STOP_NOT_IN_GAME', 404);
     }
 
     public static function notYetClosable() : self

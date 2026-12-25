@@ -34,7 +34,7 @@ class StopHealthTest extends TestCase
         $this->now = CarbonImmutable::parse('2027-03-01 12:00:00');
         $this->travelTo($this->now); // created_at de lo que se crea coincide con el reloj de la prueba
         config([
-            'stop.enabled' => true, 'stop.locales' => ['en', 'es'], 'stop.reveal_seconds' => 8, 'stop.waiting_ttl_minutes' => 60,
+            'stop.enabled' => true, 'stop.locales' => ['en', 'es'], 'stop.reveal_seconds' => 8, 'stop.reveal_seconds_max' => 8, 'stop.waiting_ttl_minutes' => 60,
             'stop.health.stuck_seconds' => 45, 'stop.health.close_latency_p95_seconds' => 10, 'stop.health.queue_backlog' => 2,
             'stop.moderation.max_pending_words' => 10, 'stop.queue' => null,
         ]);

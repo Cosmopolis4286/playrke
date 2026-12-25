@@ -18,7 +18,14 @@ const channel = {
   subscribed(fn: () => void) { onSubscribed = fn; return channel }
 }
 const privateChannel = vi.fn(() => channel)
-vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave }) }))
+// Conexión del socket (pusher-js): se guardan los oyentes de `state_change` para emitir cambios de estado a mano.
+const stateListeners: Array<(s: { current: string }) => void> = []
+const connection = {
+  state: 'connected',
+  bind: vi.fn((_event: string, fn: (s: { current: string }) => void) => { stateListeners.push(fn) }),
+  unbind: vi.fn((_event: string, fn: (s: { current: string }) => void) => { stateListeners.splice(stateListeners.indexOf(fn), 1) })
+}
+vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave, connector: { pusher: { connection } } }) }))
 
 const api = vi.hoisted(() => ({
   show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn(), reportAnswer: vi.fn()
@@ -58,6 +65,8 @@ describe('useStopGame', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW + 5_000) // el reloj local coincide con el del servidor en el snapshot
+    stateListeners.length = 0
+    connection.state = 'connected'
     unmounted.forEach((fn) => fn()) // desmonta los juegos de la prueba anterior: quita sus oyentes del documento
     mounted.length = 0
     unmounted.length = 0
@@ -351,6 +360,41 @@ describe('useStopGame', () => {
     await vi.advanceTimersByTimeAsync(1)
 
     expect(api.show.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('avisa cuando el socket se cae tras haber estado conectado y resincroniza al volver', async () => {
+    const g = await mountGame()
+    expect(g.connected.value).toBe(true)
+
+    stateListeners.forEach((fn) => fn({ current: 'unavailable' }))
+    expect(g.connected.value).toBe(false)
+
+    const calls = api.show.mock.calls.length
+    stateListeners.forEach((fn) => fn({ current: 'connected' }))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(g.connected.value).toBe(true)
+    expect(api.show.mock.calls.length).toBe(calls + 1)
+  })
+
+  it('no avisa de desconexión mientras hace la conexión inicial', async () => {
+    connection.state = 'connecting'
+    const g = await mountGame()
+
+    stateListeners.forEach((fn) => fn({ current: 'connecting' }))
+
+    expect(g.connected.value).toBe(true)
+  })
+
+  it('cuenta atrás de la revisión hasta next_round_at_ms', async () => {
+    const reveal = { round: round({ status: 'closed' }), stopper_id: null, stop_adjustment: 0, round_totals: {}, standings: [], answers: [], next_round_at_ms: NOW + 5_000 + 9_000, is_last_round: true }
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ round: round({ status: 'closed' }), reveal }) })
+    const g = await mountGame()
+
+    expect(g.nextIn.value).toBe(9)
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(g.nextIn.value).toBe(5)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(g.nextIn.value).toBe(0)
   })
 
   it('la revancha llega por aviso y por el estado de la partida terminada', async () => {

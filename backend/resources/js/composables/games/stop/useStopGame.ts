@@ -27,6 +27,8 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const error = ref<string | null>(null)
   const loading = ref(true)
   const stopping = ref(false)
+  /** El canal en tiempo real está conectado (false mientras reconecta tras haber estado conectado). */
+  const connected = ref(true)
   /** Sala de revancha abierta de esta partida terminada (la crea el anfitrión). */
   const rematchGameId = ref<string | null>(null)
 
@@ -71,6 +73,10 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     const end = round.value.grace_ends_at_ms ?? round.value.ends_at_ms
     return Math.max(0, Math.ceil((end - clock.now.value) / 1000))
   })
+
+  /** Segundos que faltan para que acabe la revisión (0 si no hay o ya pasó). */
+  const nextIn = computed(() => (reveal.value?.next_round_at_ms
+    ? Math.max(0, Math.ceil((reveal.value.next_round_at_ms - clock.now.value) / 1000)) : 0))
 
   /** ¡STOP! se habilita pasados unos segundos desde que arranca la ronda (frena a los bots). */
   const stopReady = computed(() => !!round.value && clock.now.value >= (round.value.stop_allowed_at_ms ?? 0))
@@ -182,8 +188,33 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     else error.value = res.data.message ?? t('err.leave')
   }
 
+  /** Sigue el estado de la conexión del socket para avisar al jugador (los datos siguen llegando por el resync HTTP). */
+  function watchConnection(): void {
+    try {
+      const connection = (getEchoInstance() as unknown as { connector?: { pusher?: { connection?: { state?: string; bind: (e: string, fn: (s: { current: string }) => void) => void; unbind: (e: string, fn: (s: { current: string }) => void) => void } } } }).connector?.pusher?.connection
+      if (!connection) return
+      everConnected = connection.state === 'connected'
+      connection.bind('state_change', onConnectionState)
+      unbindConnection = () => connection.unbind('state_change', onConnectionState)
+    } catch { /* sin Echo: no hay aviso de conexión */ }
+  }
+
+  /** Solo se avisa tras haber estado conectado: durante la conexión inicial no hay nada que reconectar. */
+  let everConnected = false
+
+  function onConnectionState(state: { current: string }): void {
+    if (state.current === 'connected') {
+      everConnected = true
+      connected.value = true
+      void refresh() // se perdieron avisos mientras estuvo caído
+    } else if (everConnected) {
+      connected.value = false
+    }
+  }
+
   function listen(): void {
     channelName = `stop.game.${gameId}`
+    watchConnection()
     getEchoInstance().private(channelName)
       // Cada reconexión resincroniza: un aviso perdido costaba hasta 15 s de ronda. La primera suscripción no (ya se cargó).
       .subscribed(() => {
@@ -239,6 +270,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     document.addEventListener('visibilitychange', onVisible)
   })
   let resync: ReturnType<typeof setTimeout> | null = null
+  let unbindConnection: (() => void) | null = null
 
   /** Pide el estado completo poco después de un aviso liviano, con desfase al azar. */
   function refreshSoon(): void {
@@ -278,11 +310,12 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
 
   onUnmounted(() => {
     document.removeEventListener('visibilitychange', onVisible)
+    unbindConnection?.()
     if (resync) clearTimeout(resync)
     if (revealTimer) clearTimeout(revealTimer)
     Object.values(saveTimers).forEach(clearTimeout)
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
 }

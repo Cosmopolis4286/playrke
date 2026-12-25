@@ -45,6 +45,9 @@ export interface StopReveal {
   round: StopRound
   stopper_id: string | null
   stop_adjustment: number
+  /** Cuándo termina la revisión (ms del servidor) y si después viene el resultado final. */
+  next_round_at_ms?: number | null
+  is_last_round?: boolean
   round_totals: Record<string, number>
   standings: StopStanding[]
   answers: StopRevealAnswer[]

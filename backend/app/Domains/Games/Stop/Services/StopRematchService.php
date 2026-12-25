@@ -32,7 +32,7 @@ final class StopRematchService
             $old = StopGame::query()->lockForUpdate()->findOrFail($old->id);
             $room = StopRoom::query()->findOrFail($old->room_id);
             if ((string) $room->host_id !== $hostId) {
-                throw StopException::notHost();
+                throw StopException::notHostFor($old->hasPlayer($hostId));
             }
 
             if ($old->status !== StopGameStatus::FINISHED->value) {

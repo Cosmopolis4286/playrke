@@ -159,9 +159,9 @@ class StopHttpFlowTest extends TestCase
         $this->travelTo($round->started_at->addSeconds(5));
         $outsider = User::factory()->create();
 
-        $this->actingAs($outsider)->getJson(route('stop.games.show', $this->gameId))->assertForbidden();
+        $this->actingAs($outsider)->getJson(route('stop.games.show', $this->gameId))->assertNotFound();
         $this->actingAs($outsider)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => $round->category_ids[0], 'text' => 'x'])
-            ->assertStatus(403)->assertJson(['success' => false]);
+            ->assertStatus(404)->assertJson(['success' => false]);
         $this->actingAs($outsider)->postJson(route('stop.games.join'), ['code' => 'NOEXISTE'])->assertNotFound();
         $this->actingAs($this->host)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => 'otra', 'text' => 'x'])->assertStatus(422);
     }

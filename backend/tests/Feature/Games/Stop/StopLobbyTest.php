@@ -181,7 +181,7 @@ class StopLobbyTest extends TestCase
         $room = StopRoom::findOrFail($game->room_id);
         $host = User::findOrFail($room->host_id);
 
-        $this->actingAs($this->me)->postJson(route('stop.games.cancel', $game->id))->assertForbidden();
+        $this->actingAs($this->me)->postJson(route('stop.games.cancel', $game->id))->assertNotFound(); // no participa: 404, no confirma que la sala existe
         $this->actingAs($host)->postJson(route('stop.games.cancel', $game->id))->assertOk();
 
         $this->assertSame('cancelled', $game->refresh()->status);

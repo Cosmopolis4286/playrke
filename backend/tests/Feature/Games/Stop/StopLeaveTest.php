@@ -108,10 +108,10 @@ class StopLeaveTest extends TestCase
         $this->assertFalse(StopPlayer::where(['game_id' => $game->id, 'user_id' => $a->id])->exists());
         Event::assertDispatched(StopPlayersChanged::class, fn ($e) => ($e->broadcastWith()['host_changed'] ?? null) === true && count($e->broadcastWith()['players']) === 2);
 
-        // El nuevo anfitrión ya ve el código y puede empezar; el anterior ya no.
+        // El nuevo anfitrión ya ve el código y puede empezar; el anterior ya no participa (404, como un extraño).
         $this->actingAs($b)->getJson(route('stop.games.show', $game->id))->assertOk()->assertJsonPath('room.is_host', true)->assertJsonPath('room.code', $room->code);
         $this->actingAs($c)->getJson(route('stop.games.show', $game->id))->assertOk()->assertJsonPath('room.is_host', false)->assertJsonPath('room.code', null);
-        $this->actingAs($a)->postJson(route('stop.games.start', $game->id))->assertStatus(403);
+        $this->actingAs($a)->postJson(route('stop.games.start', $game->id))->assertStatus(404);
     }
 
     #[Test]

@@ -34,6 +34,10 @@ return [
     // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
     'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
 
+    // Segundos extra de revisión por cada jugador por encima de 4 (más respuestas que leer, votar y reportar) y tope.
+    'reveal_seconds_per_player' => (float) env('STOP_REVEAL_SECONDS_PER_PLAYER', 0.5),
+    'reveal_seconds_max' => (int) env('STOP_REVEAL_SECONDS_MAX', 20),
+
     // Milisegundos extra tras el vencimiento en los que aún se acepta una respuesta ya enviada (latencia de red). Máximo 900:
     // el cierre de la ronda se programa 1 s después del vencimiento.
     'answer_latency_grace_ms' => (int) env('STOP_ANSWER_LATENCY_GRACE_MS', 800),

@@ -209,7 +209,7 @@ class StopInvitationTest extends TestCase
         $game = $this->room('Sala');
         $stranger = User::factory()->create();
 
-        $this->actingAs($stranger)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertStatus(403);
+        $this->actingAs($stranger)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertStatus(404);
 
         $game->update(['status' => 'playing']);
         $this->actingAs($this->host)->postJson(route('stop.invitations.store', $game->id), ['username' => 'Invitada'])->assertStatus(409);

@@ -158,7 +158,7 @@ final class StopHealth
             ->count();
 
         // Partida en juego cuya última ronda lleva cerrada más que la revisión más la holgura.
-        $advanceLimit = $now->copy()->subSeconds((int) config('stop.reveal_seconds') + $stuckAfter);
+        $advanceLimit = $now->copy()->subSeconds(StopRevealTiming::max() + $stuckAfter);
         $games = StopGame::query()->where('status', StopGameStatus::PLAYING->value)
             ->whereIn('id', StopRound::query()->where('status', StopRoundStatus::CLOSED->value)->where('closed_at', '<', $advanceLimit)->select('game_id'))
             ->get(['id', 'current_round'])

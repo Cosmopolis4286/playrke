@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Games\Stop\Services;
 
 use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Events\Games\Stop\StopGameEvent;
 use App\Events\Games\Stop\StopGameFinished;
@@ -64,7 +65,7 @@ final class StopGameRunner
         // a 10 KB; cada cliente la pide por HTTP (snapshot) con un pequeño desfase.
         $this->broadcast(new StopRoundClosed((string) $round->game_id, ['round_id' => (string) $round->id, 'number' => (int) $round->number]));
         AdvanceStopGame::dispatch((string) $round->game_id, $round->number)
-            ->delay(now()->addSeconds((int) config('stop.reveal_seconds')));
+            ->delay(now()->addSeconds(StopRevealTiming::seconds(StopPlayer::query()->where('game_id', $round->game_id)->count())));
     }
 
     public function pressStop(string $roundId, string $userId, ?CarbonInterface $now = null) : StopRound

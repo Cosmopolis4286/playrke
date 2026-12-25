@@ -44,7 +44,7 @@ final class StopWatchdog
     /** @param array<string, int> $result */
     private function advanceStalledGames(CarbonInterface $now, array &$result) : void
     {
-        $limit = $now->copy()->subSeconds((int) config('stop.reveal_seconds') + self::SLACK_SECONDS);
+        $limit = $now->copy()->subSeconds(StopRevealTiming::max() + self::SLACK_SECONDS);
 
         // Una sola consulta: partidas en juego cuya ronda actual cerró hace más de la revisión + cortesía (antes, una por partida).
         $games = StopGame::query()->where('stop_games.status', StopGameStatus::PLAYING->value)
