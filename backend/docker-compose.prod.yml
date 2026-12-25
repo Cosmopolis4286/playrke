@@ -277,13 +277,15 @@ services:
   # Colas generales. Separado del worker del sorteo: StartBingoDrawJob ocupa su
   # worker toda la partida (sleep entre fichas) y dejaba estas colas sin procesar.
   # Los reembolsos (bingo-refunds) tienen su propio worker más abajo.
+  # --sleep=1: el cierre y el avance de rondas de Stop se programan con delay; con 3 s de espera entre sondeos de la
+  # cola `database` cada ronda se alargaba hasta ~3 s tras el 0 del reloj.
   queue:
     build:
       context: ..
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_queue
-    command: ["php", "artisan", "queue:work", "--queue=stop,default", "--sleep=3", "--tries=3", "--timeout=600", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=stop,default", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public

@@ -69,6 +69,12 @@ return [
         'hide_threshold' => (int) env('STOP_REPORTS_HIDE_THRESHOLD', 3),
     ],
 
+    // Lobby en tiempo real: ventana (s) en la que las entradas seguidas a una sala se juntan en un solo aviso final.
+    // 0 = un aviso por entrada.
+    'lobby' => [
+        'coalesce_seconds' => (int) env('STOP_LOBBY_COALESCE_SECONDS', 1),
+    ],
+
     'invitations' => [
         'max_per_game' => (int) env('STOP_MAX_INVITATIONS_PER_GAME', 20),
         'max_listed' => 20,

@@ -13,6 +13,7 @@ use App\Domains\Games\Stop\Services\StopWatchdog;
 use App\Events\Games\Stop\StopLobbyChanged;
 use App\Events\Games\Stop\StopPlayersChanged;
 use App\Http\Middleware\RoleMiddleware;
+use App\Jobs\Games\Stop\PublishStopLobbyRoom;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -41,6 +42,27 @@ class StopLobbyRealtimeTest extends TestCase
         foreach (['Nombre', 'Animal', 'Ciudad'] as $name) {
             StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
         }
+    }
+
+    #[Test]
+    public function a_burst_of_joins_is_one_immediate_notice_and_one_final_notice_with_everyone() : void
+    {
+        config(['stop.lobby.coalesce_seconds' => 1]);
+        Event::fake([StopLobbyChanged::class]);
+        [$game, $room] = $this->room('Sala llena de gente');
+        $service = app(StopGameService::class);
+
+        foreach (User::factory()->count(5)->create() as $guest) {
+            $service->join($game, (string) $guest->id);
+        }
+
+        Event::assertDispatchedTimes(StopLobbyChanged::class, 1); // el primero sale al instante
+        Queue::assertPushed(PublishStopLobbyRoom::class, 1); // los otros cuatro: un solo aviso final
+
+        (new PublishStopLobbyRoom((string) $game->id))->handle(app(\App\Domains\Games\Stop\Services\StopLobbyBroadcaster::class));
+
+        Event::assertDispatchedTimes(StopLobbyChanged::class, 2);
+        Event::assertDispatched(StopLobbyChanged::class, fn (StopLobbyChanged $e) => ($e->broadcastWith()['room']['players'] ?? null) === 6);
     }
 
     #[Test]
@@ -103,6 +125,7 @@ class StopLobbyRealtimeTest extends TestCase
     #[Test]
     public function leaving_a_waiting_room_updates_the_lobby_count_and_the_players_list() : void
     {
+        config(['stop.lobby.coalesce_seconds' => 0]); // aquí se comprueba el contenido del aviso, no la ventana de juntado
         [$game, , $host] = $this->room('Sala abierta');
         $guest = User::factory()->create();
         app(StopGameService::class)->join($game, (string) $guest->id);
@@ -136,6 +159,19 @@ class StopLobbyRealtimeTest extends TestCase
         $this->actingAs($host)->postJson(route('stop.games.start', $game->id))->assertOk();
 
         Event::assertDispatched(StopLobbyChanged::class, fn (StopLobbyChanged $e) => $e->action === 'remove' && $e->gameId === (string) $game->id && $e->room === null);
+    }
+
+    #[Test]
+    public function the_final_notice_does_nothing_if_the_room_already_started_or_closed() : void
+    {
+        config(['stop.lobby.coalesce_seconds' => 1]);
+        Event::fake([StopLobbyChanged::class]);
+        [$game] = $this->room('Sala que empieza');
+        $game->update(['status' => 'playing']);
+
+        (new PublishStopLobbyRoom((string) $game->id))->handle(app(\App\Domains\Games\Stop\Services\StopLobbyBroadcaster::class));
+
+        Event::assertNotDispatched(StopLobbyChanged::class);
     }
 
     #[Test]
@@ -176,6 +212,21 @@ class StopLobbyRealtimeTest extends TestCase
 
         $this->assertSame('cancelled', $game->refresh()->status);
         Event::assertDispatched(StopLobbyChanged::class, fn (StopLobbyChanged $e) => $e->action === 'remove' && $e->gameId === (string) $game->id);
+    }
+
+    #[Test]
+    public function with_coalescing_off_every_join_is_announced() : void
+    {
+        config(['stop.lobby.coalesce_seconds' => 0]);
+        Event::fake([StopLobbyChanged::class]);
+        [$game] = $this->room('Sin juntar');
+
+        foreach (User::factory()->count(3)->create() as $guest) {
+            app(StopGameService::class)->join($game, (string) $guest->id);
+        }
+
+        Event::assertDispatchedTimes(StopLobbyChanged::class, 3);
+        Queue::assertNotPushed(PublishStopLobbyRoom::class);
     }
 
     /** @return array{0: StopGame, 1: StopRoom, 2: User} */
