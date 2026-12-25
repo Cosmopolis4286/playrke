@@ -1,12 +1,14 @@
 import { ref } from 'vue'
 import { getEchoInstance } from '@js/plugins/echo'
-import type { Player, WsPlayerJoined, WsPlayerLeft, WsGameStarted } from '@js/types/trivia'
+import type { Player, WsPlayerJoined, WsPlayersJoined, WsPlayerLeft, WsGameStarted } from '@js/types/trivia'
 
 interface EchoDeps {
   roomId: string
   roomCode: string
   onPlayerJoined: (player: Player) => void
   onPlayerLeft: (playerId: string) => void
+  /** Entraron más jugadores de los que caben en un aviso: hay que recargar la lista completa. */
+  onPlayersOverflow?: () => void
   onGameStarted: (gameId: string) => void
 }
 
@@ -16,7 +18,7 @@ interface EchoDeps {
  * exactamente con broadcastAs() del evento PHP.
  */
 export function useTriviaRoomEcho(deps: EchoDeps) {
-  const { roomId, roomCode, onPlayerJoined, onPlayerLeft, onGameStarted } = deps
+  const { roomId, roomCode, onPlayerJoined, onPlayerLeft, onPlayersOverflow, onGameStarted } = deps
 
   const connectionStatus = ref<'connected' | 'disconnected' | 'reconnecting'>('disconnected')
   const echo = getEchoInstance()
@@ -38,6 +40,16 @@ export function useTriviaRoomEcho(deps: EchoDeps) {
             teamId: data.player.teamId ?? null,
             joinedAt: new Date().toISOString()
           })
+        })
+        .listen('.trivia.players.joined', (data: WsPlayersJoined) => {
+          data.players.forEach((p) => onPlayerJoined({
+            id: p.id,
+            name: p.name,
+            roomCode,
+            teamId: p.teamId ?? null,
+            joinedAt: new Date().toISOString()
+          }))
+          if (data.overflow > 0) onPlayersOverflow?.()
         })
         .listen('.trivia.player.left', (data: WsPlayerLeft) => {
           onPlayerLeft(data.player_id)

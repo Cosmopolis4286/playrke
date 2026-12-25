@@ -175,6 +175,12 @@ class GameEngineService implements GameEngineInterface
      */
     public function closeQuestionIfEveryoneAnswered(string $gameId, string $questionId) : bool
     {
+        // Camino barato (la gran mayoría de las respuestas): si el contador en caché dice que aún faltan, ni se decodifica
+        // el estado ni se consulta la base. Solo cuando parece completo se confirma con la consulta exacta de abajo.
+        if (TriviaAnswerCounter::surelyMissing($gameId, $questionId)) {
+            return false;
+        }
+
         $state = $this->stateRepository->getState($gameId);
 
         if (! $state || ! $state->isActive() || empty($state->playerIds)) {
@@ -198,6 +204,8 @@ class GameEngineService implements GameEngineInterface
         if (empty($activePlayerIds)) {
             return false;
         }
+
+        TriviaAnswerCounter::rememberExpectedPlayers($gameId, count($activePlayerIds));
 
         $answeredCount = $pgsql->table('trivia_answers')
             ->where('game_id', $gameId)
