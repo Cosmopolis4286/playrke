@@ -12,6 +12,7 @@ use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -193,7 +194,8 @@ final class TriviaGameController extends Controller
             $query->where('category', $category);
         }
 
-        $rooms = $query->select(
+        // Tope de salas por consulta: el lobby no se pagina y una lista enorme solo encarece la página y el cliente.
+        $rooms = $query->limit(200)->select(
             'id',
             'code',
             'title',
@@ -242,13 +244,15 @@ final class TriviaGameController extends Controller
         // minúsculas ('free_for_all'|'teams'|'duel'), no el game_mode_id crudo
         // — se resuelve vía el catálogo (MySQL, cross-conexión con trivia_rooms
         // en Postgres, igual patrón que TriviaRoom::gameModeCode()).
+        // El catálogo de modos casi no cambia: se recuerda unos minutos en vez de consultarlo en cada visita al lobby.
         $gameModeIds = collect($rooms)->pluck('game_mode_id')->filter()->unique()->values()->all();
         $gameModeCodes = empty($gameModeIds)
             ? []
-            : \App\Models\Games\Common\GameMode\GameMode::whereIn('id', $gameModeIds)
-                ->pluck('code', 'id')
-                ->map(fn ($code) => strtolower($code))
-                ->all();
+            : array_intersect_key(
+                Cache::remember('trivia:game-mode-codes', 300, fn () => \App\Models\Games\Common\GameMode\GameMode::query()
+                    ->pluck('code', 'id')->map(fn ($code) => strtolower($code))->all()),
+                array_flip(array_map('strval', $gameModeIds)),
+            );
 
         $rooms = $rooms->map(function($room) use ($currencySymbols, $participantCounts, $gameModeCodes) {
             return array_merge((array) $room, [
@@ -275,11 +279,11 @@ final class TriviaGameController extends Controller
             ->all();
 
         // ── Stats rápidas ─────────────────────────────────────────────────────
-        $stats = [
-            'waiting' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'waiting')->where($visibleToUser)->count(),
-            'playing' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'playing')->where($visibleToUser)->count(),
-            'total' => $pgsql->table('trivia_rooms')->whereNull('deleted_at')->whereIn('status', ['waiting', 'playing'])->where($visibleToUser)->count(),
-        ];
+        // Un solo recorrido con conteos condicionales (antes eran tres consultas iguales).
+        $counts = $pgsql->table('trivia_rooms')->whereNull('deleted_at')->whereIn('status', ['waiting', 'playing'])->where($visibleToUser)
+            ->selectRaw("COUNT(*) FILTER (WHERE status = 'waiting') AS waiting, COUNT(*) FILTER (WHERE status = 'playing') AS playing, COUNT(*) AS total")
+            ->first();
+        $stats = ['waiting' => (int) ($counts->waiting ?? 0), 'playing' => (int) ($counts->playing ?? 0), 'total' => (int) ($counts->total ?? 0)];
 
         return Inertia::render('Games/Trivia/Lobby', [
             'rooms' => $rooms,

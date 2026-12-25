@@ -17,7 +17,9 @@ use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\Models\StopWordVote;
 use App\Models\User;
+use App\Support\ShortCache;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Datos de Stop para el cliente (HTTP y tiempo real). Regla de privacidad:
@@ -26,6 +28,17 @@ use Carbon\CarbonInterface;
  */
 final class StopStatePresenter
 {
+    /** Olvida la revisión en caché de una ronda (p. ej. al ocultarse una respuesta por reportes). */
+    public static function forgetReveal(StopRound $round) : void
+    {
+        Cache::forget(self::revealCacheKey($round));
+    }
+
+    private static function revealCacheKey(StopRound $round) : string
+    {
+        return 'stop:reveal:' . $round->id . ':' . ($round->closed_at?->getTimestamp() ?? 0);
+    }
+
     /**
      * Revisión de una ronda cerrada: respuestas de todos con su resultado y puntos.
      *
@@ -123,38 +136,29 @@ final class StopStatePresenter
         }
 
         if ($round && $round->status === StopRoundStatus::CLOSED->value) {
-            // Una sola lectura de las respuestas de la ronda para mis respuestas, los totales y la revisión.
-            $answers = StopAnswer::query()->where('round_id', $round->id)->get();
-            $normalized = $answers->pluck('normalized')->unique()->values()->all();
-            $pending = $this->pendingWordIds($round, $locale, $normalized);
+            // Lo común a todos los jugadores se arma una vez y se comparte unos segundos (cada jugador pedía la suya al
+            // recibir el cierre: ~12 consultas × hasta 50 jugadores). Solo lo propio se consulta por jugador.
+            $common = ShortCache::remember(
+                self::revealCacheKey($round),
+                (int) config('stop.reveal_cache_seconds', 2),
+                fn () => $this->closedRoundBase($round, $room, $locale, $standings),
+            );
 
-            $snapshot['my_answers'] = (object) $answers->where('user_id', $userId)->pluck('raw', 'category_id')->all();
+            $snapshot['my_answers'] = (object) ($common['mine'][$userId] ?? []);
             // Solo los votos sobre las palabras de esta revisión (no todo el historial del jugador).
-            $wordIds = array_values($pending);
+            $wordIds = array_values($common['pending']);
             $snapshot['my_votes'] = (object) ($wordIds === [] ? [] : StopWordVote::query()
                 ->where('user_id', $userId)->whereIn('word_id', $wordIds)->pluck('vote', 'word_id')->all());
-
-            $totals = [];
-            foreach ($answers as $answer) {
-                $totals[(string) $answer->user_id] = ($totals[(string) $answer->user_id] ?? 0) + (int) $answer->points;
-            }
-            if ($round->stopped_by_user_id) {
-                $stopper = (string) $round->stopped_by_user_id;
-                $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
-            }
             // Respuestas de esta revisión que ya reporté (para no ofrecer el botón otra vez).
             $snapshot['my_reports'] = StopAnswerReport::query()->where(['round_id' => $round->id, 'reporter_id' => $userId])->pluck('answer_id')->map(fn ($id) => (string) $id)->all();
-            $snapshot['reveal'] = $this->reveal(
-                $round,
-                $totals,
-                $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null,
-                (int) $round->stop_adjustment,
-                $userId,
-                $standings,
-                $room,
-                $answers,
-                $pending,
+
+            // El texto de mis propias respuestas siempre se ve; las ajenas ya vienen enmascaradas según las reglas.
+            $reveal = $common['reveal'];
+            $reveal['answers'] = array_map(
+                fn (array $a) => $a['user_id'] === $userId ? array_merge($a, ['text' => $common['raw'][$a['id']] ?? $a['text']]) : $a,
+                $reveal['answers'],
             );
+            $snapshot['reveal'] = $reveal;
         }
 
         return $snapshot;
@@ -173,6 +177,52 @@ final class StopStatePresenter
             'position' => $p->position,
             'left' => $p->left_at !== null,
         ])->all();
+    }
+
+    /**
+     * Revisión de una ronda cerrada sin nada propio de un jugador: totales, palabras pendientes, la revisión con las
+     * respuestas ajenas ya enmascaradas, y el texto original de cada respuesta para devolver a su autor lo suyo.
+     *
+     * @param list<array<string, mixed>> $standings
+     *
+     * @return array{pending: array<string, string>, reveal: array<string, mixed>, raw: array<string, string>, mine: array<string, array<string, string>>}
+     */
+    private function closedRoundBase(StopRound $round, ?StopRoom $room, string $locale, array $standings) : array
+    {
+        // Una sola lectura de las respuestas de la ronda para mis respuestas, los totales y la revisión.
+        $answers = StopAnswer::query()->where('round_id', $round->id)->get();
+        $pending = $this->pendingWordIds($round, $locale, $answers->pluck('normalized')->unique()->values()->all());
+
+        $totals = [];
+        foreach ($answers as $answer) {
+            $totals[(string) $answer->user_id] = ($totals[(string) $answer->user_id] ?? 0) + (int) $answer->points;
+        }
+        if ($round->stopped_by_user_id) {
+            $stopper = (string) $round->stopped_by_user_id;
+            $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
+        }
+
+        $mine = [];
+        foreach ($answers as $answer) {
+            $mine[(string) $answer->user_id][(string) $answer->category_id] = $answer->raw;
+        }
+
+        return [
+            'pending' => $pending,
+            'reveal' => $this->reveal(
+                $round,
+                $totals,
+                $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null,
+                (int) $round->stop_adjustment,
+                null,
+                $standings,
+                $room,
+                $answers,
+                $pending,
+            ),
+            'raw' => $answers->mapWithKeys(fn (StopAnswer $a) => [(string) $a->id => $a->raw])->all(),
+            'mine' => $mine,
+        ];
     }
 
     private function ms(CarbonInterface $time) : int

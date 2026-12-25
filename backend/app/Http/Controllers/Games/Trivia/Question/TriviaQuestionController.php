@@ -150,7 +150,8 @@ final class TriviaQuestionController extends Controller
 
         // Filtros opcionales via querystring
         if (request('search')) {
-            $query->where('question_text', 'ilike', '%' . request('search') . '%');
+            // Los comodines que escribe el usuario (% _ \) se escapan: se busca el texto tal cual.
+            $query->where('question_text', 'ilike', '%' . addcslashes(mb_substr((string) request('search'), 0, 100), '\\%_') . '%');
         }
         if (request('category')) {
             $query->where('category', request('category'));
@@ -165,12 +166,14 @@ final class TriviaQuestionController extends Controller
         $questions = $query->paginate(20)->withQueryString();
 
         // Stats para cards
+        // Un solo recorrido con conteos condicionales (antes eran cinco consultas).
+        $counts = TriviaQuestion::query()->toBase()->selectRaw("COUNT(*) AS total, COUNT(*) FILTER (WHERE is_active) AS active, COUNT(*) FILTER (WHERE difficulty = 'easy') AS easy, COUNT(*) FILTER (WHERE difficulty = 'medium') AS medium, COUNT(*) FILTER (WHERE difficulty = 'hard') AS hard")->first();
         $stats = [
-            'total' => TriviaQuestion::count(),
-            'active' => TriviaQuestion::where('is_active', true)->count(),
-            'easy' => TriviaQuestion::where('difficulty', 'easy')->count(),
-            'medium' => TriviaQuestion::where('difficulty', 'medium')->count(),
-            'hard' => TriviaQuestion::where('difficulty', 'hard')->count(),
+            'total' => (int) ($counts->total ?? 0),
+            'active' => (int) ($counts->active ?? 0),
+            'easy' => (int) ($counts->easy ?? 0),
+            'medium' => (int) ($counts->medium ?? 0),
+            'hard' => (int) ($counts->hard ?? 0),
         ];
 
         // Categorías disponibles para filtros

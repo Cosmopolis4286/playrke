@@ -58,6 +58,11 @@ return [
         'enabled' => (bool) env('TRIVIA_BATTLE_ENABLED', false),
     ],
 
+    // Segundos que se comparten en caché los reportes globales (ranking y estadísticas: recorren todas las partidas). 0 = sin caché.
+    'reports' => [
+        'cache_seconds' => (int) env('TRIVIA_REPORTS_CACHE_SECONDS', 60),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Configuraciones de Redis
