@@ -408,6 +408,23 @@ class StopGameFlowTest extends TestCase
     }
 
     #[Test]
+    public function the_last_word_still_counts_if_it_arrives_within_the_latency_grace() : void
+    {
+        config(['stop.answer_latency_grace_ms' => 800]);
+        [, $round] = $this->startedGame();
+        [$a] = $this->users;
+        $rounds = app(StopRoundService::class);
+        $category = $round->category_ids[0];
+        $deadline = $this->t0->addSeconds(3 + 60);
+
+        $rounds->saveAnswer($round->id, (string) $a->id, $category, "{$round->letter}ala", $deadline->addMilliseconds(700));
+        $this->assertSame(1, StopAnswer::where(['round_id' => $round->id, 'user_id' => $a->id])->count());
+
+        $this->expectException(StopException::class);
+        $rounds->saveAnswer($round->id, (string) $a->id, $category, "{$round->letter}ola", $deadline->addMilliseconds(900));
+    }
+
+    #[Test]
     public function unknown_words_wait_for_review_or_are_accepted_by_policy_and_empty_text_deletes() : void
     {
         [, $round] = $this->startedGame();

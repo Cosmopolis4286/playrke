@@ -1,4 +1,4 @@
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { getEchoInstance } from '@js/plugins/echo'
 import { useServerClock } from '@js/composables/games/trivia/play/useServerClock'
 import { stopApi } from './stopApi'
@@ -54,8 +54,10 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
 
   async function refresh(): Promise<void> {
     const res = await stopApi.show<StopSnapshot & { message?: string }>(gameId)
-    if (res.ok) applySnapshot(res.data)
-    else error.value = res.data.message ?? t('err.load')
+    if (res.ok) {
+      applySnapshot(res.data)
+      if (error.value === t('err.load')) error.value = null // la conexión volvió
+    } else error.value = res.data.message ?? t('err.load')
     loading.value = false
   }
 
@@ -82,27 +84,55 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     answers.value = { ...answers.value, [categoryId]: text }
     unsaved.add(categoryId)
     clearTimeout(saveTimers[categoryId])
-    saveTimers[categoryId] = setTimeout(() => void flush(categoryId), 400)
+    // En el último segundo no se espera: la petición tarda en llegar y el servidor solo tolera unos 800 ms tras el vencimiento.
+    saveTimers[categoryId] = setTimeout(() => void flush(categoryId), remaining.value <= 1 ? 0 : 400)
   }
+
+  /** Reintentos de un guardado que falló por la red o el servidor (no por plazo vencido). */
+  const retries: Record<string, number> = {}
+  const MAX_RETRIES = 4
+  const RETRY_MS = 1500
 
   async function flush(categoryId: string): Promise<void> {
     if (!round.value) return
+    const roundId = round.value.id
     const sent = answers.value[categoryId] ?? ''
-    const res = await stopApi.answer(round.value.id, categoryId, sent)
-    // Si mientras tanto siguió escribiendo, sigue pendiente (el siguiente guardado lo enviará).
-    if ((answers.value[categoryId] ?? '') === sent) unsaved.delete(categoryId)
-    if (!res.ok && res.status !== 409) error.value = res.data.message ?? t('err.save')
+    const res = await stopApi.answer(roundId, categoryId, sent)
+    const current = round.value?.id === roundId && (answers.value[categoryId] ?? '') === sent
+    // 409 = fuera de plazo: reintentar no sirve. Con otro fallo el texto sigue pendiente y se reintenta.
+    if (res.ok || res.status === 409) {
+      if (current) unsaved.delete(categoryId)
+      delete retries[categoryId]
+    } else if (current && (retries[categoryId] = (retries[categoryId] ?? 0) + 1) <= MAX_RETRIES) {
+      clearTimeout(saveTimers[categoryId])
+      saveTimers[categoryId] = setTimeout(() => void flush(categoryId), RETRY_MS)
+    }
+    if (!res.ok && res.status !== 409 && res.status !== 0) error.value = res.data.message ?? t('err.save')
   }
+
+  /** Envía ya todo lo pendiente (al salir de una casilla o al agotarse el tiempo). */
+  function flushPending(): void {
+    for (const id of [...unsaved]) {
+      clearTimeout(saveTimers[id])
+      void flush(id)
+    }
+  }
+
+  // Al quedar un segundo se envía lo escrito sin esperar al retraso de 400 ms.
+  watch(remaining, (seconds) => { if (round.value && round.value.status !== 'closed' && seconds <= 1) flushPending() })
 
   /** Antes de ¡STOP! se envían las respuestas pendientes para no perder la última palabra. */
   async function pressStop(): Promise<void> {
     if (!round.value || stopping.value) return
     stopping.value = true
     error.value = null
-    await Promise.all(Object.keys(saveTimers).map((id) => { clearTimeout(saveTimers[id]); return flush(id) }))
-    const res = await stopApi.stop(round.value.id)
-    if (!res.ok) error.value = res.data.message ?? t('err.stop')
-    stopping.value = false
+    try {
+      await Promise.all(Object.keys(saveTimers).map((id) => { clearTimeout(saveTimers[id]); return flush(id) }))
+      const res = await stopApi.stop(round.value.id)
+      if (!res.ok) error.value = res.data.message ?? t('err.stop')
+    } finally {
+      stopping.value = false
+    }
   }
 
   /** Vota una palabra desconocida; no cambia los puntos de la ronda, enseña al diccionario. */
@@ -206,6 +236,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     listen()
     // Red de seguridad: si se perdió un evento, se resincroniza cada 15 s.
     scheduleResync()
+    document.addEventListener('visibilitychange', onVisible)
   })
   let resync: ReturnType<typeof setTimeout> | null = null
 
@@ -222,9 +253,17 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
    */
   function scheduleResync(): void {
     resync = setTimeout(async () => {
-      await refresh()
-      scheduleResync()
+      try {
+        await refresh()
+      } finally {
+        scheduleResync() // un fallo puntual no debe apagar la red de seguridad
+      }
     }, nextResyncMs())
+  }
+
+  /** Al volver a la pestaña (o desbloquear el móvil) el socket pudo perder avisos: se pide el estado ya. */
+  function onVisible(): void {
+    if (document.visibilityState === 'visible') void refresh()
   }
 
   function nextResyncMs(): number {
@@ -238,11 +277,12 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   }
 
   onUnmounted(() => {
+    document.removeEventListener('visibilitychange', onVisible)
     if (resync) clearTimeout(resync)
     if (revealTimer) clearTimeout(revealTimer)
     Object.values(saveTimers).forEach(clearTimeout)
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, pressStop, start, refresh }
+  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
 }
