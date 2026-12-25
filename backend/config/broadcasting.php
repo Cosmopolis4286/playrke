@@ -49,6 +49,9 @@ return [
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                // Sin tope, un Reverb colgado (no caído) dejaba la petición esperando ~30 s (p. ej. ¡STOP! de Stop).
+                'timeout' => (float) env('REVERB_BROADCAST_TIMEOUT', 5),
+                'connect_timeout' => (float) env('REVERB_BROADCAST_CONNECT_TIMEOUT', 2),
             ],
         ],
 
