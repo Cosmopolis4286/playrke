@@ -8,9 +8,14 @@ function headers(): Record<string, string> {
 }
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<StopApiResult<T>> {
-  const res = await fetch(url, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) })
-  const data = await res.json().catch(() => ({ success: false })) as T
-  return { ok: res.ok, status: res.status, data }
+  try {
+    const res = await fetch(url, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) })
+    const data = await res.json().catch(() => ({ success: false })) as T
+    return { ok: res.ok, status: res.status, data }
+  } catch {
+    // Sin red: no se lanza, se devuelve un resultado fallido (status 0) para que el llamador reintente o avise.
+    return { ok: false, status: 0, data: { success: false } as T }
+  }
 }
 
 type Msg = { success: boolean; message?: string }

@@ -58,6 +58,7 @@ describe('useStopGame', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW + 5_000) // el reloj local coincide con el del servidor en el snapshot
+    unmounted.forEach((fn) => fn()) // desmonta los juegos de la prueba anterior: quita sus oyentes del documento
     mounted.length = 0
     unmounted.length = 0
     Object.keys(handlers).forEach((k) => delete handlers[k])
@@ -269,6 +270,87 @@ describe('useStopGame', () => {
     await g.reportAnswer('a3', 'other')
     expect(g.reported.value.a3).toBeUndefined()
     expect(g.error.value).toBe('no')
+  })
+
+  it('si ¡STOP! falla por la red el botón se libera para reintentar', async () => {
+    api.stop.mockRejectedValue(new Error('network'))
+    const g = await mountGame()
+
+    await expect(g.pressStop()).rejects.toThrow('network')
+    expect(g.stopping.value).toBe(false)
+  })
+
+  it('un guardado fallido sigue pendiente, se reintenta y un resync no pisa el texto', async () => {
+    api.answer.mockResolvedValueOnce({ ok: false, status: 0, data: { success: false } })
+    const g = await mountGame()
+
+    g.setAnswer('c2', 'rojo')
+    await vi.advanceTimersByTimeAsync(401)
+    expect(api.answer).toHaveBeenCalledTimes(1)
+
+    await g.refresh() // el servidor aún no tiene "rojo": no debe borrarlo del campo
+    expect(g.answers.value.c2).toBe('rojo')
+
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(api.answer).toHaveBeenCalledTimes(2)
+    expect(api.answer).toHaveBeenLastCalledWith('r1', 'c2', 'rojo')
+  })
+
+  it('un guardado fuera de plazo (409) no se reintenta', async () => {
+    api.answer.mockResolvedValue({ ok: false, status: 409, data: { success: false } })
+    const g = await mountGame()
+
+    g.setAnswer('c2', 'rojo')
+    await vi.advanceTimersByTimeAsync(401)
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(api.answer).toHaveBeenCalledTimes(1)
+    expect(g.error.value).toBeNull()
+  })
+
+  it('en el último segundo guarda al instante y al perder el foco envía lo pendiente', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ round: round({ ends_at_ms: NOW + 5_800 }) }) })
+    const g = await mountGame()
+
+    // Quedan ~0,8 s: sin esperar los 400 ms de costumbre.
+    g.setAnswer('c2', 'rojo')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(api.answer).toHaveBeenCalledWith('r1', 'c2', 'rojo')
+  })
+
+  it('al perder el foco se envía lo pendiente sin esperar', async () => {
+    const g = await mountGame()
+
+    g.setAnswer('c2', 'rojo')
+    g.flushPending()
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(api.answer).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(api.answer).toHaveBeenCalledTimes(1) // el temporizador de 400 ms ya no repite el envío
+  })
+
+  it('un fallo de red en el resync no lo apaga: sigue consultando', async () => {
+    const g = await mountGame()
+    api.show.mockResolvedValueOnce({ ok: false, status: 0, data: { success: false } })
+
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(api.show.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(g.error.value).toBe('No se pudo cargar la partida.')
+
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(api.show.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(g.error.value).toBeNull() // al volver la conexión el aviso desaparece
+  })
+
+  it('al volver a la pestaña pide el estado al instante', async () => {
+    await mountGame()
+    const calls = api.show.mock.calls.length
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(api.show.mock.calls.length).toBe(calls + 1)
   })
 
   it('la revancha llega por aviso y por el estado de la partida terminada', async () => {

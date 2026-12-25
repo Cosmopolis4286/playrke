@@ -34,6 +34,10 @@ return [
     // Segundos que se muestra la revisión de una ronda antes de pasar a la siguiente.
     'reveal_seconds' => (int) env('STOP_REVEAL_SECONDS', 8),
 
+    // Milisegundos extra tras el vencimiento en los que aún se acepta una respuesta ya enviada (latencia de red). Máximo 900:
+    // el cierre de la ronda se programa 1 s después del vencimiento.
+    'answer_latency_grace_ms' => (int) env('STOP_ANSWER_LATENCY_GRACE_MS', 800),
+
     // Segundos de cuenta regresiva antes de que corra el reloj de la ronda.
     'countdown_seconds' => (int) env('STOP_COUNTDOWN_SECONDS', 3),
 

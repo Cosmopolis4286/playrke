@@ -186,8 +186,11 @@ function medal(position: number | null): string {
         <p v-if="g.countdown.value > 0" class="mt-3 text-center text-3xl font-black" role="status">
           {{ t('play.getReady', { n: g.countdown.value }) }}
         </p>
-        <p v-else-if="g.round.value.status === 'stopped'" class="mt-3 text-center text-lg font-bold text-red-300" role="status">
+        <p v-else-if="g.round.value.status === 'stopped' && g.remaining.value > 0" class="mt-3 text-center text-lg font-bold text-red-300" role="status">
           {{ t('play.stopped') }}
+        </p>
+        <p v-else-if="g.round.value.status !== 'closed' && g.remaining.value === 0" class="mt-3 text-center text-lg font-bold text-amber-300" role="status">
+          {{ t('play.calculating') }}
         </p>
       </StopPanel>
 
@@ -207,6 +210,7 @@ function medal(position: number | null): string {
               spellcheck="false"
               class="w-full rounded-lg border-2 bg-white p-3 text-lg disabled:bg-white/40"
               @input="g.setAnswer(c.id, ($event.target as HTMLInputElement).value)"
+              @blur="g.flushPending"
             >
           </label>
           <button

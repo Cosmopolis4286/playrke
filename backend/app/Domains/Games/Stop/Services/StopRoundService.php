@@ -197,7 +197,7 @@ final class StopRoundService
             if (! in_array($categoryId, array_map('strval', $round->category_ids), true)) {
                 throw StopException::categoryNotInRound();
             }
-            if (! $this->isAccepting($round, $now)) {
+            if (! $this->isAccepting($round, $now, $this->latencyGrace())) {
                 throw StopException::roundNotAccepting();
             }
 
@@ -343,17 +343,26 @@ final class StopRoundService
     }
 
     /** Las respuestas se aceptan entre el fin de la cuenta regresiva y el vencimiento (o el margen tras STOP). */
-    private function isAccepting(StopRound $round, CarbonInterface $now) : bool
+    private function isAccepting(StopRound $round, CarbonInterface $now, int $graceMs = 0) : bool
     {
         if ($now->lt($round->started_at)) {
             return false;
         }
 
         return match ($round->status) {
-            StopRoundStatus::OPEN->value => $now->lte($round->ends_at),
-            StopRoundStatus::STOPPED->value => $now->lte($round->grace_ends_at),
+            StopRoundStatus::OPEN->value => $now->lte($round->ends_at->copy()->addMilliseconds($graceMs)),
+            StopRoundStatus::STOPPED->value => $now->lte($round->grace_ends_at->copy()->addMilliseconds($graceMs)),
             default => false,
         };
+    }
+
+    /**
+     * Tolerancia (ms) para que llegue la última palabra escrita justo al vencer el reloj: la petición sale del móvil antes
+     * del plazo pero llega después. Debe quedar por debajo del retraso con el que se programa el cierre (1 s).
+     */
+    private function latencyGrace() : int
+    {
+        return max(0, min(900, (int) config('stop.answer_latency_grace_ms')));
     }
 
     /** @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int, already_closed: bool} */
