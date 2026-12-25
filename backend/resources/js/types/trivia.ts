@@ -175,15 +175,6 @@ export interface WsQuestionSent {
   server_timestamp: number  // ms epoch — para compensar latencia de red en el timer
 }
 
-export interface WsAnswerResult {
-  game_id: string
-  question_id: string
-  is_correct: boolean
-  points_earned: number
-  correct_option_index: number
-  current_score: number
-}
-
 export interface WsGameFinished {
   game_id: string
   leaderboard: Array<{ player_id: string; name: string; score: number; position: number }>

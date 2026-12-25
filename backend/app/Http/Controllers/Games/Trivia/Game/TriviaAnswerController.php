@@ -8,8 +8,8 @@ use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
-use App\Domains\Games\Trivia\Services\TriviaClientContext;
 use App\Domains\Games\Trivia\Services\TriviaBattleService;
+use App\Domains\Games\Trivia\Services\TriviaClientContext;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
 use App\Enums\Games\Common\GameSlug;
@@ -44,6 +44,53 @@ final class TriviaAnswerController extends Controller
         private readonly TriviaPowerUpService $powerUps,
         private readonly TriviaBattleService $battle,
     ) {
+    }
+
+    /**
+     * Resultado propio de la pregunta recién cerrada. Cada cliente lo pide al recibir el cierre (con un pequeño desfase):
+     * emitirlo jugador por jugador eran hasta 1000 envíos seguidos por pregunta en un solo job.
+     * Solo sirve la pregunta activa ya cerrada: antes del cierre revelaría la respuesta correcta.
+     */
+    public function result(Request $request, string $gameId) : JsonResponse
+    {
+        $request->validate(['question_id' => ['required', 'string', 'max:40']]);
+
+        $gameState = $this->stateRepository->getState($gameId);
+        $userId = (string) Auth::id();
+        $pgsql = DB::connection('pgsql_trivia');
+
+        $enrolled = $gameState && $pgsql->table('trivia_participants')
+            ->where('room_id', $gameState->roomId)->where('user_id', $userId)
+            ->whereNull('deleted_at')->whereIn('status', ['registered', 'confirmed', 'playing', 'eliminated', 'winner'])
+            ->exists();
+        if (! $enrolled) {
+            return response()->json(['success' => false, 'message' => 'Partida no encontrada.'], 404);
+        }
+
+        $questionId = (string) $request->input('question_id');
+        $question = $this->stateRepository->getCurrentQuestion($gameId);
+        $activeId = (string) ($question['question_id'] ?? $question['id'] ?? '');
+        if (! $question || $questionId !== $activeId) {
+            return response()->json(['success' => false, 'message' => 'Pregunta no disponible.'], 410);
+        }
+        if (empty($question['closed_at_ms'])) {
+            return response()->json(['success' => false, 'message' => 'La pregunta sigue abierta.'], 425);
+        }
+
+        $answer = $pgsql->table('trivia_answers')
+            ->where('game_id', $gameId)->where('player_id', $userId)->where('question_id', $questionId)
+            ->whereNull('deleted_at')->first(['is_correct', 'points_earned']);
+        $score = (int) $pgsql->table('trivia_scores')->where('game_id', $gameId)->where('player_id', $userId)->value('final_score');
+
+        return response()->json([
+            'success' => true,
+            'question_id' => $questionId,
+            'answered' => $answer !== null,
+            'is_correct' => (bool) ($answer->is_correct ?? false),
+            'points_earned' => (int) ($answer->points_earned ?? 0),
+            'correct_option_index' => (int) ($question['correct_answer'] ?? $question['correct_option_index'] ?? 0),
+            'current_score' => $score,
+        ]);
     }
 
     public function store(Request $request, string $gameId) : JsonResponse
@@ -291,7 +338,7 @@ final class TriviaAnswerController extends Controller
         // El resultado (acierto, puntos, respuesta correcta) NO se devuelve aquí:
         // revelarlo antes de cerrar la pregunta permitiría pasarle la respuesta
         // a quien aún no responde. Cada jugador recibe su resultado por su
-        // canal privado al cerrarse la pregunta (BroadcastTriviaQuestionResults).
+        // pedirlo al cerrarse la pregunta (GET .../my-result).
 
         // ── 9. Cierre anticipado: todos respondieron → revelación ─────────────
         // closeQuestion() anuncia la respuesta correcta a la sala y programa la

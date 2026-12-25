@@ -9,11 +9,9 @@ use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
-use App\Events\Games\Trivia\TriviaAnswerResult;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Http\Middleware\RoleMiddleware;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
-use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -79,6 +77,20 @@ class TriviaQuestionLifecycleTest extends TestCase
         }
 
         $this->gameId = app(StartGameAction::class)->execute((string) $this->room->id, null, [])->gameId;
+    }
+
+    public function test_a_player_who_did_not_answer_gets_an_empty_result_and_a_stranger_gets_nothing() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        app(GameEngineInterface::class)->closeQuestion($this->gameId, $questionId, 'timeout');
+
+        $this->myResult($this->players[1], $questionId)->assertOk()
+            ->assertJsonPath('answered', false)->assertJsonPath('points_earned', 0)->assertJsonPath('correct_option_index', 2);
+
+        $stranger = User::factory()->create();
+        $this->myResult($stranger, $questionId)->assertNotFound();
+        // Otra pregunta distinta de la activa tampoco se sirve.
+        $this->myResult($this->players[0], 'otra-pregunta')->assertStatus(410);
     }
 
     public function test_advance_phase_sends_the_next_question_after_reveal() : void
@@ -162,23 +174,22 @@ class TriviaQuestionLifecycleTest extends TestCase
 
     public function test_each_player_gets_their_own_result_only_when_the_question_closes() : void
     {
-        Event::fake([TriviaAnswerResult::class]);
         $questionId = (string) $this->currentQuestion()['question_id'];
 
         usleep(350_000);
         $this->answer($this->players[0], $questionId, 2)->assertOk();
+
+        // Con la pregunta abierta el resultado no se sirve: revelaría la respuesta correcta.
+        $this->myResult($this->players[0], $questionId)->assertStatus(425)->assertJsonMissingPath('correct_option_index');
+
+        // Al responder el último, la pregunta se cierra sola.
         $this->answer($this->players[1], $questionId, 1)->assertOk();
 
-        // Responder no emite el resultado: se envía en el cierre.
-        Event::assertNotDispatched(TriviaAnswerResult::class);
-
-        (new BroadcastTriviaQuestionResults($this->gameId, $questionId, 2))->handle();
-
-        Event::assertDispatchedTimes(TriviaAnswerResult::class, 2);
-        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[0]->id
-            && $e->isCorrect && $e->pointsEarned > 0 && $e->currentScore === $e->pointsEarned && $e->correctOptionIndex === 2);
-        Event::assertDispatched(TriviaAnswerResult::class, fn (TriviaAnswerResult $e) => $e->playerId === (string) $this->players[1]->id
-            && ! $e->isCorrect && $e->pointsEarned === 0);
+        $this->myResult($this->players[0], $questionId)->assertOk()
+            ->assertJsonPath('answered', true)->assertJsonPath('is_correct', true)->assertJsonPath('correct_option_index', 2)
+            ->assertJson(fn ($json) => $json->where('points_earned', fn ($p) => $p > 0)->where('current_score', fn ($s) => $s > 0)->etc());
+        $this->myResult($this->players[1], $questionId)->assertOk()
+            ->assertJsonPath('is_correct', false)->assertJsonPath('points_earned', 0);
     }
 
     public function test_fifty_fifty_is_applied_once_per_question_and_repeating_it_costs_nothing() : void
@@ -257,8 +268,6 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertSame($questionId, (string) $this->currentQuestion()['question_id']);
         Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_ADVANCE
             && $job->questionId === $questionId);
-        Queue::assertPushed(BroadcastTriviaQuestionResults::class, fn ($job) => $job->questionId === $questionId
-            && $job->correctOptionIndex === 2);
     }
 
     public function test_only_registered_players_can_subscribe_to_the_live_channels() : void
@@ -454,6 +463,11 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertNotNull($current);
 
         return $current;
+    }
+
+    private function myResult(User $player, string $questionId)
+    {
+        return $this->actingAs($player)->getJson(route('trivia-games.game.my-result', $this->gameId) . '?question_id=' . $questionId);
     }
 
     private function runJob(AdvanceTriviaQuestion $job) : void
