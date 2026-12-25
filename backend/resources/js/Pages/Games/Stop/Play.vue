@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { useStopGame } from '@js/composables/games/stop/useStopGame'
 import { stopApi } from '@js/composables/games/stop/stopApi'
@@ -37,6 +37,23 @@ async function invite(): Promise<void> {
   if (res.ok) inviteName.value = ''
 }
 
+/** Casillas de la ronda: al empezar a escribir se enfoca la primera vacía y Enter pasa a la siguiente (la última pulsa ¡STOP! si puede). */
+const inputs = ref<HTMLInputElement[]>([])
+function setInput(el: unknown, index: number): void {
+  if (el instanceof HTMLInputElement) inputs.value[index] = el
+}
+watch(() => g.writing.value, async (writing) => {
+  if (!writing || iLeft.value) return
+  await nextTick()
+  const empty = (g.round.value?.categories ?? []).findIndex((c) => !(g.answers.value[c.id] ?? '').trim())
+  inputs.value[Math.max(0, empty)]?.focus()
+})
+function onEnter(index: number): void {
+  const next = inputs.value[index + 1]
+  if (next) next.focus()
+  else if (g.allFilled.value && g.stopReady.value && g.round.value?.status !== 'stopped' && !g.stopping.value) void g.pressStop()
+}
+
 const REPORT_REASONS = ['offensive', 'spam', 'other'] as const
 const reportingId = ref<string | null>(null)
 
@@ -55,8 +72,11 @@ const STATUS_TONE: Record<string, string> = {
   valid: 'text-green-300', invalid: 'text-red-300', pending_review: 'text-amber-300', pending: 'text-amber-300'
 }
 
+/** Mi respuesta primero, luego por puntos (las que más suman arriba) y por nombre. */
 function answersFor(categoryId: string) {
-  return (g.reveal.value?.answers ?? []).filter((a) => a.category_id === categoryId)
+  return (g.reveal.value?.answers ?? [])
+    .filter((a) => a.category_id === categoryId)
+    .sort((a, b) => Number(b.user_id === props.userId) - Number(a.user_id === props.userId) || b.points - a.points || a.user_name.localeCompare(b.user_name))
 }
 function medal(position: number | null): string {
   return position !== null && position >= 1 && position <= 3 ? medals[position - 1] : `${position ?? '·'}.`
@@ -68,6 +88,9 @@ function medal(position: number | null): string {
   <StopPage width="medium" :home-label="t('home')">
     <p v-if="g.error.value" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ g.error.value }}
+    </p>
+    <p v-if="!g.connected.value" role="status" class="rounded-lg border-2 border-amber-400 bg-amber-500/20 p-3 text-center text-amber-100">
+      {{ t('play.offline') }}
     </p>
     <p v-if="g.loading.value" class="text-center text-lg">
       {{ t('play.loading') }}
@@ -174,7 +197,7 @@ function medal(position: number | null): string {
               {{ t('play.letter') }}
             </h1>
           </div>
-          <span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]" :aria-label="t('play.letterOfRound')">{{ g.round.value.letter }}</span>
+          <span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]" role="img" :aria-label="`${t('play.letterOfRound')}: ${g.round.value.letter}`">{{ g.round.value.letter }}</span>
         </div>
         <StopTimer
           v-if="g.round.value.status !== 'closed' && g.countdown.value === 0"
@@ -199,11 +222,13 @@ function medal(position: number | null): string {
           {{ t('play.youLeft') }}
         </p>
         <div class="flex flex-col gap-3">
-          <label v-for="c in g.round.value.categories" :key="c.id" class="flex flex-col gap-1">
+          <label v-for="(c, index) in g.round.value.categories" :key="c.id" class="flex flex-col gap-1">
             <span class="font-bold">{{ c.name }}<small v-if="showSpanishHelp && c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-amber-100/70">({{ c.name_es }})</small></span>
             <input
+              :ref="(el) => setInput(el, index)"
               :value="g.answers.value[c.id] ?? ''"
               :disabled="!g.writing.value || iLeft"
+              :enterkeyhint="index < g.round.value.categories.length - 1 ? 'next' : 'go'"
               maxlength="80"
               autocomplete="off"
               autocapitalize="off"
@@ -211,6 +236,7 @@ function medal(position: number | null): string {
               class="w-full rounded-lg border-2 bg-white p-3 text-lg disabled:bg-white/40"
               @input="g.setAnswer(c.id, ($event.target as HTMLInputElement).value)"
               @blur="g.flushPending"
+              @keydown.enter.prevent="onEnter(index)"
             >
           </label>
           <button
@@ -248,7 +274,12 @@ function medal(position: number | null): string {
             {{ c.name }}
           </h2>
           <ul class="flex flex-col gap-2">
-            <li v-for="a in answersFor(c.id)" :key="a.user_id" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/5 p-2">
+            <li
+              v-for="a in answersFor(c.id)"
+              :key="a.user_id"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg p-2"
+              :class="a.user_id === userId ? 'bg-amber-400/15 ring-1 ring-amber-300/60' : 'bg-white/5'"
+            >
               <span>
                 <strong>{{ a.user_name }}:</strong> {{ a.text }}<em v-if="showSpanishHelp && a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()" class="text-amber-100/80"> = {{ a.translation_es }}</em>
                 <small class="ml-1" :class="STATUS_TONE[a.status]">{{ t(`play.status.${a.status}`) }}</small>
@@ -316,8 +347,8 @@ function medal(position: number | null): string {
               <span>{{ s.name }}</span><strong>{{ s.total_score }}</strong>
             </li>
           </ol>
-          <p class="mt-2 text-sm text-amber-100/70">
-            {{ t('play.nextRound') }}
+          <p class="mt-2 text-sm text-amber-100/70" role="status">
+            {{ g.nextIn.value > 0 ? t(g.reveal.value.is_last_round ? 'play.finalIn' : 'play.nextRoundIn', { n: g.nextIn.value }) : t('play.nextRound') }}
           </p>
         </StopPanel>
       </template>

@@ -17,6 +17,11 @@ class StopGame extends BaseModel
 
     protected $table = 'stop_games';
 
+    public function hasPlayer(string $userId) : bool
+    {
+        return StopPlayer::query()->where(['game_id' => $this->id, 'user_id' => $userId])->exists();
+    }
+
     /** Id de la revancha mientras siga esperando jugadores; null si no hay, ya empezó o se canceló. */
     public function openRematchId() : ?string
     {

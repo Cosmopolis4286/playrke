@@ -40,7 +40,7 @@ final class StopGameController extends Controller
         $game = StopGame::query()->findOrFail($gameId);
         $room = StopRoom::query()->findOrFail($game->room_id);
         if ((string) $room->host_id !== (string) Auth::id()) {
-            throw StopException::notHost();
+            throw StopException::notHostFor($game->hasPlayer((string) Auth::id()));
         }
 
         $this->games->cancel($game);
@@ -151,7 +151,7 @@ final class StopGameController extends Controller
         $game = StopGame::query()->findOrFail($gameId);
         $room = StopRoom::query()->findOrFail($game->room_id);
         if ((string) $room->host_id !== (string) Auth::id()) {
-            throw StopException::notHost();
+            throw StopException::notHostFor($game->hasPlayer((string) Auth::id()));
         }
 
         $round = $this->runner->start($game);

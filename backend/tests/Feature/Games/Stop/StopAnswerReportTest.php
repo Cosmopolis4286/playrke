@@ -122,7 +122,7 @@ class StopAnswerReportTest extends TestCase
     {
         $url = route('stop.answers.report', $this->answer->id);
 
-        $this->actingAs($this->outsider)->postJson($url, ['reason' => 'offensive'])->assertStatus(403)->assertJson(['error_code' => 'STOP_NOT_IN_GAME']);
+        $this->actingAs($this->outsider)->postJson($url, ['reason' => 'offensive'])->assertStatus(404)->assertJson(['error_code' => 'STOP_NOT_IN_GAME']);
         $this->actingAs($this->author)->postJson($url, ['reason' => 'offensive'])->assertStatus(422)->assertJson(['error_code' => 'STOP_CANNOT_REPORT']);
         $this->actingAs($this->players[0])->postJson($url, ['reason' => 'because'])->assertStatus(422);
         $this->actingAs($this->players[0])->postJson($url)->assertStatus(422);

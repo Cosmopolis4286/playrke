@@ -39,12 +39,13 @@ final class StopStatePresenter
      *
      * @return array<string, mixed>
      */
-    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment, ?string $viewerId = null, ?array $standings = null, ?string $locale = null, $answers = null, ?array $pending = null) : array
+    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment, ?string $viewerId = null, ?array $standings = null, ?StopRoom $room = null, $answers = null, ?array $pending = null) : array
     {
         $standings ??= $this->standings((string) $round->game_id);
         $names = array_column($standings, 'name', 'user_id');
         // La traducción al español acompaña a las palabras en inglés; en salas en español no aplica.
-        $locale ??= $this->roomLocale($round);
+        $room ??= StopRoom::query()->whereIn('id', StopGame::query()->where('id', $round->game_id)->select('room_id'))->first();
+        $locale = $room ? ((string) $room->locale ?: 'en') : 'en';
         $answers ??= StopAnswer::query()->where('round_id', $round->id)->get();
         $normalized = $answers->pluck('normalized')->unique()->values()->all();
         $translations = $locale === 'en' ? $this->translations($round, $normalized) : [];
@@ -55,6 +56,9 @@ final class StopStatePresenter
             'round' => $this->round($round, $locale),
             'stopper_id' => $stopperId,
             'stop_adjustment' => $stopAdjustment,
+            // Cuándo termina la revisión (crece con los jugadores) y si tras ella viene el resultado final, para la cuenta atrás.
+            'next_round_at_ms' => $round->closed_at ? $this->ms($round->closed_at->copy()->addSeconds(StopRevealTiming::seconds(count($standings)))) : null,
+            'is_last_round' => $room ? $round->number >= (int) $room->rounds_count : false,
             'round_totals' => $roundTotals,
             'standings' => $standings,
             'answers' => $answers->map(fn (StopAnswer $a) => [
@@ -147,7 +151,7 @@ final class StopStatePresenter
                 (int) $round->stop_adjustment,
                 $userId,
                 $standings,
-                $locale,
+                $room,
                 $answers,
                 $pending,
             );
