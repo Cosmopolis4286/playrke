@@ -42,6 +42,23 @@ export interface AnswerAccepted {
   is_late?: boolean
 }
 
+/** Resultado propio de la pregunta recién cerrada (GET my-result). */
+export interface MyResultResponse {
+  success: boolean
+  answered?: boolean
+  is_correct?: boolean
+  points_earned?: number
+  correct_option_index?: number
+  current_score?: number
+  question_id?: string
+}
+
+async function getJson<T>(url: string): Promise<ApiResult<T>> {
+  const res = await fetch(url, { headers: headers(), credentials: 'same-origin' })
+  const data = await res.json().catch(() => ({ success: false })) as T
+  return { ok: res.ok, status: res.status, data }
+}
+
 /** Endpoints del juego en vivo de Trivia. */
 export const triviaPlayApi = {
   submitAnswer(gameId: string, questionId: string, optionIndex: number, responseTimeMs: number) {
@@ -53,6 +70,10 @@ export const triviaPlayApi = {
       // Tipo de conexión que expone el navegador (no todos lo hacen); el servidor solo guarda valores conocidos.
       network_type: connectionType()
     })
+  },
+
+  getMyResult(gameId: string, questionId: string) {
+    return getJson<MyResultResponse>(`${getRoute('gameMyResult', { gameId })}?question_id=${encodeURIComponent(questionId)}`)
   },
 
   usePowerUp(gameId: string, type: PowerUpType) {

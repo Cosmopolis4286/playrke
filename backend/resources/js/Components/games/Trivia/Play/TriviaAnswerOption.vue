@@ -69,7 +69,7 @@ const resultIcon = computed(() => (props.state === 'correct' ? '✓' : props.sta
 
     <span v-if="share !== null" class="mx-6 mt-1 block h-1 overflow-hidden rounded-full bg-white/5" aria-hidden="true">
       <span
-        class="block h-full rounded-full transition-[width] duration-700"
+        class="block h-full rounded-full transition-[width] duration-700 motion-reduce:transition-none"
         :style="{ width: `${share}%`, backgroundColor: state === 'correct' ? '#22c55e' : accent }"
       />
     </span>

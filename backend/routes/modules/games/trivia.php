@@ -71,6 +71,9 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     // Enviar respuesta durante una partida activa
     Route::post('/game/{gameId}/answer', [TriviaAnswerController::class, 'store'])->middleware('throttle:trivia-answer')->name('game.answer');
 
+    // Resultado propio de la pregunta recién cerrada (acierto, puntos, puntaje): cada cliente lo pide al recibir el cierre.
+    Route::get('/game/{gameId}/my-result', [TriviaAnswerController::class, 'result'])->middleware('throttle:trivia-result')->name('game.my-result');
+
     // Consumir un power-up durante una partida activa
     Route::post('/game/{gameId}/power-up', [TriviaPowerUpController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.power-up');
 

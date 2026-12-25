@@ -12,7 +12,6 @@ use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\TriviaGameWatchdog;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
-use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
@@ -104,11 +103,11 @@ class TriviaGameWatchdogTest extends TestCase
 
     public function test_the_cycle_jobs_can_use_their_own_queue() : void
     {
-        $this->assertNull((new AdvanceTriviaQuestion($this->gameId, '1'))->queue);
-
-        config(['trivia.queue' => 'trivia']);
-
+        // Por defecto el ciclo de preguntas va a su propia cola; vaciar TRIVIA_QUEUE lo devuelve a la general.
         $this->assertSame('trivia', (new AdvanceTriviaQuestion($this->gameId, '1'))->queue);
-        $this->assertSame('trivia', (new BroadcastTriviaQuestionResults($this->gameId, '1', 0))->queue);
+
+        config(['trivia.queue' => null]);
+
+        $this->assertNull((new AdvanceTriviaQuestion($this->gameId, '1'))->queue);
     }
 }

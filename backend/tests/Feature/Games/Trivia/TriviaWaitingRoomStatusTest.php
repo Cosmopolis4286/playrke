@@ -83,6 +83,9 @@ class TriviaWaitingRoomStatusTest extends TestCase
             ->assertOk()
             ->assertJsonPath('status', 'playing')
             ->assertJsonPath('gameId', (string) $game->id)
+            ->assertJsonMissingPath('players'); // la lista solo viaja si se pide
+        $this->actingAs($player)->getJson("/trivia/room/{$room->code}/state?players=1")
+            ->assertOk()
             ->assertJsonPath('players.0.id', (string) $player->id);
 
         $this->actingAs($outsider)->getJson("/trivia/room/{$room->code}/state")

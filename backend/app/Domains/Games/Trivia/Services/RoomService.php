@@ -11,7 +11,6 @@ use App\Domains\Games\Trivia\Enums\TriviaRuleset;
 use App\Domains\Games\Trivia\Exceptions\Room\TriviaRoomException;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Models\TriviaTeam;
-use App\Events\Games\Trivia\TriviaPlayerJoined;
 use App\Events\Games\Trivia\TriviaPlayerLeft;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
@@ -275,14 +274,15 @@ class RoomService implements RoomServiceInterface
         }
 
         // Broadcast del nuevo evento (best-effort)
+        // Las entradas seguidas se juntan en un solo aviso (ver TriviaJoinBroadcaster).
         try {
-            broadcast(new TriviaPlayerJoined(
-                roomId: $roomId,
-                playerId: $playerId,
-                playerName: $player->nickname,
-                currentPlayerCount: $updatedRoom->currentPlayers,
-                teamId: $playerData['team_id'] ?? null,
-            ));
+            app(TriviaJoinBroadcaster::class)->announce(
+                $roomId,
+                $playerId,
+                $player->nickname,
+                $updatedRoom->currentPlayers,
+                $playerData['team_id'] ?? null,
+            );
         } catch (Throwable) {
         }
 
@@ -294,6 +294,7 @@ class RoomService implements RoomServiceInterface
      */
     public function leaveRoom(string $roomId, string $playerId) : void
     {
+        TriviaRoomAccess::forget($playerId, $roomId);
         // Persistir primero la salida: Redis es una proyección en tiempo real,
         // no la fuente de verdad para decidir si el participante sigue inscrito.
         $roomStatus = null;

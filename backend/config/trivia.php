@@ -5,6 +5,11 @@
  */
 
 return [
+    // Cola de los jobs del ciclo de pregunta (cierre por tiempo y avance). Por defecto `trivia`: una cola propia evita
+    // que un atraso de otros jobs retrase las preguntas; la atiende el worker `queue-trivia` (y, de respaldo, el general).
+    // `TRIVIA_QUEUE=` (vacío) la manda a la cola por defecto. Es `trivia.queue` (antes estaba dentro de `game` y nunca se leía).
+    'queue' => env('TRIVIA_QUEUE', 'trivia') ?: null,
+
     /*
     |--------------------------------------------------------------------------
     | Configuraciones de Juego
@@ -23,10 +28,6 @@ return [
         // Al cerrarse se anuncia a toda la sala la respuesta correcta y cuántos
         // eligieron cada opción; la siguiente pregunta llega tras reveal_seconds.
         'reveal_seconds' => (int) env('TRIVIA_REVEAL_SECONDS', 4),
-        // Cola de los jobs del ciclo de pregunta (cierre por tiempo, avance, resultados). Vacío = cola por defecto.
-        // Una cola propia evita que un atraso de otros jobs retrase las preguntas; el worker debe atenderla
-        // (`queue:work --queue=trivia,default`).
-        'queue' => env('TRIVIA_QUEUE') ?: null,
         // Margen tras el vencimiento antes de cerrar por tiempo: absorbe la
         // latencia de las respuestas enviadas justo en el último segundo.
         'close_grace_seconds' => (int) env('TRIVIA_CLOSE_GRACE_SECONDS', 1),
@@ -39,6 +40,11 @@ return [
             'multiplier' => 0.1, // 10% extra por cada respuesta correcta consecutiva
             'max_multiplier' => 2.0, // Máximo 2x
         ],
+    ],
+
+    // Sala de espera: ventana (s) en la que las entradas seguidas se juntan en un solo aviso a la sala. 0 = un aviso por entrada.
+    'room' => [
+        'join_coalesce_seconds' => (int) env('TRIVIA_JOIN_COALESCE_SECONDS', 1),
     ],
 
     /*

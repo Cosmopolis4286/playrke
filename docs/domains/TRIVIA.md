@@ -99,9 +99,13 @@ manualmente vía `TriviaServiceProvider::boot()` con `loadMigrationsFrom()`
      confirmación (`accepted`); ni la respuesta ni `play()` revelan si se
      acertó, los puntos o la opción correcta mientras la pregunta sigue
      abierta (el puntaje mostrado descuenta esa pregunta), para que nadie
-     pueda pasarle la respuesta a quien aún no responde. Al cerrar, el job
-     `BroadcastTriviaQuestionResults` envía a cada jugador su resultado por
-     `trivia.player.{id}` (`trivia.answer.result`).
+     pueda pasarle la respuesta a quien aún no responde. Al cerrar, cada
+     cliente pide su resultado por HTTP (`GET /trivia-game/game/{gameId}/my-result?question_id=`,
+     `trivia-games.game.my-result`, límite 30/min): acierto, puntos y puntaje. Solo sirve la
+     pregunta activa ya cerrada (425 si sigue abierta, 410 si es otra, 404 a quien no está
+     inscrito) y el cliente lo pide con un desfase aleatorio de hasta 1,2 s y 2 reintentos.
+     Antes eran hasta 1000 emisiones seguidas en un solo job (`BroadcastTriviaQuestionResults`),
+     que retrasaba el avance de la pregunta y podía perder resultados al pasar su timeout.
    - *Siguiente*: tras `trivia.game.reveal_seconds` (4 s por defecto) el job
      `AdvanceTriviaQuestion` en fase `advance` envía la siguiente pregunta o
      termina la partida. Una pausa durante la revelación se reprograma al
@@ -174,7 +178,14 @@ El ciclo de una partida depende de jobs con retraso (`AdvanceTriviaQuestion`: ce
 
 - **Vigilante `trivia:recover-stuck-games`** (cada minuto, `TriviaGameWatchdog`): retoma a los 15 s de pasado el momento previsto (más 5 s si hubo tiempo extra) una pregunta abierta fuera de plazo (la cierra con `reason = watchdog`) o una revelación sin avanzar (envía la siguiente o termina). Es idempotente: coincidir con el job normal no duplica nada. Antes, un job perdido dejaba la partida parada hasta que `trivia:auto-finish-stale-games` la terminaba a los 5 min con puntajes parciales.
 - **Estado perdido en Redis** (reinicio, desalojo): pasados 2 min desde el inicio, `GameEngineService::finishGameFromDatabase` reconstruye un estado mínimo desde la BD y cierra la partida con los puntajes guardados (premios incluidos, idempotentes).
-- **Cola propia opcional:** `TRIVIA_QUEUE=trivia` manda los jobs del ciclo a esa cola para que un atraso de otros jobs no retrase las preguntas. El worker debe atenderla (`queue:work --queue=trivia,default`); sin la variable usan la cola por defecto.
+- **Camino caliente de las respuestas:** cada respuesta guardada suma a un contador en caché (`TriviaAnswerCounter`) y el cierre anticipado ("ya respondieron todos") solo consulta la base cuando el contador llega al total de jugadores activos (recordado 15 s); antes eran 2 consultas con `whereIn` de hasta 1000 ids y la decodificación del estado completo en cada respuesta. Si el contador se pierde, la pregunta cierra por tiempo, nunca antes. La detección de inactividad (`TriviaPauseService`) cuenta en SQL en vez de traer los ids.
+- **Entradas a la sala de espera juntadas:** el primer aviso de la ventana (`TRIVIA_JOIN_COALESCE_SECONDS`, 1 s; 0 = uno por entrada) sale al instante (`trivia.player.joined`) y el resto se junta en un único `trivia.players.joined` (`PublishTriviaRoomJoins`, hasta 80 jugadores; si hay más trae `overflow` y el cliente recarga la lista). Antes 1000 entradas eran 1000 mensajes a 1000 inscritos.
+- **Sondeo de la sala de espera liviano:** `GET /trivia/room/{code}/state` devuelve solo estado, fecha y `gameId` (3 consultas por índice); la lista de jugadores solo con `?players=1`. Antes cada jugador la recibía completa cada 8 s.
+- **Autorización de canales en caché:** un acceso concedido a `trivia.room.*` / `trivia.game.*` se recuerda 30 s (los negados nunca) y se olvida al salir de la sala; la sala de cada partida se recuerda 1 h. Al empezar, los 1000 jugadores autorizan a la vez.
+- **Cliente resistente (`useTriviaPlay`):** el envío de una respuesta se reintenta hasta 3 veces (cada 1,2 s) ante fallos de red, 429 y 5xx mientras la pregunta siga abierta; si se agotan, avisa y deja volver a tocar una opción. La respuesta "sin contestar" al vencer sale con un desfase aleatorio de hasta 0,5 s (el servidor espera 1 s antes de cerrar) y la recarga de estado (`router.reload`) con uno de hasta 2,5 s, para que 1000 clientes no pidan lo mismo a la vez; al volver a una pestaña suspendida se resincroniza y un aviso indica cuando el tiempo real está caído (al volver, se recarga el estado).
+- **Teclado y accesibilidad:** las opciones se eligen con 1–4 o A–D; el lector de pantalla anuncia el tiempo restante solo en 30/20/10/5/3/2/1 s (antes leía cada segundo) y las animaciones respetan `prefers-reduced-motion`.
+- **404 a quien no participa:** la página de juego, los resultados, las respuestas y los power-ups responden 404 (no 403) a quien no está inscrito, para que el estado no confirme que un id de partida existe.
+- **Cola propia (por defecto):** los jobs del ciclo (cierre por tiempo y avance) van a la cola `trivia` (`config('trivia.queue')`, `TRIVIA_QUEUE`; vacío = cola por defecto) para que un atraso de otros jobs no retrase las preguntas. En producción la atiende el servicio `queue-trivia` (`TRIVIA_WORKERS` réplicas, 2 por defecto; cada réplica procesa un job a la vez) y, como respaldo, el worker general (`--queue=stop,default,trivia`); dev e híbrido la atienden con su único worker. Antes la opción nunca tuvo efecto: la clave estaba dentro de `game` y el código leía `trivia.queue`.
 - **Producción:** usar Redis para cache, cola y sesiones (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `SESSION_DRIVER=redis`; ver `.env.example`) y activar persistencia en Redis (`appendonly yes`). Con cola y cache en base de datos los jobs con retraso y los locks del ciclo añaden latencia. Mantener al menos un worker en `default` (y en `trivia` si se usa) y revisar `failed_jobs`.
 
 ## Recuperación ante fallos

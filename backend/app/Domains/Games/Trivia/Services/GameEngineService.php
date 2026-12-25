@@ -20,7 +20,6 @@ use App\Events\Games\Trivia\TriviaGameFinished;
 use App\Events\Games\Trivia\TriviaGameStarted;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
-use App\Jobs\Games\Trivia\BroadcastTriviaQuestionResults;
 use App\Models\GameParticipation;
 use App\Models\User;
 use App\Services\Games\GameCompletionService;
@@ -160,9 +159,8 @@ class GameEngineService implements GameEngineInterface
             $lock->release();
         }
 
-        // Resultado individual (acierto, puntos, puntaje) a cada jugador por su
-        // canal privado: recién ahora, con la respuesta correcta ya pública.
-        BroadcastTriviaQuestionResults::dispatch($gameId, $questionId, $correctOptionIndex);
+        // El resultado individual (acierto, puntos, puntaje) ya no se emite jugador por jugador: cada cliente lo pide
+        // por HTTP al recibir el cierre (TriviaAnswerController::result), con la respuesta correcta ya pública.
 
         // Fuera del lock: con la cola 'sync' el job corre en el acto y
         // necesita tomar el mismo lock para avanzar.
@@ -177,6 +175,12 @@ class GameEngineService implements GameEngineInterface
      */
     public function closeQuestionIfEveryoneAnswered(string $gameId, string $questionId) : bool
     {
+        // Camino barato (la gran mayoría de las respuestas): si el contador en caché dice que aún faltan, ni se decodifica
+        // el estado ni se consulta la base. Solo cuando parece completo se confirma con la consulta exacta de abajo.
+        if (TriviaAnswerCounter::surelyMissing($gameId, $questionId)) {
+            return false;
+        }
+
         $state = $this->stateRepository->getState($gameId);
 
         if (! $state || ! $state->isActive() || empty($state->playerIds)) {
@@ -200,6 +204,8 @@ class GameEngineService implements GameEngineInterface
         if (empty($activePlayerIds)) {
             return false;
         }
+
+        TriviaAnswerCounter::rememberExpectedPlayers($gameId, count($activePlayerIds));
 
         $answeredCount = $pgsql->table('trivia_answers')
             ->where('game_id', $gameId)

@@ -154,6 +154,13 @@ export interface WsPlayerJoined {
   current_player_count: number
 }
 
+/** Entradas juntadas en un solo aviso; `overflow` = cuántas más entraron y no caben (se recarga la lista por HTTP). */
+export interface WsPlayersJoined {
+  players: Array<{ id: string; name: string; teamId?: string | null }>
+  overflow: number
+  current_player_count: number
+}
+
 export interface WsPlayerLeft {
   player_id: string
   current_player_count: number
@@ -173,15 +180,6 @@ export interface WsQuestionSent {
   total_questions: number
   question: Question
   server_timestamp: number  // ms epoch — para compensar latencia de red en el timer
-}
-
-export interface WsAnswerResult {
-  game_id: string
-  question_id: string
-  is_correct: boolean
-  points_earned: number
-  correct_option_index: number
-  current_score: number
 }
 
 export interface WsGameFinished {

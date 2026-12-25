@@ -6,7 +6,7 @@ import { useServerClock } from './useServerClock'
 import { triviaPlayApi } from './triviaPlayApi'
 import type {
   Question, QuestionReveal, MyAnswer, PlayerQuestionResult, PowerUpsAvailable, PowerUpType, TriviaPlayProps,
-  WsQuestionSent, WsQuestionClosed, WsAnswerResult, WsGameCancelled, WsGameResumed
+  WsQuestionSent, WsQuestionClosed, WsGameCancelled, WsGameResumed
 } from '@js/types/trivia'
 
 /**
@@ -29,6 +29,19 @@ export interface TriviaPlayHooks {
   /** Plazo personal en ms (Battle: el Reloj lo recorta); null = el de la sala. */
   personalTimeLimitMs?: (index: number) => number | null
 }
+
+/** Desfase aleatorio (ms) antes de pedir el resultado propio: con salas grandes, todos reciben el cierre a la vez. */
+const RESULT_JITTER_MS = 1_200
+const RESULT_RETRY_MS = 700
+const RESULT_RETRIES = 2
+
+/** Reintentos del envío de una respuesta ante fallos de red (el servidor la rechaza igual si llega fuera de plazo). */
+const SUBMIT_RETRIES = 3
+const SUBMIT_RETRY_MS = 1_200
+/** Desfase aleatorio de la respuesta "sin contestar" al vencer: con salas grandes, todos vencen en el mismo instante. */
+const TIMEUP_JITTER_MS = 500
+/** Desfase aleatorio antes de recargar el estado: si el tiempo real se atasca, no deben recargar todos a la vez. */
+const RESYNC_JITTER_MS = 2_500
 
 /** Margen tras el momento esperado antes de recargar el estado desde el servidor. */
 const RESYNC_GRACE_MS = 8_000
@@ -73,6 +86,10 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   const pausedRemaining = ref<number | null>(null)
   const cancelledReason = ref<string | null>(null)
   const isTogglingPause = ref(false)
+  /** El canal en tiempo real está conectado (false mientras reconecta tras haber estado conectado). */
+  const connected       = ref(true)
+  /** La última respuesta no pudo enviarse (sin red) y la pregunta sigue abierta: puede tocar otra vez. */
+  const answerFailed     = ref(false)
 
   const powerUpsLeft       = ref<PowerUpsAvailable>({ ...(props.powerUps ?? {}) })
   const hiddenOptions      = ref<number[]>([])
@@ -83,6 +100,10 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   let lastProgressAt = Date.now()
   let resyncInFlight = false
   let lastCountdownSecond: number | null = null
+  let resyncTimer: ReturnType<typeof setTimeout> | null = null
+  let timeUpTimer: ReturnType<typeof setTimeout> | null = null
+  let everConnected = false
+  let unbindConnection: (() => void) | null = null
 
   // ── Derivados ───────────────────────────────────────────────────────────────
   const timeLeft = computed(() => {
@@ -128,6 +149,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     pausedRemaining.value    = null
     hiddenOptions.value      = []
     doublePointsActive.value = false
+    answerFailed.value       = false
     status.value             = 'playing'
     totalTime.value          = q.timeLimit
     // Sin vencimiento del servidor (payload antiguo): contar desde ahora.
@@ -208,15 +230,24 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     }
   }
 
-  function resync(): void {
+  function resync(jitterMs = RESYNC_JITTER_MS): void {
     if (resyncInFlight) return
     resyncInFlight = true
     markProgress()
-    // Si la partida terminó, el servidor redirige a los resultados.
-    router.reload({
-      onSuccess: (page) => initFromProps(page.props as unknown as TriviaPlayProps),
-      onFinish: () => { resyncInFlight = false }
-    })
+    // Con un desfase aleatorio: si Reverb se atasca, los 1000 clientes no recargan la página a la vez.
+    resyncTimer = setTimeout(() => {
+      // Si la partida terminó, el servidor redirige a los resultados.
+      router.reload({
+        onSuccess: (page) => initFromProps(page.props as unknown as TriviaPlayProps),
+        onFinish: () => { resyncInFlight = false }
+      })
+    }, Math.random() * jitterMs)
+  }
+
+  /** Al volver a la pestaña tras estar suspendida puede haberse perdido el cierre o la pregunta siguiente. */
+  function onVisible(): void {
+    if (document.visibilityState !== 'visible') return
+    if (['playing', 'answered', 'reveal', 'waiting'].includes(status.value) && Date.now() - lastProgressAt > 3_000) resync(500)
   }
 
   function initFromProps(p: TriviaPlayProps): void {
@@ -239,14 +270,23 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     selectedAnswer.value = index
     hasAnswered.value    = true
     status.value         = 'answered'
+    answerFailed.value   = false
     void submitAnswer(index)
   }
 
   function timeUp(): void {
     hasAnswered.value = true
     status.value      = 'answered'
-    void submitAnswer(-1)
+    // "Sin contestar" también se registra (es la señal de que el cliente sigue vivo), pero con un desfase aleatorio:
+    // el servidor espera 1 s tras el vencimiento antes de cerrar, de sobra para absorberlo.
+    const questionId = question.value?.id
+    timeUpTimer = setTimeout(() => {
+      if (question.value?.id === questionId) void submitAnswer(-1)
+    }, Math.random() * TIMEUP_JITTER_MS)
   }
+
+  /** Función aparte: el análisis de tipos no ve que `status` cambia durante las esperas. */
+  const inReveal = (): boolean => status.value === 'reveal'
 
   async function submitAnswer(optionIndex: number): Promise<void> {
     if (isSubmitting.value || !question.value) return
@@ -254,13 +294,32 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
 
     const current   = question.value
     const startedAt = current.startedAtMs ?? (deadlineMs.value ?? clock.serverNow()) - totalTime.value * 1000
+    answerFailed.value = false
 
     try {
-      // La confirmación no trae el resultado: llega por el canal privado al
-      // cerrarse la pregunta, para no revelar la respuesta antes de tiempo.
-      await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt)
-    } catch (err) {
-      console.warn('[Trivia] No se pudo enviar la respuesta:', err)
+      // La confirmación no trae el resultado: se pide al cerrarse la pregunta, para no revelar la respuesta antes de
+      // tiempo. Un fallo de red se reintenta mientras la pregunta siga siendo esta: antes la respuesta se perdía en
+      // silencio y el jugador creía haber respondido.
+      for (let attempt = 0; attempt <= SUBMIT_RETRIES; attempt++) {
+        try {
+          const res = await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt)
+          // Cualquier respuesta del servidor que no sea 429/5xx es definitiva (aceptada, ya respondida, cerrada…).
+          if (res.status !== 429 && res.status < 500) return
+        } catch (err) {
+          console.warn('[Trivia] No se pudo enviar la respuesta:', err)
+        }
+        if (attempt === SUBMIT_RETRIES || question.value?.id !== current.id || inReveal()) break
+        await new Promise((resolve) => setTimeout(resolve, SUBMIT_RETRY_MS))
+        if (question.value?.id !== current.id || inReveal()) return
+      }
+
+      // Se agotaron los reintentos con la pregunta aún abierta: se deja volver a intentar (salvo "sin contestar").
+      if (question.value?.id === current.id && status.value === 'answered' && optionIndex >= 0 && timeLeft.value > 0) {
+        answerFailed.value = true
+        selectedAnswer.value = null
+        hasAnswered.value = false
+        status.value = 'playing'
+      }
     } finally {
       isSubmitting.value = false
     }
@@ -320,7 +379,6 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   // ── Tiempo real ─────────────────────────────────────────────────────────────
   const echo          = getEchoInstance()
   const roomChannel   = `trivia.room.${props.room.id}`
-  const playerChannel = `trivia.player.${props.player.id}`
 
   function subscribe(): void {
     try {
@@ -333,7 +391,10 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
         })
         .listen('.trivia.question.closed', (data: WsQuestionClosed) => {
           clock.sync(data.server_timestamp)
-          if (data.question_id === question.value?.id) applyReveal(data)
+          if (data.question_id === question.value?.id) {
+            applyReveal(data)
+            scheduleResult(data.question_id)
+          }
         })
         .listen('.trivia.game.finished', () => {
           status.value = 'finished'
@@ -363,28 +424,73 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
           markProgress()
         })
 
-      echo.private(playerChannel)
-        .listen('.trivia.answer.result', (data: WsAnswerResult) => applyResult({
-          question_id: data.question_id,
-          is_correct: data.is_correct,
-          points_earned: data.points_earned,
-          correct_option_index: data.correct_option_index,
-          current_score: data.current_score
-        }))
     } catch (err) {
       console.warn('[Trivia] Tiempo real no disponible:', err)
     }
   }
 
+  let resultTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** Pide mi resultado de la pregunta cerrada (acierto, puntos, puntaje) con un desfase aleatorio y algún reintento. */
+  function scheduleResult(questionId: string, attempt = 0): void {
+    if (resultTimer) clearTimeout(resultTimer)
+    const wait = attempt === 0 ? Math.random() * RESULT_JITTER_MS : RESULT_RETRY_MS * attempt
+    resultTimer = setTimeout(async () => {
+      if (question.value?.id !== questionId || result.value) return
+      try {
+        const { ok, data } = await triviaPlayApi.getMyResult(props.game.id, questionId)
+        if (ok && data.success) {
+          applyResult({
+            question_id: questionId,
+            is_correct: !!data.is_correct,
+            points_earned: data.points_earned ?? 0,
+            correct_option_index: data.correct_option_index ?? 0,
+            current_score: data.current_score ?? score.value
+          })
+          return
+        }
+      } catch { /* sin red: se reintenta */ }
+      if (attempt < RESULT_RETRIES) scheduleResult(questionId, attempt + 1)
+    }, wait)
+  }
+
+  /** Sigue el estado del socket para avisar al jugador; los datos siguen llegando por la resincronización HTTP. */
+  function onConnectionState(state: { current: string }): void {
+    if (state.current === 'connected') {
+      const wasDown = everConnected && !connected.value
+      everConnected = true
+      connected.value = true
+      if (wasDown) resync(1_000) // se pudieron perder avisos mientras estuvo caído
+    } else if (everConnected) {
+      connected.value = false
+    }
+  }
+
+  function watchConnection(): void {
+    try {
+      const connection = (echo as unknown as { connector?: { pusher?: { connection?: { state?: string; bind: (e: string, fn: (s: { current: string }) => void) => void; unbind: (e: string, fn: (s: { current: string }) => void) => void } } } }).connector?.pusher?.connection
+      if (!connection) return
+      everConnected = connection.state === 'connected'
+      connection.bind('state_change', onConnectionState)
+      unbindConnection = () => connection.unbind('state_change', onConnectionState)
+    } catch { /* sin Echo: no hay aviso de conexión */ }
+  }
+
   function unsubscribe(): void {
+    unbindConnection?.()
+    if (resyncTimer) clearTimeout(resyncTimer)
+    if (timeUpTimer) clearTimeout(timeUpTimer)
+    document.removeEventListener('visibilitychange', onVisible)
     try { echo.leave(roomChannel) } catch { /* ya cerrado */ }
-    try { echo.leave(playerChannel) } catch { /* ya cerrado */ }
+    if (resultTimer) clearTimeout(resultTimer)
   }
 
   clock.onTick(onClockTick)
 
   onMounted(() => {
     subscribe()
+    watchConnection()
+    document.addEventListener('visibilitychange', onVisible)
     initFromProps(props)
   })
 
@@ -393,7 +499,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   return {
     // estado
     status, question, questionIndex, totalQuestions, selectedAnswer, hasAnswered, isSubmitting,
-    result, reveal, score, timeLeft, totalTime, revealLeft, cancelledReason, isTogglingPause,
+    result, reveal, score, timeLeft, totalTime, revealLeft, cancelledReason, isTogglingPause, connected, answerFailed,
     powerUpsLeft, hiddenOptions, doublePointsActive, usingPowerUp,
     // derivados
     correctIndex, outcome, isLastQuestion, canAnswer,
