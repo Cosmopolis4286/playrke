@@ -128,7 +128,7 @@ final class TriviaAnswerController extends Controller
             ->exists();
 
         if (! $isActiveParticipant) {
-            return response()->json(['success' => false, 'message' => 'No estás inscrito activamente en esta partida.'], 403);
+            return response()->json(['success' => false, 'message' => 'No estás inscrito activamente en esta partida.'], 404);
         }
 
         // ── 3. Obtener pregunta activa desde Redis ────────────────────────────

@@ -73,7 +73,7 @@ final class TriviaPowerUpController extends Controller
             ->exists();
 
         if (! $isActiveParticipant) {
-            return response()->json(['success' => false, 'message' => 'No estás inscrito activamente en esta partida.'], 403);
+            return response()->json(['success' => false, 'message' => 'No estás inscrito activamente en esta partida.'], 404);
         }
 
         // Ya respondió esta pregunta → ningún power-up tiene sentido (mismo
@@ -208,7 +208,7 @@ final class TriviaPowerUpController extends Controller
                     ->first();
 
                 if (! $participant) {
-                    return ['status' => 403, 'message' => 'No estás inscrito activamente en esta partida.'];
+                    return ['status' => 404, 'message' => 'No estás inscrito activamente en esta partida.'];
                 }
 
                 $alreadyAnswered = $pgsql->table('trivia_answers')

@@ -309,17 +309,17 @@ class TriviaQuestionLifecycleTest extends TestCase
         }
     }
 
-    public function test_play_page_and_results_are_closed_to_users_who_are_not_registered() : void
+    public function test_play_page_and_results_answer_404_to_users_who_are_not_registered() : void
     {
         $outsider = User::factory()->create();
 
-        $this->actingAs($outsider)->get(route('trivia.play', $this->gameId))->assertForbidden();
-        $this->actingAs($outsider)->get(route('trivia.play.results', $this->gameId))->assertForbidden();
+        $this->actingAs($outsider)->get(route('trivia.play', $this->gameId))->assertNotFound();
+        $this->actingAs($outsider)->get(route('trivia.play.results', $this->gameId))->assertNotFound();
 
         // Un jugador que abandonó la sala tampoco la mira.
         DB::connection('pgsql_trivia')->table('trivia_participants')
             ->where('room_id', (string) $this->room->id)->where('user_id', (string) $this->players[1]->id)->update(['status' => 'abandoned']);
-        $this->actingAs($this->players[1])->get(route('trivia.play', $this->gameId))->assertForbidden();
+        $this->actingAs($this->players[1])->get(route('trivia.play', $this->gameId))->assertNotFound();
 
         $this->actingAs($this->players[0])->get(route('trivia.play', $this->gameId))->assertOk();
     }
@@ -442,6 +442,13 @@ class TriviaQuestionLifecycleTest extends TestCase
 
         Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_CLOSE
             && $job->questionId === (string) $current['question_id']);
+    }
+
+    public function test_someone_not_enrolled_gets_a_404_not_a_403_when_answering() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+
+        $this->answer(User::factory()->create(), $questionId, 1)->assertNotFound();
     }
 
     public function test_the_early_close_check_skips_the_database_while_answers_are_still_missing() : void

@@ -318,7 +318,7 @@ final class TriviaGameController extends Controller
 
         // Solo los inscritos (y admin/anfitrión) ven la partida en curso: quien no pagó la entrada
         // no puede mirar la pregunta abierta para pasársela a quien sí juega.
-        abort_unless(app(TriviaRoomAccess::class)->canAccessGame($user, $gameId), 403, 'No estás inscrito en esta partida.');
+        abort_unless(app(TriviaRoomAccess::class)->canAccessGame($user, $gameId), 404, 'Juego no encontrado');
 
         $room = $pgsql->table('trivia_rooms')
             ->where('id', $game->room_id)
@@ -498,7 +498,7 @@ final class TriviaGameController extends Controller
             abort(404, 'Juego no encontrado');
         }
 
-        abort_unless(app(TriviaRoomAccess::class)->canViewResults($user, $gameId), 403, 'No participaste en esta partida.');
+        abort_unless(app(TriviaRoomAccess::class)->canViewResults($user, $gameId), 404, 'No participaste en esta partida.');
 
         // Obtener información de la sala
         $room = $pgsql->table('trivia_rooms')
