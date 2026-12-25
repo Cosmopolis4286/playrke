@@ -42,6 +42,11 @@ return [
         ],
     ],
 
+    // Sala de espera: ventana (s) en la que las entradas seguidas se juntan en un solo aviso a la sala. 0 = un aviso por entrada.
+    'room' => [
+        'join_coalesce_seconds' => (int) env('TRIVIA_JOIN_COALESCE_SECONDS', 1),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Trivia Battle

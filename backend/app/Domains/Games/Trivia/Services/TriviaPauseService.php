@@ -75,15 +75,17 @@ class TriviaPauseService
             return 0.0;
         }
 
-        $respondedPlayerIds = DB::connection('pgsql_trivia')
+        // Solo se cuenta en SQL: antes se traían todos los ids de jugadores y se restaban en PHP. Las respuestas solo
+        // pueden ser de jugadores del estado (no se admiten inscripciones con la partida en marcha).
+        $responded = (int) DB::connection('pgsql_trivia')
             ->table('trivia_answers')
             ->where('game_id', $gameId)
             ->whereIn('question_id', $recentQuestionIds)
+            ->whereNull('deleted_at')
             ->distinct()
-            ->pluck('player_id')
-            ->all();
+            ->count('player_id');
 
-        $inactiveCount = count(array_diff($state->playerIds, $respondedPlayerIds));
+        $inactiveCount = max(0, count($state->playerIds) - $responded);
 
         return ($inactiveCount / count($state->playerIds)) * 100;
     }

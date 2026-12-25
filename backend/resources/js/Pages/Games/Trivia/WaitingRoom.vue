@@ -17,6 +17,7 @@ import ConnectionStatusPill from '@js/Components/games/Trivia/Room/ConnectionSta
 import { useTriviaRoomEcho } from '@js/composables/games/trivia/room/useTriviaRoomEcho'
 import { useTriviaRoomJoin } from '@js/composables/games/trivia/room/useTriviaRoomJoin'
 import { useTriviaRoomStatusPoll } from '@js/composables/games/trivia/room/useTriviaRoomStatusPoll'
+import backendClient from '@js/plugins/axios'
 import { useScheduledCountdown } from '@js/composables/games/trivia/room/useScheduledCountdown'
 import type { Room, Player, Team } from '@js/types/trivia'
 
@@ -88,11 +89,20 @@ const { connectionStatus, subscribe, unsubscribe } = useTriviaRoomEcho({
   onPlayerLeft: (playerId) => {
     players.value = players.value.filter(p => p.id !== playerId)
   },
+  // Una ráfaga grande de entradas no cabe en un aviso: se recarga la lista completa.
+  onPlayersOverflow: () => { void reloadPlayers() },
   onGameStarted: (gameId) => {
     // Redirige a la página de juego usando el gameId recibido
     window.location.href = `/trivia/play/${gameId}`
   }
 })
+
+async function reloadPlayers(): Promise<void> {
+  try {
+    const { data } = await backendClient.get(`/trivia/room/${props.room.code}/state`, { params: { players: 1 } })
+    if (Array.isArray(data.players)) players.value = data.players
+  } catch { /* sin red: los próximos avisos la completan */ }
+}
 
 // ── Respaldo por polling (evento perdido o llegada tarde) ─────────────────────
 const roomCancelled = ref(false)

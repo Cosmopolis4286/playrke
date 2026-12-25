@@ -79,6 +79,17 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->gameId = app(StartGameAction::class)->execute((string) $this->room->id, null, [])->gameId;
     }
 
+    public function test_a_lost_counter_never_closes_early_it_falls_back_to_the_exact_check() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk();
+        \Illuminate\Support\Facades\Cache::flush(); // se pierde el contador y el total en caché
+
+        $this->assertFalse(app(GameEngineInterface::class)->closeQuestionIfEveryoneAnswered($this->gameId, $questionId));
+        $this->assertEmpty($this->currentQuestion()['closed_at_ms'] ?? null);
+    }
+
     public function test_a_player_who_did_not_answer_gets_an_empty_result_and_a_stranger_gets_nothing() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];
@@ -431,6 +442,26 @@ class TriviaQuestionLifecycleTest extends TestCase
 
         Queue::assertPushed(AdvanceTriviaQuestion::class, fn ($job) => $job->phase === AdvanceTriviaQuestion::PHASE_CLOSE
             && $job->questionId === (string) $current['question_id']);
+    }
+
+    public function test_the_early_close_check_skips_the_database_while_answers_are_still_missing() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        usleep(350_000);
+        $this->answer($this->players[0], $questionId, 2)->assertOk(); // la primera respuesta calcula el total y lo recuerda
+
+        $pgsql = DB::connection('pgsql_trivia');
+        $pgsql->enableQueryLog();
+        $closed = app(GameEngineInterface::class)->closeQuestionIfEveryoneAnswered($this->gameId, $questionId);
+        $queries = $pgsql->getQueryLog();
+        $pgsql->disableQueryLog();
+
+        $this->assertFalse($closed);
+        $this->assertSame([], $queries, 'Con respuestas pendientes no debe tocar la base de datos.');
+
+        // La última respuesta completa el contador y se confirma con la consulta exacta: cierra.
+        $this->answer($this->players[1], $questionId, 1)->assertOk();
+        $this->assertNotEmpty($this->currentQuestion()['closed_at_ms'] ?? null);
     }
 
     public function test_trivia_events_never_use_public_channels() : void

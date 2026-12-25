@@ -603,46 +603,55 @@ final class TriviaGameController extends Controller
      * estados terminales para avisarle si la sala se canceló.
      * Ruta: GET /trivia/room/{code}/state
      */
-    public function roomState(string $code) : \Illuminate\Http\JsonResponse
+    public function roomState(Request $request, string $code) : \Illuminate\Http\JsonResponse
     {
-        $room = \App\Domains\Games\Trivia\Models\TriviaRoom::where('code', $code)->firstOrFail();
+        $pgsql = DB::connection('pgsql_trivia');
 
-        // Participantes desde trivia_participants + nombre desde MySQL users
-        $participants = DB::connection('pgsql_trivia')
-            ->table('trivia_participants')
-            ->where('room_id', $room->id)
-            ->whereNull('deleted_at')
-            ->whereNotIn('status', ['abandoned'])
-            ->select('user_id', 'status', 'registered_at')
-            ->get();
+        // Tres consultas por índice (sala por código, inscripción propia, partida en curso): el coste grande del sondeo
+        // era la lista completa de jugadores, que ya no viaja (cada jugador de la sala preguntaba cada 8 s).
+        $roomModel = \App\Domains\Games\Trivia\Models\TriviaRoom::where('code', $code)->firstOrFail();
+        $room = [
+            'id' => (string) $roomModel->id,
+            'status' => $roomModel->status,
+            'scheduledAt' => $roomModel->scheduled_at?->toISOString(),
+        ];
 
-        $userIds = $participants->pluck('user_id')->all();
-        $names = $userIds
-            ? DB::table('users')->whereIn('id', $userIds)
-                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
-                ->get()->pluck('display_name', 'id')->all()
-            : [];
+        // Solo el estado de quien pregunta: si está inscrito, a él le corresponde entrar a la partida.
+        $isParticipant = $pgsql->table('trivia_participants')
+            ->where('room_id', $room['id'])->where('user_id', (string) Auth::id())
+            ->whereNull('deleted_at')->whereNotIn('status', ['abandoned'])
+            ->exists();
 
-        $players = $participants->map(function($p) use ($names, $room) {
-            return [
+        $response = [
+            'status' => $room['status'],
+            'scheduledAt' => $room['scheduledAt'],
+            // Solo a quien está inscrito: es quien debe entrar a la partida.
+            'gameId' => $isParticipant ? $this->activeGameId($room['id']) : null,
+        ];
+
+        // La lista de jugadores ya no viaja en cada sondeo (era O(jugadores) por jugador): solo si se pide
+        // (`?players=1`, p. ej. al perderse avisos de entrada en una ráfaga grande).
+        if ($request->boolean('players')) {
+            $participants = $pgsql->table('trivia_participants')
+                ->where('room_id', $room['id'])->whereNull('deleted_at')->whereNotIn('status', ['abandoned'])
+                ->select('user_id', 'status', 'registered_at')->get();
+
+            $userIds = $participants->pluck('user_id')->all();
+            $names = $userIds
+                ? DB::table('users')->whereIn('id', $userIds)
+                    ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
+                    ->get()->pluck('display_name', 'id')->all()
+                : [];
+
+            $response['players'] = $participants->map(fn ($p) => [
                 'id' => $p->user_id,
                 'name' => $names[$p->user_id] ?? 'Jugador',
-                'roomCode' => $room->code,
-                'joinedAt' => $p->registered_at
-                    ? \Carbon\Carbon::parse($p->registered_at)->toISOString()
-                    : null,
-            ];
-        })->values()->all();
+                'roomCode' => $code,
+                'joinedAt' => $p->registered_at ? \Carbon\Carbon::parse($p->registered_at)->toISOString() : null,
+            ])->values()->all();
+        }
 
-        $isParticipant = in_array((string) Auth::id(), array_map('strval', $userIds), true);
-
-        return response()->json([
-            'status' => $room->status,
-            'scheduledAt' => $room->scheduled_at?->toISOString(),
-            // Solo a quien está inscrito: es quien debe entrar a la partida.
-            'gameId' => $isParticipant ? $this->activeGameId((string) $room->id) : null,
-            'players' => $players,
-        ]);
+        return response()->json($response);
     }
 
     /**

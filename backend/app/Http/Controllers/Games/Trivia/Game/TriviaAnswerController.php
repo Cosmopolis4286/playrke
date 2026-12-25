@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Games\Trivia\Game;
 
 use App\Domains\Games\Trivia\Contracts\GameEngineInterface;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
+use App\Domains\Games\Trivia\Services\TriviaAnswerCounter;
 use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
 use App\Domains\Games\Trivia\Services\TriviaBattleService;
@@ -322,6 +323,8 @@ final class TriviaAnswerController extends Controller
 
             throw $e;
         }
+
+        TriviaAnswerCounter::record($gameId, $questionId);
 
         // El consumo lógico del power-up ocurre solo después de que la respuesta
         // y el score quedaron persistidos. Un 409 o fallo de DB retorna antes.
