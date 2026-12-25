@@ -285,7 +285,7 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_queue
-    command: ["php", "artisan", "queue:work", "--queue=stop,default", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=stop,default,trivia", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public
@@ -304,6 +304,41 @@ services:
     # del deploy falla si no llega a healthy. Para que Docker lo reinicie solo, ver el servicio opcional `autoheal`.
     healthcheck:
       test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=700"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ─── Queue Worker (trivia) ─────────────────────────────────────────────────
+  # El ciclo de cada pregunta (cierre por tiempo y avance) corre en su cola `trivia`, aislada del resto: un atraso de
+  # otros jobs ya no retrasa las preguntas. El worker general la atiende en último lugar solo como respaldo.
+  # Con salas grandes, sube TRIVIA_WORKERS (cada réplica procesa un job a la vez).
+  queue-trivia:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile.prod
+      target: production
+    deploy:
+      replicas: ${TRIVIA_WORKERS:-2}
+    command: ["php", "artisan", "queue:work", "--queue=trivia", "--sleep=1", "--tries=3", "--timeout=60", "--max-time=3600"]
+    env_file: .env.prod
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=120"]
       interval: 30s
       timeout: 15s
       retries: 3

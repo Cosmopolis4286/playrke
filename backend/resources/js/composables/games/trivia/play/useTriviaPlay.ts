@@ -6,7 +6,7 @@ import { useServerClock } from './useServerClock'
 import { triviaPlayApi } from './triviaPlayApi'
 import type {
   Question, QuestionReveal, MyAnswer, PlayerQuestionResult, PowerUpsAvailable, PowerUpType, TriviaPlayProps,
-  WsQuestionSent, WsQuestionClosed, WsAnswerResult, WsGameCancelled, WsGameResumed
+  WsQuestionSent, WsQuestionClosed, WsGameCancelled, WsGameResumed
 } from '@js/types/trivia'
 
 /**
@@ -29,6 +29,11 @@ export interface TriviaPlayHooks {
   /** Plazo personal en ms (Battle: el Reloj lo recorta); null = el de la sala. */
   personalTimeLimitMs?: (index: number) => number | null
 }
+
+/** Desfase aleatorio (ms) antes de pedir el resultado propio: con salas grandes, todos reciben el cierre a la vez. */
+const RESULT_JITTER_MS = 1_200
+const RESULT_RETRY_MS = 700
+const RESULT_RETRIES = 2
 
 /** Margen tras el momento esperado antes de recargar el estado desde el servidor. */
 const RESYNC_GRACE_MS = 8_000
@@ -320,7 +325,6 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   // ── Tiempo real ─────────────────────────────────────────────────────────────
   const echo          = getEchoInstance()
   const roomChannel   = `trivia.room.${props.room.id}`
-  const playerChannel = `trivia.player.${props.player.id}`
 
   function subscribe(): void {
     try {
@@ -333,7 +337,10 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
         })
         .listen('.trivia.question.closed', (data: WsQuestionClosed) => {
           clock.sync(data.server_timestamp)
-          if (data.question_id === question.value?.id) applyReveal(data)
+          if (data.question_id === question.value?.id) {
+            applyReveal(data)
+            scheduleResult(data.question_id)
+          }
         })
         .listen('.trivia.game.finished', () => {
           status.value = 'finished'
@@ -363,22 +370,39 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
           markProgress()
         })
 
-      echo.private(playerChannel)
-        .listen('.trivia.answer.result', (data: WsAnswerResult) => applyResult({
-          question_id: data.question_id,
-          is_correct: data.is_correct,
-          points_earned: data.points_earned,
-          correct_option_index: data.correct_option_index,
-          current_score: data.current_score
-        }))
     } catch (err) {
       console.warn('[Trivia] Tiempo real no disponible:', err)
     }
   }
 
+  let resultTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** Pide mi resultado de la pregunta cerrada (acierto, puntos, puntaje) con un desfase aleatorio y algún reintento. */
+  function scheduleResult(questionId: string, attempt = 0): void {
+    if (resultTimer) clearTimeout(resultTimer)
+    const wait = attempt === 0 ? Math.random() * RESULT_JITTER_MS : RESULT_RETRY_MS * attempt
+    resultTimer = setTimeout(async () => {
+      if (question.value?.id !== questionId || result.value) return
+      try {
+        const { ok, data } = await triviaPlayApi.getMyResult(props.game.id, questionId)
+        if (ok && data.success) {
+          applyResult({
+            question_id: questionId,
+            is_correct: !!data.is_correct,
+            points_earned: data.points_earned ?? 0,
+            correct_option_index: data.correct_option_index ?? 0,
+            current_score: data.current_score ?? score.value
+          })
+          return
+        }
+      } catch { /* sin red: se reintenta */ }
+      if (attempt < RESULT_RETRIES) scheduleResult(questionId, attempt + 1)
+    }, wait)
+  }
+
   function unsubscribe(): void {
     try { echo.leave(roomChannel) } catch { /* ya cerrado */ }
-    try { echo.leave(playerChannel) } catch { /* ya cerrado */ }
+    if (resultTimer) clearTimeout(resultTimer)
   }
 
   clock.onTick(onClockTick)

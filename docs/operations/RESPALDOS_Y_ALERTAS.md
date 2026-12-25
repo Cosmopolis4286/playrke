@@ -11,7 +11,7 @@ Ya incluido:
 
 **(tú)** Definir `REDIS_PASSWORD` (32+ caracteres). Si migras un servidor existente que usaba base de datos para sesiones/cola, deja que los jobs pendientes terminen antes del cambio (las sesiones abiertas se cierran una vez).
 
-Opcional: `TRIVIA_QUEUE=trivia` aísla el ciclo de Trivia en su propia cola; requiere un worker con `--queue=trivia,default`.
+El ciclo de Trivia va por defecto a su propia cola `trivia`, atendida por el servicio `queue-trivia` (`TRIVIA_WORKERS`, 2 réplicas por defecto) y, de respaldo, por el worker general. Tras desplegar, recrea los workers (`docker compose up -d queue queue-trivia`).
 
 ## 2. PostgreSQL de Trivia
 
