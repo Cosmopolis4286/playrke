@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { Head } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { useTriviaPlay } from '@js/composables/games/trivia/play/useTriviaPlay'
@@ -42,8 +42,22 @@ const battle = useTriviaBattle(
 const {
   status, question, questionIndex, totalQuestions, selectedAnswer, result, reveal, score,
   timeLeft, revealLeft, cancelledReason, isTogglingPause, hiddenOptions, doublePointsActive,
-  usingPowerUp, correctIndex, outcome, isLastQuestion, canAnswer
+  usingPowerUp, correctIndex, outcome, isLastQuestion, canAnswer, connected, answerFailed
 } = game
+
+// ── Teclado: 1-4 o A-D eligen la opción (si no se está escribiendo en un campo) ──
+function onKeydown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey || !canAnswer.value || !question.value) return
+  const target = event.target as HTMLElement | null
+  if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+  const key = event.key.toLowerCase()
+  const index = /^[1-4]$/.test(key) ? Number(key) - 1 : ['a', 'b', 'c', 'd'].indexOf(key)
+  if (index < 0 || index >= question.value.options.length || isHidden(index)) return
+  event.preventDefault()
+  game.selectAnswer(index)
+}
+onMounted(() => document.addEventListener('keydown', onKeydown))
+onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 
 // ── Tablero ───────────────────────────────────────────────────────────────────
 const formatMoney = (amount: number) =>
@@ -110,6 +124,10 @@ const feedback = computed(() => {
     return { tone: 'warning' as const, title: 'Se acabó el tiempo', detail }
   }
 
+  if (answerFailed.value && status.value === 'playing') {
+    return { tone: 'danger' as const, title: 'No se pudo enviar tu respuesta', detail: 'Revisa tu conexión y vuelve a tocar una opción.' }
+  }
+
   if (status.value === 'answered') {
     const title = selectedAnswer.value !== null ? 'Respuesta registrada'
       : timeLeft.value > 0 ? 'Pregunta saltada'
@@ -163,6 +181,10 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
         </TriviaRoundButton>
       </template>
     </TriviaStatsPanel>
+
+    <p v-if="!connected" role="status" class="rounded-lg border-2 border-amber-400 bg-amber-500/20 p-3 text-center text-sm font-semibold text-amber-100">
+      Sin conexión en tiempo real: reconectando… Si respondes ahora, se reintentará el envío.
+    </p>
 
     <TriviaStateCard
       v-if="status === 'paused'"

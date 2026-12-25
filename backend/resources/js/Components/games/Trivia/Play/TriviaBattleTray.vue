@@ -61,7 +61,7 @@ function hint(ability: BattleAbilityInfo): string {
         aria-valuemin="0"
         :aria-valuemax="maxEnergy"
       >
-        <div class="h-full rounded-full bg-amber-400 transition-all duration-500" :style="{ width: `${percent}%` }" />
+        <div class="h-full rounded-full bg-amber-400 motion-reduce:transition-none transition-all duration-500" :style="{ width: `${percent}%` }" />
       </div>
     </div>
 

@@ -26,7 +26,7 @@ const TONE_CLASSES = {
     <div class="mx-auto grid h-16 w-16 place-items-center rounded-full border-2" :class="TONE_CLASSES[tone].ring" aria-hidden="true">
       <svg
         v-if="loading"
-        class="h-8 w-8 animate-spin text-sky-400"
+        class="h-8 w-8 animate-spin motion-reduce:animate-none text-sky-400"
         fill="none"
         viewBox="0 0 24 24"
       >
