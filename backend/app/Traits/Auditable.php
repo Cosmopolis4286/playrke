@@ -87,6 +87,13 @@ trait Auditable
      */
     protected function auditChanges(string $event) : void
     {
+        // Opt-out por modelo (`protected bool $auditEnabled = false;`) para tablas de altísimo volumen cuyo propio registro
+        // ya es el historial (p. ej. las respuestas de Stop, que se guardan al teclear): una fila de auditoría por guardado
+        // multiplicaba las escrituras y llenaba `audits` de texto de jugadores.
+        if (property_exists($this, 'auditEnabled') && $this->auditEnabled === false) {
+            return;
+        }
+
         $oldValuesPreview = $this->getOldValues($event);
         $newValuesPreview = $this->getNewValues($event);
 

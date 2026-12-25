@@ -113,9 +113,7 @@ final class StopRoundService
                 StopAnswer::query()->whereIn('id', $group['ids'])->update($group['values']);
             }
 
-            foreach ($scored['totals'] as $userId => $points) {
-                StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->increment('total_score', $points);
-            }
+            $this->addScores((string) $game->id, $scored['totals']);
 
             $round->update([
                 'status' => StopRoundStatus::CLOSED->value,
@@ -257,6 +255,28 @@ final class StopRoundService
 
             return $round;
         });
+    }
+
+    /**
+     * Suma los puntos de la ronda en un solo UPDATE (antes uno por jugador, con la fila de la ronda bloqueada). Los jugadores
+     * que no suman nada no se tocan. Los ids y los puntos se castean a entero: no entra texto del usuario en el SQL.
+     *
+     * @param array<string, int> $totals puntos de la ronda por jugador
+     */
+    private function addScores(string $gameId, array $totals) : void
+    {
+        $deltas = array_filter($totals, fn ($points) => (int) $points !== 0);
+        if ($deltas === []) {
+            return;
+        }
+
+        $cases = '';
+        foreach ($deltas as $userId => $points) {
+            $cases .= ' WHEN ' . (int) $userId . ' THEN ' . (int) $points;
+        }
+
+        StopPlayer::query()->where('game_id', $gameId)->whereIn('user_id', array_map('strval', array_keys($deltas)))
+            ->update(['total_score' => DB::raw('total_score + CASE user_id' . $cases . ' ELSE 0 END')]);
     }
 
     /**

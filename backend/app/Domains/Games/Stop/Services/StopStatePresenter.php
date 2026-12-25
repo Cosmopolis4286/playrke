@@ -29,26 +29,34 @@ final class StopStatePresenter
     /**
      * Revisión de una ronda cerrada: respuestas de todos con su resultado y puntos.
      *
-     * @param array<string, int> $roundTotals
+     * Los datos opcionales (clasificación, idioma, respuestas, palabras pendientes) los pasa `snapshot()` ya leídos para no
+     * repetir consultas; si faltan, se leen aquí.
+     *
+     * @param array<string, int>                               $roundTotals
+     * @param ?list<array<string, mixed>>                      $standings
+     * @param ?\Illuminate\Support\Collection<int, StopAnswer> $answers
+     * @param ?array<string, string>                           $pending
      *
      * @return array<string, mixed>
      */
-    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment, ?string $viewerId = null) : array
+    public function reveal(StopRound $round, array $roundTotals, ?string $stopperId, int $stopAdjustment, ?string $viewerId = null, ?array $standings = null, ?string $locale = null, $answers = null, ?array $pending = null) : array
     {
-        $names = $this->playerNames((string) $round->game_id);
+        $standings ??= $this->standings((string) $round->game_id);
+        $names = array_column($standings, 'name', 'user_id');
         // La traducción al español acompaña a las palabras en inglés; en salas en español no aplica.
-        $locale = $this->roomLocale($round);
-        $translations = $locale === 'en' ? $this->translations($round) : [];
-        $pending = $this->pendingWordIds($round, $locale);
-        $answers = StopAnswer::query()->where('round_id', $round->id)->get();
+        $locale ??= $this->roomLocale($round);
+        $answers ??= StopAnswer::query()->where('round_id', $round->id)->get();
+        $normalized = $answers->pluck('normalized')->unique()->values()->all();
+        $translations = $locale === 'en' ? $this->translations($round, $normalized) : [];
+        $pending ??= $this->pendingWordIds($round, $locale, $normalized);
         $reported = array_flip(app(StopAnswerReportService::class)->hiddenAnswerIds($answers->pluck('id')->map(fn ($id) => (string) $id)->all()));
 
         return [
-            'round' => $this->round($round),
+            'round' => $this->round($round, $locale),
             'stopper_id' => $stopperId,
             'stop_adjustment' => $stopAdjustment,
             'round_totals' => $roundTotals,
-            'standings' => $this->standings((string) $round->game_id),
+            'standings' => $standings,
             'answers' => $answers->map(fn (StopAnswer $a) => [
                 'id' => (string) $a->id,
                 'user_id' => (string) $a->user_id,
@@ -64,9 +72,9 @@ final class StopStatePresenter
     }
 
     /** @return array<string, mixed> */
-    public function round(StopRound $round) : array
+    public function round(StopRound $round, ?string $locale = null) : array
     {
-        $spanish = $this->roomLocale($round) === 'es';
+        $spanish = ($locale ?? $this->roomLocale($round)) === 'es';
         $cats = StopCategory::query()->whereIn('id', $round->category_ids)->get(['id', 'name', 'name_es'])->keyBy('id');
 
         return [
@@ -89,40 +97,60 @@ final class StopStatePresenter
 
         $room = StopRoom::query()->find($game->room_id);
         $isHost = $room && (string) $room->host_id === $userId;
+        $locale = $room ? ((string) $room->locale ?: 'en') : ($round ? $this->roomLocale($round) : 'en');
+        $standings = $this->standings((string) $game->id);
 
         $snapshot = [
             // El código solo lo ve el anfitrión: es lo que comparte para invitar a una sala privada.
             'room' => $room ? ['title' => $room->title, 'locale' => $room->locale, 'visibility' => $room->visibility, 'is_host' => $isHost, 'code' => $isHost ? $room->code : null] : null,
             'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round, 'rematch_game_id' => $game->status === StopGameStatus::FINISHED->value ? $game->openRematchId() : null],
-            'standings' => $this->standings((string) $game->id),
+            'standings' => $standings,
             'server_now_ms' => $this->ms($now),
-            'round' => $round ? $this->round($round) : null,
+            'round' => $round ? $this->round($round, $locale) : null,
             'my_answers' => (object) [],
             'my_votes' => (object) [],
             'my_reports' => [],
             'reveal' => null,
         ];
 
-        if ($round) {
+        if ($round && $round->status !== StopRoundStatus::CLOSED->value) {
             $snapshot['my_answers'] = (object) StopAnswer::query()
                 ->where(['round_id' => $round->id, 'user_id' => $userId])->pluck('raw', 'category_id')->all();
+        }
 
-            if ($round->status === StopRoundStatus::CLOSED->value) {
-                // Solo los votos sobre las palabras de esta revisión (no todo el historial del jugador).
-                $wordIds = array_values($this->pendingWordIds($round, $this->roomLocale($round)));
-                $snapshot['my_votes'] = (object) ($wordIds === [] ? [] : StopWordVote::query()
-                    ->where('user_id', $userId)->whereIn('word_id', $wordIds)->pluck('vote', 'word_id')->all());
+        if ($round && $round->status === StopRoundStatus::CLOSED->value) {
+            // Una sola lectura de las respuestas de la ronda para mis respuestas, los totales y la revisión.
+            $answers = StopAnswer::query()->where('round_id', $round->id)->get();
+            $normalized = $answers->pluck('normalized')->unique()->values()->all();
+            $pending = $this->pendingWordIds($round, $locale, $normalized);
 
-                $totals = StopAnswer::query()->where('round_id', $round->id)->selectRaw('user_id, SUM(points) as pts')->groupBy('user_id')->pluck('pts', 'user_id')
-                    ->map(fn ($v) => (int) $v)->all();
-                if ($round->stopped_by_user_id) {
-                    $stopper = (string) $round->stopped_by_user_id;
-                    $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
-                }
-                // Respuestas de esta revisión que ya reporté (para no ofrecer el botón otra vez).
-                $snapshot['my_reports'] = StopAnswerReport::query()->where(['round_id' => $round->id, 'reporter_id' => $userId])->pluck('answer_id')->map(fn ($id) => (string) $id)->all();
-                $snapshot['reveal'] = $this->reveal($round, $totals, $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null, (int) $round->stop_adjustment, $userId);
+            $snapshot['my_answers'] = (object) $answers->where('user_id', $userId)->pluck('raw', 'category_id')->all();
+            // Solo los votos sobre las palabras de esta revisión (no todo el historial del jugador).
+            $wordIds = array_values($pending);
+            $snapshot['my_votes'] = (object) ($wordIds === [] ? [] : StopWordVote::query()
+                ->where('user_id', $userId)->whereIn('word_id', $wordIds)->pluck('vote', 'word_id')->all());
+
+            $totals = [];
+            foreach ($answers as $answer) {
+                $totals[(string) $answer->user_id] = ($totals[(string) $answer->user_id] ?? 0) + (int) $answer->points;
             }
+            if ($round->stopped_by_user_id) {
+                $stopper = (string) $round->stopped_by_user_id;
+                $totals[$stopper] = ($totals[$stopper] ?? 0) + (int) $round->stop_adjustment;
+            }
+            // Respuestas de esta revisión que ya reporté (para no ofrecer el botón otra vez).
+            $snapshot['my_reports'] = StopAnswerReport::query()->where(['round_id' => $round->id, 'reporter_id' => $userId])->pluck('answer_id')->map(fn ($id) => (string) $id)->all();
+            $snapshot['reveal'] = $this->reveal(
+                $round,
+                $totals,
+                $round->stopped_by_user_id ? (string) $round->stopped_by_user_id : null,
+                (int) $round->stop_adjustment,
+                $userId,
+                $standings,
+                $locale,
+                $answers,
+                $pending,
+            );
         }
 
         return $snapshot;
@@ -131,16 +159,16 @@ final class StopStatePresenter
     /** @return list<array{user_id: string, name: string, total_score: int, position: ?int}> */
     public function standings(string $gameId) : array
     {
-        $names = $this->playerNames($gameId);
+        $players = StopPlayer::query()->where('game_id', $gameId)->orderByDesc('total_score')->get();
+        $names = $this->namesFor($players->pluck('user_id')->all());
 
-        return StopPlayer::query()->where('game_id', $gameId)->orderByDesc('total_score')->get()
-            ->map(fn (StopPlayer $p) => [
-                'user_id' => (string) $p->user_id,
-                'name' => $names[(string) $p->user_id] ?? 'Jugador',
-                'total_score' => $p->total_score,
-                'position' => $p->position,
-                'left' => $p->left_at !== null,
-            ])->all();
+        return $players->map(fn (StopPlayer $p) => [
+            'user_id' => (string) $p->user_id,
+            'name' => $names[(string) $p->user_id] ?? 'Jugador',
+            'total_score' => $p->total_score,
+            'position' => $p->position,
+            'left' => $p->left_at !== null,
+        ])->all();
     }
 
     private function ms(CarbonInterface $time) : int
@@ -149,27 +177,39 @@ final class StopStatePresenter
     }
 
     /**
+     * Nombre visible de cada usuario (solo las columnas que hacen falta: no se cargan los datos personales).
+     *
+     * @param list<int|string> $ids
+     *
+     * @return array<string, string>
+     */
+    private function namesFor(array $ids) : array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return User::query()->whereIn('id', $ids)->get(['id', 'username', 'first_name'])->mapWithKeys(fn (User $u) => [
+            (string) $u->id => StopDisplayName::for($u),
+        ])->all();
+    }
+
+    /**
      * Palabras de la ronda que siguen pendientes de votación.
+     *
+     * @param list<string> $normalized palabras normalizadas escritas en la ronda
      *
      * @return array<string, string> clave "categoryId|palabraNormalizada" → id de la palabra
      */
-    private function pendingWordIds(StopRound $round, string $locale) : array
+    private function pendingWordIds(StopRound $round, string $locale, array $normalized) : array
     {
-        $normalized = StopAnswer::query()->where('round_id', $round->id)->pluck('normalized')->unique()->all();
+        if ($normalized === []) {
+            return [];
+        }
 
         return StopWord::query()->where(['locale' => $locale, 'status' => 'pending'])
             ->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)->get()
             ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => (string) $w->id])->all();
-    }
-
-    /** @return array<string, string> */
-    private function playerNames(string $gameId) : array
-    {
-        $ids = StopPlayer::query()->where('game_id', $gameId)->pluck('user_id')->all();
-
-        return User::query()->whereIn('id', $ids)->get()->mapWithKeys(fn (User $u) => [
-            (string) $u->id => StopDisplayName::for($u),
-        ])->all();
     }
 
     private function roomLocale(StopRound $round) : string
@@ -184,9 +224,11 @@ final class StopStatePresenter
      *
      * @return array<string, ?string> clave "categoryId|palabraNormalizada"
      */
-    private function translations(StopRound $round) : array
+    private function translations(StopRound $round, array $normalized) : array
     {
-        $normalized = StopAnswer::query()->where('round_id', $round->id)->pluck('normalized')->unique()->all();
+        if ($normalized === []) {
+            return [];
+        }
 
         return StopWord::query()->where('locale', 'en')->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)
             ->whereNotNull('translation_es')->get()

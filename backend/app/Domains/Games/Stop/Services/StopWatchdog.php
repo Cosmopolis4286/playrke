@@ -46,12 +46,13 @@ final class StopWatchdog
     {
         $limit = $now->copy()->subSeconds((int) config('stop.reveal_seconds') + self::SLACK_SECONDS);
 
-        $games = StopGame::query()->where('status', StopGameStatus::PLAYING->value)->get(['id', 'current_round']);
+        // Una sola consulta: partidas en juego cuya ronda actual cerró hace más de la revisión + cortesía (antes, una por partida).
+        $games = StopGame::query()->where('stop_games.status', StopGameStatus::PLAYING->value)
+            ->join('stop_rounds', fn ($join) => $join->on('stop_rounds.game_id', '=', 'stop_games.id')->on('stop_rounds.number', '=', 'stop_games.current_round'))
+            ->whereNull('stop_rounds.deleted_at')->where('stop_rounds.status', StopRoundStatus::CLOSED->value)->where('stop_rounds.closed_at', '<', $limit)
+            ->get(['stop_games.id', 'stop_games.current_round']);
         foreach ($games as $game) {
-            $last = StopRound::query()->where('game_id', $game->id)->where('number', $game->current_round)->first();
-            if ($last && $last->status === StopRoundStatus::CLOSED->value && $last->closed_at && $last->closed_at->lt($limit)) {
-                $this->attempt($result, 'advanced', fn () => $this->runner->advance((string) $game->id, (int) $game->current_round, $now));
-            }
+            $this->attempt($result, 'advanced', fn () => $this->runner->advance((string) $game->id, (int) $game->current_round, $now));
         }
     }
 
