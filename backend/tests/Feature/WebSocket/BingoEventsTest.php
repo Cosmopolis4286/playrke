@@ -7,7 +7,6 @@ namespace Tests\Feature\WebSocket;
 use App\Domains\Games\Bingo\Events\BingoGameEnded;
 use App\Domains\Games\Bingo\Events\BingoGameStarted;
 use App\Domains\Games\Bingo\Events\BingoNumberCalled;
-use App\Domains\Games\Bingo\Events\BingoPlayerJoined;
 use App\Domains\Games\Bingo\Events\BingoWinnerDeclared;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -35,7 +34,6 @@ class BingoEventsTest extends TestCase
                 endTime: now()->toISOString(),
             ),
             new BingoWinnerDeclared($roomId, 456, 789, 'John', 101, 'pattern', 100),
-            new BingoPlayerJoined($roomId, 789, 'John', 10),
         ];
 
         foreach ($events as $event) {
@@ -52,7 +50,6 @@ class BingoEventsTest extends TestCase
             BingoGameStarted::class => 'GameStarted',
             BingoGameEnded::class => 'GameEnded',
             BingoWinnerDeclared::class => 'WinnerDeclared',
-            BingoPlayerJoined::class => 'PlayerJoined',
         ];
 
         foreach ($expectedNames as $class => $expectedName) {
@@ -175,25 +172,6 @@ class BingoEventsTest extends TestCase
     }
 
     /** @test */
-    public function bingo_player_joined_event_can_be_dispatched()
-    {
-        Event::fake();
-
-        broadcast(new BingoPlayerJoined(123, 789, 'John Doe', 10));
-
-        Event::assertDispatched(BingoPlayerJoined::class);
-    }
-
-    /** @test */
-    public function bingo_player_joined_event_includes_player_count()
-    {
-        $event = new BingoPlayerJoined(123, 789, 'John Doe', 10);
-        $data = $event->broadcastWith();
-
-        $this->assertEquals(10, $data['current_players']);
-    }
-
-    /** @test */
     public function bingo_winner_declared_event_broadcasts_winner_details()
     {
         $event = new BingoWinnerDeclared(
@@ -255,7 +233,6 @@ class BingoEventsTest extends TestCase
                 endTime: now()->toISOString(),
             ),
             new BingoWinnerDeclared(123, 456, 789, 'John', 101, 'pattern', 100),
-            new BingoPlayerJoined(123, 789, 'John', 10),
         ];
 
         foreach ($events as $event) {
@@ -288,7 +265,6 @@ class BingoEventsTest extends TestCase
                 endTime: now()->toISOString(),
             ),
             BingoWinnerDeclared::class => new BingoWinnerDeclared(123, 456, 789, 'John', 101, 'pattern', 100),
-            BingoPlayerJoined::class => new BingoPlayerJoined(123, 789, 'John', 10),
         };
     }
 }

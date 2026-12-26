@@ -1,8 +1,6 @@
 <?php
 
-use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use Illuminate\Support\Facades\Broadcast;
-use Illuminate\Support\Facades\Gate;
 
 /*
 |--------------------------------------------------------------------------
@@ -94,22 +92,8 @@ Broadcast::channel('trivia.player.{userId}', function($user, $userId) {
     return (string) $user->id === (string) $userId;
 });
 
-// Presence Channel for Bingo Room (shows who's online).
-// El canal es privado: reutiliza la misma policy HTTP que protege el estado
-// de la partida para no revelar nombres/usuarios de salas ajenas.
-Broadcast::channel('bingo.room.{roomId}.presence', function($user, $roomId) {
-    $room = BingoRoom::find($roomId);
-
-    if (! $room || ! Gate::forUser($user)->allows('viewGame', $room)) {
-        return false;
-    }
-
-    return [
-        'id' => (string) $user->id,
-        'name' => trim($user->first_name . ' ' . $user->last_name),
-        'username' => $user->username,
-    ];
-});
+// (Se eliminó el canal de presencia `bingo.room.{roomId}.presence`: ningún cliente lo usaba y devolvía el
+// nombre y apellido reales de cada miembro a los demás jugadores de la sala.)
 
 // Presence Channel global: cualquier usuario autenticado se une al cargar la SPA,
 // permite que los dashboards de Admin/SuperAdmin cuenten usuarios en línea en vivo.
