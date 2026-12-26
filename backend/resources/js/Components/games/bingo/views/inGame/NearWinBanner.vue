@@ -31,7 +31,7 @@ const hiddenCount    = computed(() => Math.max(0, Math.max(props.total ?? 0, pro
             :key="p.user_id"
             class="ig-near-win__player"
             :class="{
-              'ig-near-win__player--hot':  p.missing <= 2,
+              'ig-near-win__player--hot': p.missing <= 2,
               'ig-near-win__player--warn': p.missing <= 5 && p.missing > 2,
             }"
             :title="p.user_name"

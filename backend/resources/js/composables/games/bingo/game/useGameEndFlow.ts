@@ -43,7 +43,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   const {
     userId, initialDraw, initialCartons, initialPrizePool, initialTotalPlayers,
     initialRoomFinished, initialStartTime, totalChips, gameStarted, userClosedModal,
-    resetModal, scheduleRetry, isUnmounted, apiBase,
+    resetModal, scheduleRetry, isUnmounted, apiBase
   } = deps
 
   // shallowRef: cada actualización reasigna .value con un array nuevo (nunca se
@@ -98,7 +98,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
       totalDrawn: data.total_drawn,
       winners: [],
       prize: 0,
-      endTime: data.end_time,
+      endTime: data.end_time
     }
     if (forceOpen) { resetModal() }
     if (!userClosedModal.value || forceOpen) showWinnerModal.value = true
@@ -126,7 +126,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
     try {
       const [stateRes, cardsRes] = await Promise.all([
         backendClient.get(`${apiBase.value}/draw-state`),
-        backendClient.get(`${apiBase.value}/user-cards`).catch(() => null),
+        backendClient.get(`${apiBase.value}/user-cards`).catch(() => null)
       ])
       if (isUnmounted()) return
       const data = stateRes.data
@@ -200,7 +200,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
             totalDrawn: liveDrawn.value.length,
             winners,
             prize: data.prizePool ?? 0,
-            endTime: '',
+            endTime: ''
           }
           isMyWin.value = !!(userId && winners.some(w => String(w.user_id) === String(userId)))
           if (!userClosedModal.value) showWinnerModal.value = true
@@ -238,6 +238,6 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
     liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, playersProgressTotal, currentUnixDate,
     roomFinishedLocal, gameEndData, isMyWin, showWinnerModal, isFinished,
     bindEchoHelpers,
-    handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal,
+    handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal
   }
 }
