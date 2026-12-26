@@ -53,6 +53,15 @@ class BingoRoomCrudService
      */
     public const SESSION_VERIFIED_ROOMS_KEY = 'bingo_verified_rooms';
 
+    /**
+     * Registra un evento de dominio delegando al BingoRoomAuditLogger centralizado.
+     */
+    /** Campos de la configuración que no se auditan (internos/derivados). */
+    private const CONFIG_AUDIT_IGNORED = ['id', 'room_id', 'created_at', 'updated_at', 'deleted_at', 'unix_date'];
+
+    /** Campos sensibles: se audita que cambiaron, nunca su valor. */
+    private const CONFIG_AUDIT_MASKED = ['access_code', 'room_password'];
+
     /** Cache de rol admin por userId dentro de la request actual (evita doble query). */
     private array $adminRoleCache = [];
 
@@ -542,10 +551,11 @@ class BingoRoomCrudService
 
         if ($freshRoom && $statusCode === 'ACTIVE') {
             broadcast(new BingoRoomUpdated(
-                roomId: (string) $room->uuid_code,
+                roomId: (string) $room->hashed_id,
                 prizePool: (float) $room->prize_pool,
                 totalPlayers: (int) $room->total_players,
                 cardPriceUsd: (float) ($freshRoom->config?->card_price_usd ?? 0),
+                numericRoomId: (string) $room->id,
             ));
         }
 
@@ -583,10 +593,11 @@ class BingoRoomCrudService
         foreach (array_filter($broadcastQueue) as $b) {
             if ($b['statusCode'] === 'ACTIVE' && $b['freshRoom']) {
                 broadcast(new BingoRoomUpdated(
-                    roomId: (string) $b['room']->uuid_code,
+                    roomId: (string) $b['room']->hashed_id,
                     prizePool: (float) $b['room']->prize_pool,
                     totalPlayers: (int) $b['room']->total_players,
                     cardPriceUsd: (float) ($b['freshRoom']->config?->card_price_usd ?? 0),
+                    numericRoomId: (string) $b['room']->id,
                 ));
             }
             $this->broadcastLobbyStatusChange($b['room'], $b['statusCode'] === 'ACTIVE', $b['wasActive']);
@@ -1131,12 +1142,13 @@ class BingoRoomCrudService
         // Notifica también a los clientes en el lobby individual de la sala
         // (bingo.room.{id}) para que actualicen el status_code en tiempo real.
         broadcast(new BingoRoomUpdated(
-            roomId: (string) $freshRoom->id,
+            roomId: (string) $freshRoom->hashed_id,
             prizePool: (float) $freshRoom->prize_pool,
             totalPlayers: (int) $freshRoom->total_players,
             cardPriceUsd: (float) ($freshRoom->config?->card_price_usd ?? 0),
             totalCards: (int) $freshRoom->total_cards,
             statusCode: $freshRoom->status?->code,
+            numericRoomId: (string) $freshRoom->id,
         ));
     }
 
@@ -1280,6 +1292,19 @@ class BingoRoomCrudService
         return false;
     }
 
+    /**
+     * Foto de la configuración editable de la sala (más el bote) para comparar antes/después.
+     *
+     * @return array<string, mixed>
+     */
+    private function configSnapshot(BingoRoom $room, ?BingoRoomConfig $config) : array
+    {
+        $data = $config ? Arr::except($config->getAttributes(), self::CONFIG_AUDIT_IGNORED) : [];
+        $data['prize_pool'] = $room->prize_pool;
+
+        return $data;
+    }
+
     private function createRefundFailure(BingoCardLot $lot, BingoRoom $room, float $amount, string $reason) : void
     {
         BingoLotRefundFailure::create([
@@ -1291,6 +1316,29 @@ class BingoRoomCrudService
             'error_message' => $reason,
             'status' => 'PENDING',
         ]);
+    }
+
+    /**
+     * Diferencias {campo: {from, to}}; compara numéricos por valor ("10.00" == "10").
+     *
+     * @return array<string, array{from: mixed, to: mixed}>
+     */
+    private function diffSnapshots(array $before, array $after) : array
+    {
+        $changes = [];
+        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
+            $from = $before[$key] ?? null;
+            $to = $after[$key] ?? null;
+            $same = is_numeric($from) && is_numeric($to) ? (float) $from === (float) $to : $from == $to;
+            if ($same) {
+                continue;
+            }
+            $changes[$key] = in_array($key, self::CONFIG_AUDIT_MASKED, true)
+                ? ['from' => '***', 'to' => '***']
+                : ['from' => $from, 'to' => $to];
+        }
+
+        return $changes;
     }
 
     /**
@@ -1453,51 +1501,6 @@ class BingoRoomCrudService
                 'prizeId' => $type === 'prize' ? (string) ($r['prizeId'] ?? '') : '',
             ];
         }, $roundsConfig));
-    }
-
-    /**
-     * Registra un evento de dominio delegando al BingoRoomAuditLogger centralizado.
-     */
-    /** Campos de la configuración que no se auditan (internos/derivados). */
-    private const CONFIG_AUDIT_IGNORED = ['id', 'room_id', 'created_at', 'updated_at', 'deleted_at', 'unix_date'];
-
-    /** Campos sensibles: se audita que cambiaron, nunca su valor. */
-    private const CONFIG_AUDIT_MASKED = ['access_code', 'room_password'];
-
-    /**
-     * Foto de la configuración editable de la sala (más el bote) para comparar antes/después.
-     *
-     * @return array<string, mixed>
-     */
-    private function configSnapshot(BingoRoom $room, ?BingoRoomConfig $config) : array
-    {
-        $data = $config ? Arr::except($config->getAttributes(), self::CONFIG_AUDIT_IGNORED) : [];
-        $data['prize_pool'] = $room->prize_pool;
-
-        return $data;
-    }
-
-    /**
-     * Diferencias {campo: {from, to}}; compara numéricos por valor ("10.00" == "10").
-     *
-     * @return array<string, array{from: mixed, to: mixed}>
-     */
-    private function diffSnapshots(array $before, array $after) : array
-    {
-        $changes = [];
-        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
-            $from = $before[$key] ?? null;
-            $to = $after[$key] ?? null;
-            $same = is_numeric($from) && is_numeric($to) ? (float) $from === (float) $to : $from == $to;
-            if ($same) {
-                continue;
-            }
-            $changes[$key] = in_array($key, self::CONFIG_AUDIT_MASKED, true)
-                ? ['from' => '***', 'to' => '***']
-                : ['from' => $from, 'to' => $to];
-        }
-
-        return $changes;
     }
 
     private function recordAudit(BingoRoom $room, string $event, ?string $description = null, array $metadata = []) : void

@@ -36,7 +36,7 @@ class BingoPendingPaymentNotificationTest extends TestCase
         $repository = $this->createMock(NotificationRepositoryInterface::class);
         $repository->expects($this->once())
             ->method('create')
-            ->willReturn(new Notification());
+            ->willReturn(new Notification);
 
         $service = $this->makeService($repository);
         $method = new ReflectionMethod($service, 'notify');

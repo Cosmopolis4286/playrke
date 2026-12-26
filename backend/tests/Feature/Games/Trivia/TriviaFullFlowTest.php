@@ -11,6 +11,7 @@ use App\Domains\Games\Trivia\Services\GameEngineService;
 use App\Domains\Wallet\Models\Wallet;
 use App\Domains\Wallet\Models\WalletMovement;
 use App\Http\Middleware\RoleMiddleware;
+use App\Jobs\Games\Trivia\FinalizeTriviaGame;
 use App\Models\Currency;
 use App\Models\MovementType;
 use App\Models\User;
@@ -117,7 +118,9 @@ class TriviaFullFlowTest extends TestCase
         $this->assertEqualsWithDelta(50.0, (float) DB::connection('pgsql_trivia')->table('trivia_participants')
             ->where('room_id', (string) $room->id)->where('user_id', (string) $winner->id)->value('prize_won'), 0.001);
 
-        // 5. Efectos secundarios del cierre: ELO de ambos jugadores y XP.
+        // 5. Efectos secundarios del cierre: se encolan aparte (no retrasan el cierre) y, al correr, dan ELO de ambos jugadores y XP.
+        Queue::assertPushed(FinalizeTriviaGame::class, fn (FinalizeTriviaGame $job) => $job->gameId === (string) $gameId);
+        app()->call([new FinalizeTriviaGame((string) $gameId, (string) $room->id), 'handle']);
         $this->assertSame(2, DB::connection('pgsql_trivia')->table('trivia_skill_ratings')
             ->whereIn('user_id', [(string) $winner->id, (string) $loser->id])->count());
         $this->assertGreaterThan(0, (int) DB::table('user_levels')->where('user_id', $winner->id)->value('total_xp'));

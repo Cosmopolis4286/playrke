@@ -11,6 +11,7 @@ use App\Services\Platform\FinancialReconciliationService;
 use App\Services\Platform\PlatformReceivableService;
 use App\Services\Platform\PlatformWalletService;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Revierte lo que la venta de un lote sumó cuando ese lote se reembolsa
@@ -40,25 +41,6 @@ final class BingoLotSaleReversalService
         private readonly PlatformReceivableService $receivables,
         private readonly FinancialReconciliationService $reconciliation,
     ) {
-    }
-
-    /**
-     * Resta del gasto acumulado del jugador (LTV) lo reembolsado. Solo compras
-     * directas del jugador (seller_type USER); es métrica, no frena el reembolso.
-     */
-    private function reversePlayerSpend(BingoCardLot $lot) : void
-    {
-        if ($lot->seller_type !== 'USER' || ! $lot->room_user_id || (float) $lot->exchange_rate <= 0) {
-            return;
-        }
-
-        try {
-            $usd = round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3);
-            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', (string) $lot->room_user_id)
-                ->update(['amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('GREATEST(amount_spent_usd - ' . number_format($usd, 3, '.', '') . ', 0)')]);
-        } catch (\Throwable $e) {
-            Log::warning('[BingoLotSaleReversalService] No se pudo revertir amount_spent_usd', ['lot_id' => (string) $lot->id, 'error' => $e->getMessage()]);
-        }
     }
 
     /**
@@ -220,6 +202,25 @@ final class BingoLotSaleReversalService
         );
 
         return 0.0;
+    }
+
+    /**
+     * Resta del gasto acumulado del jugador (LTV) lo reembolsado. Solo compras
+     * directas del jugador (seller_type USER); es métrica, no frena el reembolso.
+     */
+    private function reversePlayerSpend(BingoCardLot $lot) : void
+    {
+        if ($lot->seller_type !== 'USER' || ! $lot->room_user_id || (float) $lot->exchange_rate <= 0) {
+            return;
+        }
+
+        try {
+            $usd = round((float) $lot->sale_amount / (float) $lot->exchange_rate, 3);
+            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', (string) $lot->room_user_id)
+                ->update(['amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('GREATEST(amount_spent_usd - ' . number_format($usd, 3, '.', '') . ', 0)')]);
+        } catch (Throwable $e) {
+            Log::warning('[BingoLotSaleReversalService] No se pudo revertir amount_spent_usd', ['lot_id' => (string) $lot->id, 'error' => $e->getMessage()]);
+        }
     }
 
     /**

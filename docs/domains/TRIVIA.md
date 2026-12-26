@@ -294,3 +294,11 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Inicio exacto de salas programadas:** al crear o cambiar la hora de una sala se encola `StartScheduledTriviaRoom` con retraso hasta `scheduled_at`; el cron por minuto sigue de respaldo (cola caída, jugadores que llegan después del mínimo). El job se descarta si la sala ya no espera o cambió de hora. La lógica es la misma (`ScheduledRoomStarter`).
 - **`trivia:notify-starting-soon`** lee de una vez a quién ya avisó (una operación de caché por sala y minuto, no una por jugador).
 - Índices nuevos: `trivia_games(status, ended_at)` y `trivia_scores(created_at)`.
+## Cierre de partida robusto
+
+- **Puntajes en lote:** al terminar, `TriviaFinalResultsWriter` guarda puntajes y participantes con un `UPDATE ... FROM (VALUES ...)` por tramo de 250 jugadores (antes ~3 consultas por jugador).
+- **Lo lento va aparte:** ratings de habilidad, XP y logros los hace el job `FinalizeTriviaGame` (cola de Trivia, 300 s, 3 intentos), después de repartir premios y avisar a los clientes. Es idempotente: el rating se marca por partida y la participación se omite a quien ya la tiene. Si falla un jugador, el reintento retoma solo a quien falta.
+- **Recuperación:** si el cierre confirmó la base y murió antes de avisar o de dar XP, el watchdog (`finishGameFromDatabase`) vuelve a avisar `trivia.game.finished` y a encolar el job.
+- **Tiempo del job:** la fase `advance` de `AdvanceTriviaQuestion` tiene 120 s (la de cierre sigue en 10 s), porque puede terminar la partida.
+- **Rachas:** se calculan recorriendo las respuestas en streaming (por jugador y hora), sin cargar todas en memoria.
+- **Estado en Redis:** `updateField` toma un lock corto por partida (`trivia:game:{id}:state-write`) para que el cierre de pregunta y la pausa no se pisen; si no lo obtiene en 2 s escribe igual.

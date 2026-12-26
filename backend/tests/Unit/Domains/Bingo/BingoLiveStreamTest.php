@@ -9,37 +9,6 @@ use PHPUnit\Framework\TestCase;
 
 class BingoLiveStreamTest extends TestCase
 {
-    #[Test]
-    #[DataProvider('validLinks')]
-    public function reconoce_enlaces_de_las_plataformas_permitidas(string $input, string $canonical, ?string $embed) : void
-    {
-        $this->assertSame($canonical, BingoLiveStream::canonical($input));
-        $this->assertSame($embed, BingoLiveStream::embedUrl($input, 'playrke.test'));
-    }
-
-    #[Test]
-    #[DataProvider('invalidLinks')]
-    public function rechaza_todo_lo_que_no_sea_un_enlace_conocido(string $input) : void
-    {
-        $this->assertNull(BingoLiveStream::canonical($input));
-        $this->assertNull(BingoLiveStream::embedUrl($input, 'playrke.test'));
-        $this->assertFalse(BingoLiveStream::isValid($input));
-    }
-
-    #[Test]
-    public function vacio_es_valido_y_no_incrusta_nada() : void
-    {
-        $this->assertTrue(BingoLiveStream::isValid(null));
-        $this->assertTrue(BingoLiveStream::isValid('  '));
-        $this->assertNull(BingoLiveStream::embedUrl(null));
-    }
-
-    #[Test]
-    public function twitch_sin_dominio_padre_no_incrusta() : void
-    {
-        $this->assertNull(BingoLiveStream::embedUrl('https://twitch.tv/playrke', null));
-    }
-
     public static function invalidLinks() : array
     {
         return [
@@ -68,5 +37,36 @@ class BingoLiveStreamTest extends TestCase
             'vimeo' => ['https://vimeo.com/123456789', 'https://vimeo.com/123456789', 'https://player.vimeo.com/video/123456789'],
             'vimeo player' => ['https://player.vimeo.com/video/123456789', 'https://vimeo.com/123456789', 'https://player.vimeo.com/video/123456789'],
         ];
+    }
+
+    #[Test]
+    #[DataProvider('invalidLinks')]
+    public function rechaza_todo_lo_que_no_sea_un_enlace_conocido(string $input) : void
+    {
+        $this->assertNull(BingoLiveStream::canonical($input));
+        $this->assertNull(BingoLiveStream::embedUrl($input, 'playrke.test'));
+        $this->assertFalse(BingoLiveStream::isValid($input));
+    }
+
+    #[Test]
+    #[DataProvider('validLinks')]
+    public function reconoce_enlaces_de_las_plataformas_permitidas(string $input, string $canonical, ?string $embed) : void
+    {
+        $this->assertSame($canonical, BingoLiveStream::canonical($input));
+        $this->assertSame($embed, BingoLiveStream::embedUrl($input, 'playrke.test'));
+    }
+
+    #[Test]
+    public function twitch_sin_dominio_padre_no_incrusta() : void
+    {
+        $this->assertNull(BingoLiveStream::embedUrl('https://twitch.tv/playrke', null));
+    }
+
+    #[Test]
+    public function vacio_es_valido_y_no_incrusta_nada() : void
+    {
+        $this->assertTrue(BingoLiveStream::isValid(null));
+        $this->assertTrue(BingoLiveStream::isValid('  '));
+        $this->assertNull(BingoLiveStream::embedUrl(null));
     }
 }

@@ -33,10 +33,14 @@ use Throwable;
 class AdvanceTriviaQuestion implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public const ADVANCE_TIMEOUT = 120;
     public const PHASE_ADVANCE = 'advance';
 
     public const PHASE_CLOSE = 'close';
 
+    // Cerrar o abrir una pregunta es rápido; la fase de avance puede terminar la partida (cierre, premios), que con muchos
+    // jugadores necesita más tiempo del que un job de 10 s permite.
     public int $timeout = 10;
 
     // Reintentos solo para re-encolarse mientras corre un extra_time ajeno
@@ -48,6 +52,10 @@ class AdvanceTriviaQuestion implements ShouldQueue
         public readonly string $questionId,
         public readonly string $phase = self::PHASE_CLOSE,
     ) {
+        if ($phase === self::PHASE_ADVANCE) {
+            $this->timeout = self::ADVANCE_TIMEOUT;
+        }
+
         if ($queue = config('trivia.queue')) {
             $this->onQueue($queue);
         }

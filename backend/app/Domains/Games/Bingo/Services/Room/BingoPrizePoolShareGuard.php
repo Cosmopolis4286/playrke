@@ -26,25 +26,6 @@ final class BingoPrizePoolShareGuard
     /** Misma comisión de RKE por defecto que usa BingoRoomCrudService. */
     private const DEFAULT_RKE_PCT = 5.0;
 
-    public static function rkePct() : float
-    {
-        $value = GameConfig::whereHas('game', fn ($q) => $q->where('name', 'BINGO'))
-            ->where('param', 'COMMISSION')
-            ->value('value');
-
-        return $value === null ? self::DEFAULT_RKE_PCT : (float) $value;
-    }
-
-    /** Tasa de la comercializadora creadora de la sala (0 si el creador no lo es). */
-    public static function networkPct(int|string|null $creatorUserId) : float
-    {
-        if ($creatorUserId === null || $creatorUserId === '') {
-            return 0.0;
-        }
-
-        return (float) (Commerce::where('user_id', (string) $creatorUserId)->value('commission') ?? 0);
-    }
-
     /**
      * @return array{rke: float, room: float, jackpot: float, network: float, total: float}
      */
@@ -60,6 +41,25 @@ final class BingoPrizePoolShareGuard
             'network' => $network,
             'total' => round($rke + $roomPct + $jackpotPct + $network, 2),
         ];
+    }
+
+    /** Tasa de la comercializadora creadora de la sala (0 si el creador no lo es). */
+    public static function networkPct(int|string|null $creatorUserId) : float
+    {
+        if ($creatorUserId === null || $creatorUserId === '') {
+            return 0.0;
+        }
+
+        return (float) (Commerce::where('user_id', (string) $creatorUserId)->value('commission') ?? 0);
+    }
+
+    public static function rkePct() : float
+    {
+        $value = GameConfig::whereHas('game', fn ($q) => $q->where('name', 'BINGO'))
+            ->where('param', 'COMMISSION')
+            ->value('value');
+
+        return $value === null ? self::DEFAULT_RKE_PCT : (float) $value;
     }
 
     /** Mensaje para el formulario de la sala, o null si el reparto es viable. */

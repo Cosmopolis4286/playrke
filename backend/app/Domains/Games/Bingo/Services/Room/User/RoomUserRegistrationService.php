@@ -139,33 +139,6 @@ class RoomUserRegistrationService implements RoomUserRegistrationInterface
         }
     }
 
-
-    private function resolveRole(array $userData, BingoRoomUser $roomUser) : string
-    {
-        if ($roomUser->role === BingoRoomUser::ROLE_ADMIN) {
-            return BingoRoomUser::ROLE_ADMIN;
-        }
-
-        $isExternalSale = ! empty($userData['externalPlayerId']);
-        $hasPlayerRole = in_array($roomUser->role, [
-            BingoRoomUser::ROLE_PLAYER,
-            BingoRoomUser::ROLE_PLAYER_SELLER,
-        ], true);
-        $hasSellerRole = in_array($roomUser->role, [
-            BingoRoomUser::ROLE_SELLER,
-            BingoRoomUser::ROLE_PLAYER_SELLER,
-        ], true);
-
-        $hasPlayerRole = $hasPlayerRole || ! $isExternalSale;
-        $hasSellerRole = $hasSellerRole || $isExternalSale;
-
-        return match (true) {
-            $hasPlayerRole && $hasSellerRole => BingoRoomUser::ROLE_PLAYER_SELLER,
-            $hasSellerRole => BingoRoomUser::ROLE_SELLER,
-            default => BingoRoomUser::ROLE_PLAYER,
-        };
-    }
-
     /**
      * Actualizar la cantidad de cartones de un usuario
      *
@@ -220,5 +193,31 @@ class RoomUserRegistrationService implements RoomUserRegistrationInterface
         }
 
         return true;
+    }
+
+    private function resolveRole(array $userData, BingoRoomUser $roomUser) : string
+    {
+        if ($roomUser->role === BingoRoomUser::ROLE_ADMIN) {
+            return BingoRoomUser::ROLE_ADMIN;
+        }
+
+        $isExternalSale = ! empty($userData['externalPlayerId']);
+        $hasPlayerRole = in_array($roomUser->role, [
+            BingoRoomUser::ROLE_PLAYER,
+            BingoRoomUser::ROLE_PLAYER_SELLER,
+        ], true);
+        $hasSellerRole = in_array($roomUser->role, [
+            BingoRoomUser::ROLE_SELLER,
+            BingoRoomUser::ROLE_PLAYER_SELLER,
+        ], true);
+
+        $hasPlayerRole = $hasPlayerRole || ! $isExternalSale;
+        $hasSellerRole = $hasSellerRole || $isExternalSale;
+
+        return match (true) {
+            $hasPlayerRole && $hasSellerRole => BingoRoomUser::ROLE_PLAYER_SELLER,
+            $hasSellerRole => BingoRoomUser::ROLE_SELLER,
+            default => BingoRoomUser::ROLE_PLAYER,
+        };
     }
 }

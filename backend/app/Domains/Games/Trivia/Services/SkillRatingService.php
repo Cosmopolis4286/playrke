@@ -101,9 +101,10 @@ final class SkillRatingService
 
         // Cargar/crear todos los ratings de golpe
         $playerIds = array_column($finalRanks, 'playerId');
-        $ratings = [];
+        // Una consulta para los que ya tienen rating; solo se crean (firstOrCreate) los que faltan.
+        $ratings = TriviaSkillRating::query()->whereIn('user_id', $playerIds)->get()->keyBy(fn (TriviaSkillRating $r) => (string) $r->user_id)->all();
         foreach ($playerIds as $id) {
-            $ratings[$id] = TriviaSkillRating::forUser($id);
+            $ratings[$id] ??= TriviaSkillRating::forUser($id);
         }
 
         // Rating promedio de oponentes (para expected score)

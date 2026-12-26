@@ -833,6 +833,7 @@ final class BingoCardGenerateService
             totalPlayers: (int) $fresh->total_players,
             cardPriceUsd: (float) ($fresh->config?->card_price_usd ?? 0),
             totalCards: (int) $fresh->total_cards,
+            numericRoomId: (string) $fresh->id,
         );
 
         $toOthers ? broadcast($event)->toOthers() : broadcast($event);

@@ -12,22 +12,6 @@ use Tests\TestCase;
 
 class BingoRoomHealthCheckServiceTest extends TestCase
 {
-    public function test_uses_persisted_players_and_cards_when_denormalized_counters_are_stale() : void
-    {
-        $room = $this->makeRoom(
-            denormalizedPlayers: 0,
-            denormalizedCards: 0,
-            actualPlayers: 3,
-            actualCards: 4,
-            minPlayers: 2,
-            minCards: 2,
-        );
-
-        $errors = app(BingoRoomHealthCheckService::class)->collectErrors($room);
-
-        $this->assertSame([], $errors);
-    }
-
     public function test_rejects_room_using_actual_counts_even_when_denormalized_counters_are_high() : void
     {
         $room = $this->makeRoom(
@@ -46,6 +30,22 @@ class BingoRoomHealthCheckServiceTest extends TestCase
         $this->assertStringContainsString('mínimo 2 jugadores', $errors[0] . $errors[1]);
         $this->assertStringContainsString('tiene 1', $errors[0]);
         $this->assertStringContainsString('tiene 1', $errors[1]);
+    }
+
+    public function test_uses_persisted_players_and_cards_when_denormalized_counters_are_stale() : void
+    {
+        $room = $this->makeRoom(
+            denormalizedPlayers: 0,
+            denormalizedCards: 0,
+            actualPlayers: 3,
+            actualCards: 4,
+            minPlayers: 2,
+            minCards: 2,
+        );
+
+        $errors = app(BingoRoomHealthCheckService::class)->collectErrors($room);
+
+        $this->assertSame([], $errors);
     }
 
     private function makeRoom(
