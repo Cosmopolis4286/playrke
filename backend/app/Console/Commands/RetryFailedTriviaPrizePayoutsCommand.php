@@ -39,11 +39,15 @@ class RetryFailedTriviaPrizePayoutsCommand extends Command
         $skipped = 0;
 
         try {
+            // Solo la ventana reciente: revisar toda la historia cada 5 minutos (con varias consultas por partida) crece sin límite.
+            $window = max(1, (int) config('trivia.prizes.retry_window_days', 14));
             $gameIds = TriviaGame::where('status', 'finished')
+                ->where(fn ($q) => $q->where('ended_at', '>=', now()->subDays($window))->orWhereNull('ended_at'))
                 ->pluck('room_id', 'id');
+            $rooms = TriviaRoom::whereIn('id', $gameIds->values()->unique()->all())->get()->keyBy(fn (TriviaRoom $r) => (string) $r->id);
 
             foreach ($gameIds as $gameId => $roomId) {
-                $room = TriviaRoom::find($roomId);
+                $room = $rooms[(string) $roomId] ?? null;
 
                 if (! $room || (float) $room->prize_amount <= 0 && (float) $room->sponsor_prize <= 0 && $room->prize_model !== 'pool') {
                     continue;

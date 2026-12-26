@@ -57,73 +57,90 @@ class TriviaRoomRefundService
             ->get();
 
         $refundedCount = 0;
+        $failures = [];
 
         foreach ($participants as $participant) {
-            DB::transaction(function() use ($room, $participant, $reasonMessage, &$refundedCount) {
-                $wallet = $this->walletService->findActiveWallet(
-                    (string) $participant->user_id,
-                    (string) $participant->paid_currency_id,
-                );
-
-                if (! $wallet) {
-                    Log::warning('[TriviaRoomRefundService] Wallet no disponible para reembolso — la sala no debe finalizar su cancelación', [
-                        'room_id' => $room->id,
-                        'user_id' => $participant->user_id,
-                    ]);
-
-                    throw new RuntimeException("No hay wallet activa para reembolsar al participante {$participant->user_id} de la sala {$room->id}.");
-                }
-
-                // Identificar el gasto exacto para conservar la separación entre
-                // bonus_balance y saldo retirable. Sin el movimiento original no
-                // se puede inferir la porción de bono de forma segura: fallar y
-                // dejar la sala en cancelling es preferible a convertir bono en
-                // dinero retirable.
-                $originalEntry = WalletMovement::where('user_id', $participant->user_id)
-                    ->where('type', WalletMovement::TYPE_TRIVIA_ENTRY)
-                    ->where('amount', $participant->paid_amount)
-                    ->where('metadata->room_id', (string) $room->id)
-                    ->latest('created_at')
-                    ->first();
-
-                if (! $originalEntry || ! array_key_exists('bonus_amount', $originalEntry->metadata ?? [])) {
-                    Log::error('[TriviaRoomRefundService] No se encontró el movimiento original completo; se detiene el reembolso', [
-                        'room_id' => $room->id,
-                        'user_id' => $participant->user_id,
-                        'paid_amount' => (float) $participant->paid_amount,
-                    ]);
-
-                    throw new RuntimeException("No se pudo verificar la composición de la entrada del participante {$participant->user_id} en la sala {$room->id}.");
-                }
-
-                $bonusPortion = (float) $originalEntry->metadata['bonus_amount'];
-
-                $movement = $this->walletService->recordRefund(
-                    wallet: $wallet,
-                    amount: (float) $participant->paid_amount,
-                    gameId: (string) $room->id,
-                    description: "Reembolso Trivia: sala {$room->title} ({$room->code})",
-                    bonusPortion: $bonusPortion,
-                    idempotencyKey: "trivia_refund:{$room->id}:{$participant->user_id}",
-                );
-
-                // Notificar y contar únicamente cuando se creó el movimiento.
-                if ($movement->wasRecentlyCreated) {
-                    $this->notificationService->create(
-                        userId: (string) $participant->user_id,
-                        type: 'SYSTEM',
-                        title: '↩️ Trivia cancelada — reembolso aplicado',
-                        message: $reasonMessage,
-                        data: [
-                            'room_id' => (string) $room->id,
-                            'room_code' => $room->code,
-                            'amount' => (float) $participant->paid_amount,
-                        ],
+            // Un participante que no se puede reembolsar (sin wallet, sin movimiento original) no frena a los demás:
+            // se siguen reembolsando y al final se avisa con el error, para que la sala quede en `cancelling` y se
+            // reintente solo lo que falta (cada reembolso es idempotente).
+            try {
+                DB::transaction(function() use ($room, $participant, $reasonMessage, &$refundedCount) {
+                    $wallet = $this->walletService->findActiveWallet(
+                        (string) $participant->user_id,
+                        (string) $participant->paid_currency_id,
                     );
 
-                    $refundedCount++;
-                }
-            });
+                    if (! $wallet) {
+                        Log::warning('[TriviaRoomRefundService] Wallet no disponible para reembolso — la sala no debe finalizar su cancelación', [
+                            'room_id' => $room->id,
+                            'user_id' => $participant->user_id,
+                        ]);
+
+                        throw new RuntimeException("No hay wallet activa para reembolsar al participante {$participant->user_id} de la sala {$room->id}.");
+                    }
+
+                    // Identificar el gasto exacto para conservar la separación entre
+                    // bonus_balance y saldo retirable. Sin el movimiento original no
+                    // se puede inferir la porción de bono de forma segura: fallar y
+                    // dejar la sala en cancelling es preferible a convertir bono en
+                    // dinero retirable.
+                    $originalEntry = WalletMovement::where('user_id', $participant->user_id)
+                        ->where('type', WalletMovement::TYPE_TRIVIA_ENTRY)
+                        ->where('amount', $participant->paid_amount)
+                        ->where('metadata->room_id', (string) $room->id)
+                        ->latest('created_at')
+                        ->first();
+
+                    if (! $originalEntry || ! array_key_exists('bonus_amount', $originalEntry->metadata ?? [])) {
+                        Log::error('[TriviaRoomRefundService] No se encontró el movimiento original completo; se detiene el reembolso', [
+                            'room_id' => $room->id,
+                            'user_id' => $participant->user_id,
+                            'paid_amount' => (float) $participant->paid_amount,
+                        ]);
+
+                        throw new RuntimeException("No se pudo verificar la composición de la entrada del participante {$participant->user_id} en la sala {$room->id}.");
+                    }
+
+                    $bonusPortion = (float) $originalEntry->metadata['bonus_amount'];
+
+                    $movement = $this->walletService->recordRefund(
+                        wallet: $wallet,
+                        amount: (float) $participant->paid_amount,
+                        gameId: (string) $room->id,
+                        description: "Reembolso Trivia: sala {$room->title} ({$room->code})",
+                        bonusPortion: $bonusPortion,
+                        idempotencyKey: "trivia_refund:{$room->id}:{$participant->user_id}",
+                    );
+
+                    // Notificar y contar únicamente cuando se creó el movimiento.
+                    if ($movement->wasRecentlyCreated) {
+                        $this->notificationService->create(
+                            userId: (string) $participant->user_id,
+                            type: 'SYSTEM',
+                            title: '↩️ Trivia cancelada — reembolso aplicado',
+                            message: $reasonMessage,
+                            data: [
+                                'room_id' => (string) $room->id,
+                                'room_code' => $room->code,
+                                'amount' => (float) $participant->paid_amount,
+                            ],
+                        );
+
+                        $refundedCount++;
+                    }
+                });
+            } catch (Throwable $e) {
+                $failures[] = (string) $participant->user_id;
+                Log::error('[TriviaRoomRefundService] Reembolso fallido; se continúa con los demás participantes', [
+                    'room_id' => (string) $room->id,
+                    'user_id' => (string) $participant->user_id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        if ($failures !== []) {
+            throw new RuntimeException(sprintf('No se pudo reembolsar a %d participante(s) de la sala %s (%s); %d ya reembolsado(s).', count($failures), $room->id, implode(', ', array_slice($failures, 0, 5)), $refundedCount));
         }
 
         return $refundedCount;

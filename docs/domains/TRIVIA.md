@@ -286,6 +286,14 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Banco de preguntas (admin):** los cinco conteos son una consulta; la búsqueda escapa `%`, `_` y `\` (antes `%` coincidía con todo) y se limita a 100 caracteres.
 
 
+## Crons y retención
+
+- **`trivia:prune`** (diario, en el panel de tareas; `--dry-run` para contar): borra las respuestas, usos de poderes y eventos de partidas terminadas o canceladas hace más de `TRIVIA_RETENTION_ANSWERS_DAYS` días (180; `0` = no borrar), por lotes de `TRIVIA_RETENTION_CHUNK` partidas. Conserva partidas, puntajes, participantes, preguntas de la partida y premios. Las métricas de administración que leen respuestas ven hasta esa antigüedad.
+- **`trivia:retry-failed-prize-payouts`** solo revisa partidas terminadas en los últimos `TRIVIA_PRIZE_RETRY_DAYS` días (14) y carga sus salas de una vez; antes recorría toda la historia cada 5 minutos con varias consultas por partida. Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
+- **Reembolso de una sala cancelada:** un participante que no se puede reembolsar (sin wallet activa, sin movimiento original) ya no frena a los demás: se reembolsa a todos los posibles y al final se avisa con el error; la sala queda en `cancelling` y el siguiente intento completa solo lo que falta (cada reembolso es idempotente).
+- **Inicio exacto de salas programadas:** al crear o cambiar la hora de una sala se encola `StartScheduledTriviaRoom` con retraso hasta `scheduled_at`; el cron por minuto sigue de respaldo (cola caída, jugadores que llegan después del mínimo). El job se descarta si la sala ya no espera o cambió de hora. La lógica es la misma (`ScheduledRoomStarter`).
+- **`trivia:notify-starting-soon`** lee de una vez a quién ya avisó (una operación de caché por sala y minuto, no una por jugador).
+- Índices nuevos: `trivia_games(status, ended_at)` y `trivia_scores(created_at)`.
 ## Cierre de partida robusto
 
 - **Puntajes en lote:** al terminar, `TriviaFinalResultsWriter` guarda puntajes y participantes con un `UPDATE ... FROM (VALUES ...)` por tramo de 250 jugadores (antes ~3 consultas por jugador).

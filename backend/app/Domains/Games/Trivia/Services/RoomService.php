@@ -133,6 +133,8 @@ class RoomService implements RoomServiceInterface
         // Recargar con equipos
         $room->load('teams');
 
+        $this->scheduleExactStart($room);
+
         // Crear DTO
         $roomDto = new RoomDTO(
             roomId: (string) $room->id,
@@ -612,6 +614,10 @@ class RoomService implements RoomServiceInterface
 
         $room->update($updateData);
 
+        if (array_key_exists('scheduled_at', $updateData)) {
+            $this->scheduleExactStart($room->refresh());
+        }
+
         return $this->refreshRoomCache($roomId);
     }
 
@@ -839,6 +845,23 @@ class RoomService implements RoomServiceInterface
             Redis::expire($key, self::TTL);
         } catch (Throwable) {
             // Redis no disponible — ignorar
+        }
+    }
+
+    /**
+     * Encola el arranque a la hora exacta de una sala programada (el cron por minuto queda de respaldo). Si la hora cambia,
+     * el job viejo se descarta solo: compara su marca con la hora actual de la sala.
+     */
+    private function scheduleExactStart(TriviaRoom $room) : void
+    {
+        if ($room->scheduled_at === null || ! $room->scheduled_at->isFuture()) {
+            return;
+        }
+
+        try {
+            \App\Jobs\Games\Trivia\StartScheduledTriviaRoom::dispatch((string) $room->id, $room->scheduled_at->getTimestamp())->delay($room->scheduled_at);
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[RoomService] No se pudo encolar el inicio exacto: ' . $e->getMessage(), ['room_id' => (string) $room->id]);
         }
     }
 }
