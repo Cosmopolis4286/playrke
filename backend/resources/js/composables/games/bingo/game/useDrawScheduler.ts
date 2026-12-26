@@ -15,6 +15,11 @@ export function useDrawScheduler(routeKey: Ref<string>) {
   }
 
   async function triggerStartDraw() {
+    // Esta ruta solo existe en entorno local (routes/modules/games/bingo.php). En producción el
+    // sorteo lo despacha el scheduler (bingo:start-pending-draws); si cada cliente conectado
+    // lanzara este POST, al llegar el contador a cero se produciría una ráfaga de N respuestas 404.
+    if (!import.meta.env.DEV) return
+
     try {
       await backendClient.post(`/bingo/${routeKey.value}/dev-start-draw`)
     } catch (e) {

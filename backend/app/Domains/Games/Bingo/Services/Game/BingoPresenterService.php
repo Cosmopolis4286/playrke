@@ -12,6 +12,7 @@ use App\Domains\Games\Bingo\ValueObjects\BingoLiveStream;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /**
  * Bingo en vivo con presentador (draw_pacing = HOST).
@@ -27,24 +28,20 @@ use Illuminate\Support\Facades\Cache;
  */
 class BingoPresenterService
 {
-    public function __construct(private readonly BingoRoomAuditLogger $auditLogger)
-    {
-    }
-
     public const PACING_AUTO = 'AUTO';
     public const PACING_HOST = 'HOST';
 
     private const STATE_TTL_SECONDS = 86400;
 
-    public static function nextKey(string $roomId) : string
-    {
-        return "bingo:host:next:{$roomId}";
-    }
-
     /** Marca: el presentador no respondió y la sala corre en automático. */
     public static function autoKey(string $roomId) : string
     {
         return "bingo:host:auto:{$roomId}";
+    }
+
+    public static function nextKey(string $roomId) : string
+    {
+        return "bingo:host:next:{$roomId}";
     }
 
     public static function pausedKey(string $roomId) : string
@@ -58,13 +55,29 @@ class BingoPresenterService
         return "bingo:host:undo:{$roomId}";
     }
 
-    /** Quién presenta: el anfitrión de la sala o, si no hay, su creador. */
-    public function presenterId(BingoRoom $room) : ?string
+    public function __construct(private readonly BingoRoomAuditLogger $auditLogger)
     {
-        $config = $room->relationLoaded('config') ? $room->config : $room->load('config')->config;
-        $id = $config?->host_user_id ?: $config?->creator_user_id ?: $room->creator_user_id;
+    }
 
-        return $id ? (string) $id : null;
+    /** Aviso de texto a los jugadores (no afecta al sorteo). */
+    public function announce(User $user, BingoRoom $room, string $message) : array
+    {
+        $this->assertCanDrive($user, $room);
+
+        $message = trim(mb_substr(strip_tags($message), 0, 140));
+
+        if ($message !== '') {
+            $this->broadcast($room, $this->isPaused($room) ? 'paused' : 'live', $message);
+            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_ANNOUNCE, 'Aviso del presentador: ' . $message, $user);
+        }
+
+        return $this->state($room);
+    }
+
+    public function canPresent(User $user, BingoRoom $room) : bool
+    {
+        return (string) $user->id === $this->presenterId($room)
+            || $user->hasRole(['admin', 'superadmin']);
     }
 
     public function isHostPaced(BingoRoom $room) : bool
@@ -74,10 +87,36 @@ class BingoPresenterService
         return ($config?->draw_pacing ?? self::PACING_AUTO) === self::PACING_HOST;
     }
 
-    public function canPresent(User $user, BingoRoom $room) : bool
+    public function isPaused(BingoRoom $room) : bool
     {
-        return (string) $user->id === $this->presenterId($room)
-            || $user->hasRole(['admin', 'superadmin']);
+        return Cache::has(self::pausedKey((string) $room->id));
+    }
+
+    public function pause(User $user, BingoRoom $room) : array
+    {
+        $this->assertCanDrive($user, $room);
+
+        // Solo cuenta (y audita) la pausa que realmente cambia el estado.
+        $wasPaused = $this->isPaused($room);
+
+        Cache::put(self::pausedKey((string) $room->id), 1, now()->addSeconds(self::STATE_TTL_SECONDS));
+        Cache::forget(self::nextKey((string) $room->id));
+        $this->broadcast($room, 'paused');
+
+        if (! $wasPaused) {
+            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_PAUSED, 'Sorteo en pausa por el presentador', $user);
+        }
+
+        return $this->state($room);
+    }
+
+    /** Quién presenta: el anfitrión de la sala o, si no hay, su creador. */
+    public function presenterId(BingoRoom $room) : ?string
+    {
+        $config = $room->relationLoaded('config') ? $room->config : $room->load('config')->config;
+        $id = $config?->host_user_id ?: $config?->creator_user_id ?: $room->creator_user_id;
+
+        return $id ? (string) $id : null;
     }
 
     /**
@@ -147,24 +186,6 @@ class BingoPresenterService
         return $state;
     }
 
-    public function pause(User $user, BingoRoom $room) : array
-    {
-        $this->assertCanDrive($user, $room);
-
-        // Solo cuenta (y audita) la pausa que realmente cambia el estado.
-        $wasPaused = $this->isPaused($room);
-
-        Cache::put(self::pausedKey((string) $room->id), 1, now()->addSeconds(self::STATE_TTL_SECONDS));
-        Cache::forget(self::nextKey((string) $room->id));
-        $this->broadcast($room, 'paused');
-
-        if (! $wasPaused) {
-            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_PAUSED, 'Sorteo en pausa por el presentador', $user);
-        }
-
-        return $this->state($room);
-    }
-
     public function resume(User $user, BingoRoom $room) : array
     {
         $this->assertCanDrive($user, $room);
@@ -179,31 +200,6 @@ class BingoPresenterService
         }
 
         return $this->state($room);
-    }
-
-    /** Aviso de texto a los jugadores (no afecta al sorteo). */
-    public function announce(User $user, BingoRoom $room, string $message) : array
-    {
-        $this->assertCanDrive($user, $room);
-
-        $message = trim(mb_substr(strip_tags($message), 0, 140));
-
-        if ($message !== '') {
-            $this->broadcast($room, $this->isPaused($room) ? 'paused' : 'live', $message);
-            $this->auditSafely($room, BingoRoomAuditLogger::EVENT_PRESENTER_ANNOUNCE, 'Aviso del presentador: ' . $message, $user);
-        }
-
-        return $this->state($room);
-    }
-
-    /** La auditoría (métricas En Vivo) nunca debe romper el control del presentador. */
-    private function auditSafely(BingoRoom $room, string $event, string $description, User $user) : void
-    {
-        try {
-            $this->auditLogger->log($room, $event, 'presenter', $description, [], (string) $user->id);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('[BingoPresenterService] No se pudo auditar ' . $event, ['room_id' => (string) $room->id, 'error' => $e->getMessage()]);
-        }
     }
 
     /**
@@ -230,11 +226,6 @@ class BingoPresenterService
         $this->broadcast($room, $this->isPaused($room) ? 'paused' : 'live', null, BingoLiveStream::embedUrl($canonical, BingoLiveStream::parentHost()) ?? '');
 
         return $this->state($room);
-    }
-
-    public function isPaused(BingoRoom $room) : bool
-    {
-        return Cache::has(self::pausedKey((string) $room->id));
     }
 
     /**
@@ -283,11 +274,21 @@ class BingoPresenterService
         }
     }
 
+    /** La auditoría (métricas En Vivo) nunca debe romper el control del presentador. */
+    private function auditSafely(BingoRoom $room, string $event, string $description, User $user) : void
+    {
+        try {
+            $this->auditLogger->log($room, $event, 'presenter', $description, [], (string) $user->id);
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[BingoPresenterService] No se pudo auditar ' . $event, ['room_id' => (string) $room->id, 'error' => $e->getMessage()]);
+        }
+    }
+
     private function broadcast(BingoRoom $room, string $status, ?string $message = null, ?string $stream = null) : void
     {
         try {
             broadcast(new BingoPresenterUpdated((int) $room->id, $status, $message, $stream));
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             // Informativo: un fallo de websocket no debe romper el control del presentador.
             report($e);
         }

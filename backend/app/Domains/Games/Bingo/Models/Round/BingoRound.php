@@ -37,14 +37,14 @@ class BingoRound extends Model
 
     protected $table = 'bingo_rounds';
 
-    public function draws() : HasMany
-    {
-        return $this->hasMany(BingoDraw::class, 'round_id');
-    }
-
     public function bingoPattern() : BelongsTo
     {
         return $this->belongsTo(BingoPattern::class, 'bingo_pattern_id');
+    }
+
+    public function draws() : HasMany
+    {
+        return $this->hasMany(BingoDraw::class, 'round_id');
     }
 
     public function prizes() : HasMany

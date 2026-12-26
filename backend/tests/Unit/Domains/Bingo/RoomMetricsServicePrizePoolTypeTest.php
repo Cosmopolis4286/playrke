@@ -2,21 +2,23 @@
 
 namespace Tests\Unit\Domains\Bingo;
 
+use App\Contracts\JackpotMovementRepositoryInterface;
+use App\Contracts\JackpotRepositoryInterface;
 use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
 use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Creator\BingoCreatorSale;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoLotSaleReversalService;
-use App\Domains\Games\Bingo\Services\Room\Metrics\RoomMetricsService;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomStateCoordinator;
-use App\Contracts\JackpotMovementRepositoryInterface;
-use App\Contracts\JackpotRepositoryInterface;
+use App\Domains\Games\Bingo\Services\Room\Metrics\RoomMetricsService;
 use App\Models\Jackpot;
 use App\Services\Jackpot\JackpotLedgerService;
 use App\Services\Platform\PlatformWalletService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Mockery;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -52,104 +54,6 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
     }
 
     #[Test]
-    public function el_jackpot_se_descuenta_del_bote_tambien_por_moneda() : void
-    {
-        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
-
-        $this->sell($room, 100.0);
-
-        $fresh = $room->fresh();
-        // 100 - 5 (RKE) - 10 (creador) - 5 (jackpot) = 80, en USD y por moneda.
-        $this->assertEqualsWithDelta(80.0, (float) $fresh->prize_pool, 0.01);
-
-        $byCurrency = (array) $fresh->metrics_by_currency[$this->currencyId];
-        $this->assertEqualsWithDelta(80.0, (float) $byCurrency['prize_pool'], 0.01);
-        $this->assertEqualsWithDelta(5.0, (float) $byCurrency['jackpot_contribution'], 0.01);
-
-        // Y en BingoCreatorSale el jackpot va en su propia columna, no mezclado con premios.
-        $sale = BingoCreatorSale::where('room_id', $room->id)->firstOrFail();
-        $this->assertEqualsWithDelta(5.0, (float) $sale->jackpot_contribution, 0.01);
-        $this->assertEqualsWithDelta(80.0, (float) $sale->prize_pool_amount, 0.01);
-        $this->assertTrue($sale->is_valid, 'venta = RKE + creador + vendedor + jackpot + premios');
-    }
-
-    #[Test]
-    public function una_venta_con_comisiones_que_superan_el_monto_se_rechaza_sin_tocar_nada() : void
-    {
-        // 5 (RKE) + 10 (sala) + 20 (jackpot) + 70 (vendedor) = 105 % → bote -5.
-        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 20);
-
-        try {
-            app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
-                $room,
-                ['cardCount' => 1, 'currency' => $this->currencyId, 'exchangeRate' => 1, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
-                100.0,
-                70.0,
-            );
-            $this->fail('La venta con bote negativo debió rechazarse.');
-        } catch (BingoCardGenerateException $e) {
-            $this->assertSame('BINGO_PRIZE_POOL_NEGATIVE', $e->getMessage());
-        }
-
-        $fresh = $room->fresh();
-        $this->assertEqualsWithDelta(0.0, (float) $fresh->prize_pool, 0.001);
-        $this->assertEqualsWithDelta(0.0, (float) $fresh->total_sales, 0.001);
-        $this->assertSame(0, BingoCreatorSale::where('room_id', $room->id)->count());
-        $this->assertSame(0, DB::table('jackpot_movements')->where('room_id', $room->id)->count(), 'no debe aportarse al jackpot');
-    }
-
-    #[Test]
-    public function una_venta_que_deja_el_bote_exactamente_en_cero_se_acepta() : void
-    {
-        // 5 + 10 + 5 + 80 = 100 % → bote 0, no negativo.
-        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
-        $breakdown = null;
-
-        $ok = app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
-            $room,
-            ['cardCount' => 1, 'currency' => $this->currencyId, 'exchangeRate' => 1, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
-            100.0,
-            80.0,
-            $breakdown,
-        );
-
-        $this->assertTrue($ok);
-        $this->assertEqualsWithDelta(0.0, (float) $room->fresh()->prize_pool, 0.01);
-    }
-
-    #[Test]
-    public function la_auditoria_detecta_salas_con_bote_negativo() : void
-    {
-        $room = $this->makeRoom('ACCUMULATIVE');
-        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => -5]);
-
-        $this->artisan('bingo:audit-prize-pool-shares')
-            ->expectsOutputToContain('hallazgo')
-            ->assertExitCode(1);
-
-        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => 0]);
-    }
-
-    #[Test]
-    public function una_venta_sin_tasa_de_cambio_se_rechaza_en_vez_de_asumir_1() : void
-    {
-        $room = $this->makeRoom('ACCUMULATIVE');
-
-        try {
-            app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
-                $room,
-                ['cardCount' => 1, 'currency' => $this->currencyId, 'creator' => ['id' => '1'], 'saleChannel' => 'offline'],
-                100.0,
-            );
-            $this->fail('Una venta sin tasa debió rechazarse.');
-        } catch (BingoCardGenerateException $e) {
-            $this->assertSame('BINGO_CARD_EXCHANGE_RATE_MISSING', $e->getMessage());
-        }
-
-        $this->assertEqualsWithDelta(0.0, (float) $room->fresh()->total_sales, 0.001);
-    }
-
-    #[Test]
     public function el_bote_por_moneda_coincide_con_la_venta_del_creador_aunque_el_redondeo_difiera() : void
     {
         // Tasa 3.333: el RKE local calculado desde la venta (1.6665) y el derivado de
@@ -178,6 +82,41 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
             0.0001,
             'venta = RKE + sala + vendedor + jackpot + bote, al centavo',
         );
+    }
+
+    #[Test]
+    public function el_jackpot_se_descuenta_del_bote_tambien_por_moneda() : void
+    {
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
+
+        $this->sell($room, 100.0);
+
+        $fresh = $room->fresh();
+        // 100 - 5 (RKE) - 10 (creador) - 5 (jackpot) = 80, en USD y por moneda.
+        $this->assertEqualsWithDelta(80.0, (float) $fresh->prize_pool, 0.01);
+
+        $byCurrency = (array) $fresh->metrics_by_currency[$this->currencyId];
+        $this->assertEqualsWithDelta(80.0, (float) $byCurrency['prize_pool'], 0.01);
+        $this->assertEqualsWithDelta(5.0, (float) $byCurrency['jackpot_contribution'], 0.01);
+
+        // Y en BingoCreatorSale el jackpot va en su propia columna, no mezclado con premios.
+        $sale = BingoCreatorSale::where('room_id', $room->id)->firstOrFail();
+        $this->assertEqualsWithDelta(5.0, (float) $sale->jackpot_contribution, 0.01);
+        $this->assertEqualsWithDelta(80.0, (float) $sale->prize_pool_amount, 0.01);
+        $this->assertTrue($sale->is_valid, 'venta = RKE + creador + vendedor + jackpot + premios');
+    }
+
+    #[Test]
+    public function la_auditoria_detecta_salas_con_bote_negativo() : void
+    {
+        $room = $this->makeRoom('ACCUMULATIVE');
+        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => -5]);
+
+        $this->artisan('bingo:audit-prize-pool-shares')
+            ->expectsOutputToContain('hallazgo')
+            ->assertExitCode(1);
+
+        DB::table('bingo_rooms')->where('id', $room->id)->update(['prize_pool' => 0]);
     }
 
     #[Test]
@@ -296,10 +235,11 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
     {
         $room = $this->makeRoom('ACCUMULATIVE');
 
-        app()->instance(PlatformWalletService::class, new class {
+        app()->instance(PlatformWalletService::class, new class
+        {
             public function creditRke(string $currencyId, float $amount, string $description) : void
             {
-                throw new \RuntimeException('wallet platform unavailable');
+                throw new RuntimeException('wallet platform unavailable');
             }
         });
 
@@ -313,11 +253,44 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
     }
 
     #[Test]
+    public function un_fallo_al_guardar_el_movimiento_revierte_el_saldo_del_jackpot() : void
+    {
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
+        $jackpotTypeId = '930000000000000999';
+        $jackpot = app(JackpotRepositoryInterface::class)->firstOrCreateByType($jackpotTypeId);
+        $balanceBefore = (float) $jackpot->amount;
+
+        $movementRepository = Mockery::mock(JackpotMovementRepositoryInterface::class);
+        $movementRepository->shouldReceive('record')
+            ->once()
+            ->andThrow(new RuntimeException('movement insert failed'));
+        app()->instance(JackpotMovementRepositoryInterface::class, $movementRepository);
+
+        try {
+            app(JackpotLedgerService::class)->contribute(
+                jackpotTypeId: $jackpotTypeId,
+                amount: 5.0,
+                roomId: (string) $room->id,
+            );
+            $this->fail('El aporte debe fallar si no puede guardar su movimiento.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('movement insert failed', $e->getMessage());
+        }
+
+        $this->assertEqualsWithDelta(
+            $balanceBefore,
+            (float) Jackpot::query()->whereKey($jackpot->id)->value('amount'),
+            0.001,
+        );
+    }
+
+    #[Test]
     public function un_fallo_al_registrar_el_jackpot_impide_confirmar_la_venta() : void
     {
         $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
 
-        app()->instance(JackpotLedgerService::class, new class {
+        app()->instance(JackpotLedgerService::class, new class
+        {
             public function contribute(
                 string $jackpotTypeId,
                 float $amount,
@@ -325,7 +298,7 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
                 ?string $description = null,
                 ?array $metadata = null,
             ) : void {
-                throw new \RuntimeException('jackpot ledger unavailable');
+                throw new RuntimeException('jackpot ledger unavailable');
             }
         });
 
@@ -339,35 +312,66 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
     }
 
     #[Test]
-    public function un_fallo_al_guardar_el_movimiento_revierte_el_saldo_del_jackpot() : void
+    public function una_venta_con_comisiones_que_superan_el_monto_se_rechaza_sin_tocar_nada() : void
     {
-        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
-        $jackpotTypeId = '930000000000000999';
-        $jackpot = app(JackpotRepositoryInterface::class)->firstOrCreateByType($jackpotTypeId);
-        $balanceBefore = (float) $jackpot->amount;
-
-        $movementRepository = \Mockery::mock(JackpotMovementRepositoryInterface::class);
-        $movementRepository->shouldReceive('record')
-            ->once()
-            ->andThrow(new \RuntimeException('movement insert failed'));
-        app()->instance(JackpotMovementRepositoryInterface::class, $movementRepository);
+        // 5 (RKE) + 10 (sala) + 20 (jackpot) + 70 (vendedor) = 105 % → bote -5.
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 20);
 
         try {
-            app(JackpotLedgerService::class)->contribute(
-                jackpotTypeId: $jackpotTypeId,
-                amount: 5.0,
-                roomId: (string) $room->id,
+            app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
+                $room,
+                ['cardCount' => 1, 'currency' => $this->currencyId, 'exchangeRate' => 1, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
+                100.0,
+                70.0,
             );
-            $this->fail('El aporte debe fallar si no puede guardar su movimiento.');
-        } catch (\RuntimeException $e) {
-            $this->assertSame('movement insert failed', $e->getMessage());
+            $this->fail('La venta con bote negativo debió rechazarse.');
+        } catch (BingoCardGenerateException $e) {
+            $this->assertSame('BINGO_PRIZE_POOL_NEGATIVE', $e->getMessage());
         }
 
-        $this->assertEqualsWithDelta(
-            $balanceBefore,
-            (float) Jackpot::query()->whereKey($jackpot->id)->value('amount'),
-            0.001,
+        $fresh = $room->fresh();
+        $this->assertEqualsWithDelta(0.0, (float) $fresh->prize_pool, 0.001);
+        $this->assertEqualsWithDelta(0.0, (float) $fresh->total_sales, 0.001);
+        $this->assertSame(0, BingoCreatorSale::where('room_id', $room->id)->count());
+        $this->assertSame(0, DB::table('jackpot_movements')->where('room_id', $room->id)->count(), 'no debe aportarse al jackpot');
+    }
+
+    #[Test]
+    public function una_venta_que_deja_el_bote_exactamente_en_cero_se_acepta() : void
+    {
+        // 5 + 10 + 5 + 80 = 100 % → bote 0, no negativo.
+        $room = $this->makeRoom('ACCUMULATIVE', jackpotPct: 5);
+        $breakdown = null;
+
+        $ok = app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
+            $room,
+            ['cardCount' => 1, 'currency' => $this->currencyId, 'exchangeRate' => 1, 'creator' => ['id' => '1'], 'seller' => '1', 'saleChannel' => 'offline'],
+            100.0,
+            80.0,
+            $breakdown,
         );
+
+        $this->assertTrue($ok);
+        $this->assertEqualsWithDelta(0.0, (float) $room->fresh()->prize_pool, 0.01);
+    }
+
+    #[Test]
+    public function una_venta_sin_tasa_de_cambio_se_rechaza_en_vez_de_asumir_1() : void
+    {
+        $room = $this->makeRoom('ACCUMULATIVE');
+
+        try {
+            app(RoomMetricsService::class)->updateRoomMetricsWithCommissions(
+                $room,
+                ['cardCount' => 1, 'currency' => $this->currencyId, 'creator' => ['id' => '1'], 'saleChannel' => 'offline'],
+                100.0,
+            );
+            $this->fail('Una venta sin tasa debió rechazarse.');
+        } catch (BingoCardGenerateException $e) {
+            $this->assertSame('BINGO_CARD_EXCHANGE_RATE_MISSING', $e->getMessage());
+        }
+
+        $this->assertEqualsWithDelta(0.0, (float) $room->fresh()->total_sales, 0.001);
     }
 
     private function assertSaleFailureRollsBack(BingoRoom $room, array $saleData) : void
@@ -384,12 +388,12 @@ class RoomMetricsServicePrizePoolTypeTest extends TestCase
                 );
 
                 if (! $ok) {
-                    throw new \RuntimeException('La venta debe revertirse si falla un asiento financiero.');
+                    throw new RuntimeException('La venta debe revertirse si falla un asiento financiero.');
                 }
             });
 
             $this->fail('Se confirmó una venta sin registrar todos sus asientos financieros.');
-        } catch (\RuntimeException $e) {
+        } catch (RuntimeException $e) {
             $this->assertStringContainsString('revertirse', $e->getMessage());
         }
 

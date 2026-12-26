@@ -16,8 +16,8 @@ class BingoPresenterUpdated implements ShouldBroadcastNow
     use SerializesModels;
 
     /**
-     * @param string $status  'live' | 'paused' | 'auto' (el presentador no respondió y el servidor retomó el ritmo)
-     * @param string|null $message  Aviso libre del presentador (máx. 140 caracteres).
+     * @param string      $status  'live' | 'paused' | 'auto' (el presentador no respondió y el servidor retomó el ritmo)
+     * @param string|null $message Aviso libre del presentador (máx. 140 caracteres).
      */
     public function __construct(
         public readonly int $roomId,

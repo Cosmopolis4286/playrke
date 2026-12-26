@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Domains\Games\Bingo\Jobs;
 
-use App\Domains\Games\Bingo\Models\Card\BingoCard;
 use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Card\BingoLotRefundFailure;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
-use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Bingo\Services\Payment\ExternalPlayerLotBuyerResolver;
+use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoLotSaleReversalService;
 use App\Domains\Wallet\Exceptions\WalletUnavailableException;
 use App\Domains\Wallet\Services\WalletService;
@@ -223,41 +222,6 @@ final class BingoCardLotRefundJob implements ShouldQueue
         }
     }
 
-    /**
-     * La reversión de una venta offline devuelve al vendedor lo que ya había
-     * transferido a la plataforma, pero el comprador externo no tiene wallet.
-     * El vendedor debe entregarle el importe completo de la venta. Se abre una
-     * conciliación pendiente para no confundir la reversión contable con la
-     * devolución física del dinero al comprador.
-     */
-    private function recordExternalBuyerRefundObligation(
-        BingoCardLot $lot,
-        BingoRoom $room,
-        ExternalPlayer $buyer,
-        float $platformReimbursement,
-    ) : void {
-        $item = app(\App\Services\Platform\FinancialReconciliationService::class)->record(
-            type: \App\Models\Platform\FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING,
-            message: "Devolución externa pendiente: vendedor #" . ($lot->seller_user_id ?: $lot->user_id) . " debe entregar a {$buyer->first_name} {$buyer->last_name} el importe completo del lote #{$lot->id}.",
-            amount: (float) $lot->sale_amount,
-            currencyId: $lot->currency_id ? (string) $lot->currency_id : null,
-            roomId: (string) $room->id,
-            lotId: (string) $lot->id,
-            idempotencyKey: "external-player-refund-delivery-{$lot->id}",
-            details: [
-                'external_player_id' => (string) $buyer->id,
-                'seller_user_id' => (string) ($lot->seller_user_id ?: $lot->user_id),
-                'buyer_refund_amount' => (float) $lot->sale_amount,
-                'platform_reimbursement_to_seller' => round($platformReimbursement, 2),
-                'delivery_confirmation_required' => true,
-            ],
-        );
-
-        if (! $item) {
-            throw new RuntimeException('No se pudo registrar la devolución pendiente del comprador externo.');
-        }
-    }
-
     /** Marca el lote REFUNDED, resuelve fallas previas y deja log + auditoría. */
     private function completeLotRefund(BingoCardLot $lot, BingoRoom $room, BingoRoomAuditLogger $auditLogger, float $amount, string $message) : void
     {
@@ -283,6 +247,41 @@ final class BingoCardLotRefundJob implements ShouldQueue
                 'amount' => $amount,
             ]);
         } catch (Throwable) {
+        }
+    }
+
+    /**
+     * La reversión de una venta offline devuelve al vendedor lo que ya había
+     * transferido a la plataforma, pero el comprador externo no tiene wallet.
+     * El vendedor debe entregarle el importe completo de la venta. Se abre una
+     * conciliación pendiente para no confundir la reversión contable con la
+     * devolución física del dinero al comprador.
+     */
+    private function recordExternalBuyerRefundObligation(
+        BingoCardLot $lot,
+        BingoRoom $room,
+        ExternalPlayer $buyer,
+        float $platformReimbursement,
+    ) : void {
+        $item = app(\App\Services\Platform\FinancialReconciliationService::class)->record(
+            type: \App\Models\Platform\FinancialReconciliationItem::TYPE_EXTERNAL_PLAYER_REFUND_PENDING,
+            message: 'Devolución externa pendiente: vendedor #' . ($lot->seller_user_id ?: $lot->user_id) . " debe entregar a {$buyer->first_name} {$buyer->last_name} el importe completo del lote #{$lot->id}.",
+            amount: (float) $lot->sale_amount,
+            currencyId: $lot->currency_id ? (string) $lot->currency_id : null,
+            roomId: (string) $room->id,
+            lotId: (string) $lot->id,
+            idempotencyKey: "external-player-refund-delivery-{$lot->id}",
+            details: [
+                'external_player_id' => (string) $buyer->id,
+                'seller_user_id' => (string) ($lot->seller_user_id ?: $lot->user_id),
+                'buyer_refund_amount' => (float) $lot->sale_amount,
+                'platform_reimbursement_to_seller' => round($platformReimbursement, 2),
+                'delivery_confirmation_required' => true,
+            ],
+        );
+
+        if (! $item) {
+            throw new RuntimeException('No se pudo registrar la devolución pendiente del comprador externo.');
         }
     }
 
