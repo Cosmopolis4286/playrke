@@ -375,7 +375,7 @@ final class BingoGameService
             // Excluir cartones externos del room_user compartido con el vendedor.
             ->whereNotIn('id', \App\Models\Roles\Player\External\ExternalPlayerParticipation::withTrashed()
                 ->where('participable_type', \App\Domains\Games\Bingo\Models\Card\BingoCard::class)
-                ->selectRaw('JSON_UNQUOTE(participable_id)'))
+                ->select('participable_key'))
             ->with(['currency', 'cardLot', 'roomUser'])
             ->orderBy('serial_number');
 

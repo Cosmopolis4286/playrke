@@ -228,7 +228,7 @@ class BingoCardPrize extends BaseModel implements GamePrizeContract
 
         return ExternalPlayerParticipation::withTrashed()
             ->where('participable_type', BingoCard::class)
-            ->whereRaw('JSON_UNQUOTE(participable_id) = ?', [(string) $this->winning_card_id])
+            ->where('participable_key', (string) $this->winning_card_id)
             ->exists();
     }
 

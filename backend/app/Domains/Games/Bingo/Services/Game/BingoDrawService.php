@@ -215,7 +215,7 @@ final class BingoDrawService
             // no guardaron external_player_id.
             $participationIds = ExternalPlayerParticipation::withTrashed()
                 ->where('participable_type', BingoCard::class)
-                ->whereRaw('JSON_UNQUOTE(participable_id) = ?', [(string) $card->id])
+                ->where('participable_key', (string) $card->id)
                 ->pluck('external_player_id')
                 ->map(fn ($id) => (string) $id)
                 ->unique()
