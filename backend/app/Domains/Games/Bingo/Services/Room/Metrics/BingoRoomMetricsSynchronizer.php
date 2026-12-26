@@ -127,21 +127,20 @@ class BingoRoomMetricsSynchronizer
             $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
             $locked = BingoRoom::query()->whereKey($roomId)->lockForUpdate()->firstOrFail();
 
-            $lotsQuery = BingoCardLot::query()
+            // Solo lo que el cálculo usa, sin hidratar modelos Eloquent: el desglose completo de cada lote
+            // (con todo su JSON) se leía y decodificaba entero en cada venta, con la sala bloqueada.
+            $lots = DB::table('bingo_card_lots')
                 ->where('room_id', $roomId)
-                ->where('status', 'ACTIVE');
-
-            if ($excludeLotId !== null) {
-                $lotsQuery->where('id', '!=', $excludeLotId);
-            }
-
-            $lots = $lotsQuery->get([
-                'id',
-                'card_count',
-                'sale_amount',
-                'currency_id',
-                'financial_breakdown',
-            ]);
+                ->where('status', 'ACTIVE')
+                ->whereNull('deleted_at')
+                ->when($excludeLotId !== null, fn ($q) => $q->where('id', '!=', $excludeLotId))
+                ->selectRaw("id, card_count, sale_amount, currency_id,
+                    JSON_EXTRACT(financial_breakdown, '$.version') AS bd_version,
+                    JSON_UNQUOTE(JSON_EXTRACT(financial_breakdown, '$.channel')) AS bd_channel,
+                    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(financial_breakdown, '$.currency_id')), 'null') AS bd_currency_id,
+                    JSON_EXTRACT(financial_breakdown, '$.room_usd') AS bd_room_usd,
+                    JSON_EXTRACT(financial_breakdown, '$.room_local') AS bd_room_local")
+                ->get();
 
             $totalCards = (int) $lots->sum('card_count');
             $totalPlayers = $this->countPlayersExcludingLot($roomId, $excludeLotId);
@@ -158,8 +157,7 @@ class BingoRoomMetricsSynchronizer
             $byCurrency = [];
 
             foreach ($lots as $lot) {
-                $breakdown = $lot->financial_breakdown;
-                if (! is_array($breakdown) || ($breakdown['version'] ?? null) !== 1) {
+                if ((int) $lot->bd_version !== 1) {
                     if ((float) $lot->sale_amount > 0) {
                         $legacyLots[] = (string) $lot->id;
                     }
@@ -167,11 +165,11 @@ class BingoRoomMetricsSynchronizer
                     continue;
                 }
 
-                if (($breakdown['channel'] ?? null) === 'demo') {
+                if ($lot->bd_channel === 'demo') {
                     continue;
                 }
 
-                $roomUsd = $breakdown['room_usd'] ?? null;
+                $roomUsd = $lot->bd_room_usd !== null ? json_decode((string) $lot->bd_room_usd, true) : null;
                 if (! is_array($roomUsd)) {
                     $legacyLots[] = (string) $lot->id;
 
@@ -182,8 +180,8 @@ class BingoRoomMetricsSynchronizer
                     $usd[$key] += (float) ($roomUsd[$key] ?? 0);
                 }
 
-                $currencyId = (string) ($breakdown['currency_id'] ?? $lot->currency_id ?? '');
-                $roomLocal = $breakdown['room_local'] ?? null;
+                $currencyId = (string) ($lot->bd_currency_id ?? $lot->currency_id ?? '');
+                $roomLocal = $lot->bd_room_local !== null ? json_decode((string) $lot->bd_room_local, true) : null;
                 if ($currencyId !== '' && is_array($roomLocal)) {
                     // Mismas claves base que RoomMetricsService::updateRoomMetricsWithCommissions()
                     // lee sin `?? 0` en la siguiente venta; el desglose del lote no trae
