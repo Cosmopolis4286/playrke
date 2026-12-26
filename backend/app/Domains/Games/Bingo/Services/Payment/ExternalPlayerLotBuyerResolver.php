@@ -9,7 +9,6 @@ use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Models\Roles\Player\External\ExternalPlayer;
 use App\Models\Roles\Player\External\ExternalPlayerParticipation;
 use DomainException;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Resuelve el comprador real de un lote vendido a jugadores externos.
@@ -34,7 +33,7 @@ final class ExternalPlayerLotBuyerResolver
 
         $externalPlayerIds = ExternalPlayerParticipation::withTrashed()
             ->ofParticipable(BingoCard::class)
-            ->whereIn(DB::raw('JSON_UNQUOTE(participable_id)'), $cardIds->all())
+            ->whereIn('participable_key', $cardIds->all())
             ->distinct()
             ->pluck('external_player_id')
             ->map(fn ($id) => (string) $id)

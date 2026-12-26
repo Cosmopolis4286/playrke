@@ -92,9 +92,9 @@ class BingoRoomStateCoordinator
                 $alreadyParticipates = DB::table('external_player_participations')
                     ->join('bingo_cards', function($join) {
                         $join->on(
-                            DB::raw('JSON_UNQUOTE(external_player_participations.participable_id)'),
+                            'external_player_participations.participable_key',
                             '=',
-                            'bingo_cards.id',
+                            DB::raw('CAST(bingo_cards.id AS CHAR)'),
                         );
                     })
                     ->join('bingo_card_lots', 'bingo_card_lots.id', '=', 'bingo_cards.card_lot_id')
@@ -216,9 +216,9 @@ class BingoRoomStateCoordinator
         $externalIds = DB::table('external_player_participations')
             ->join('bingo_cards', function($join) {
                 $join->on(
-                    DB::raw('JSON_UNQUOTE(external_player_participations.participable_id)'),
+                    'external_player_participations.participable_key',
                     '=',
-                    'bingo_cards.id',
+                    DB::raw('CAST(bingo_cards.id AS CHAR)'),
                 );
             })
             ->join('bingo_card_lots', 'bingo_card_lots.id', '=', 'bingo_cards.card_lot_id')
