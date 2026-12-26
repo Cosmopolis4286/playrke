@@ -69,6 +69,26 @@ describe('useTriviaPlay', () => {
     reload.mockReset()
   })
 
+  it('guarda cuántos llevan respondida la pregunta cuando el servidor lo informa, y lo limpia con la siguiente', async () => {
+    api.submitAnswer.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, answered_count: 3, players: 8 } })
+    const g = await mountGame()
+
+    g.selectAnswer(1)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(g.answeredProgress.value).toEqual({ answered: 3, players: 8 })
+  })
+
+  it('sin contador en la respuesta no inventa un avance', async () => {
+    api.submitAnswer.mockResolvedValueOnce(accepted)
+    const g = await mountGame()
+
+    g.selectAnswer(1)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(g.answeredProgress.value).toBeNull()
+  })
+
   it('reintenta el envío ante un fallo de red y la respuesta llega', async () => {
     api.submitAnswer.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(accepted)
     const g = await mountGame()

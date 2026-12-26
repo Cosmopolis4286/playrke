@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TriviaUpdatedAt from '@js/Components/games/Trivia/Shared/TriviaUpdatedAt.vue'
 import { computed } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -48,7 +49,7 @@ interface MonthlyActivity {
   players: number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   roomStats: RoomStats
   gameStats: GameStats
   questionStats: QuestionStats
@@ -57,17 +58,18 @@ const props = defineProps<{
   monthlyActivity: MonthlyActivity[]
   avgResponseMs: number
   accuracyRate: number
-}>()
+  generatedAt?: string | null
+}>(), { generatedAt: null })
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function msToSeconds(ms: number): string {
-  return (ms / 1000).toFixed(1) + 's'
+  return `${(ms / 1000).toFixed(1)}s`
 }
 
 function winRate(wins: number, gamesPlayed: number): string {
   if (!gamesPlayed) return '0%'
-  return Math.round((wins / gamesPlayed) * 100) + '%'
+  return `${Math.round((wins / gamesPlayed) * 100)}%`
 }
 
 function formatMonth(m: string): string {
@@ -82,9 +84,9 @@ function formatNumber(n: number): string {
 }
 
 const difficultyColor = (d: string) => ({
-  easy:   'bg-green-100 text-green-800',
+  easy: 'bg-green-100 text-green-800',
   medium: 'bg-yellow-100 text-yellow-800',
-  hard:   'bg-red-100 text-red-800',
+  hard: 'bg-red-100 text-red-800'
 }[d] ?? 'bg-gray-100 text-gray-700')
 
 const difficultyLabel = (d: string) => ({ easy: 'Fácil', medium: 'Media', hard: 'Difícil' }[d] ?? d)
@@ -118,7 +120,7 @@ const topPlayersColumns: Column[] = [
   { key: 'games_played', label: 'Partidas' },
   { key: 'wins', label: 'Victorias' },
   { key: 'correct', label: 'Aciertos' },
-  { key: 'win_rate', label: '% Victoria' },
+  { key: 'win_rate', label: '% Victoria' }
 ]
 
 /** BaseTable exige `id` por fila — se usa player_id, ya único. */
@@ -132,12 +134,16 @@ const topPlayersRows = computed(() =>
 
   <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-
       <!-- Header -->
       <div class="flex items-center justify-between">
         <div>
-          <h1 class="text-2xl font-bold st-text">📊 Estadísticas de Trivia</h1>
-          <p class="text-sm st-text-muted mt-1">Métricas globales del sistema</p>
+          <h1 class="text-2xl font-bold st-text">
+            📊 Estadísticas de Trivia
+          </h1>
+          <p class="text-sm st-text-muted mt-1">
+            Métricas globales del sistema
+          </p>
+          <TriviaUpdatedAt :at="generatedAt" class="mt-1" />
         </div>
         <Link
           :href="getRoute('roomsIndex')"
@@ -151,8 +157,12 @@ const topPlayersRows = computed(() =>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <!-- Salas totales -->
         <div class="st-card rounded-xl shadow-sm p-5">
-          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">Salas</p>
-          <p class="text-3xl font-bold st-text mt-1">{{ formatNumber(roomStats.total) }}</p>
+          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">
+            Salas
+          </p>
+          <p class="text-3xl font-bold st-text mt-1">
+            {{ formatNumber(roomStats.total) }}
+          </p>
           <div class="mt-3 flex gap-2 flex-wrap">
             <span class="px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-800">{{ roomStats.waiting }} espera</span>
             <span class="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">{{ roomStats.playing }} activas</span>
@@ -162,8 +172,12 @@ const topPlayersRows = computed(() =>
 
         <!-- Juegos -->
         <div class="st-card rounded-xl shadow-sm p-5">
-          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">Partidas</p>
-          <p class="text-3xl font-bold st-text mt-1">{{ formatNumber(gameStats.total) }}</p>
+          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">
+            Partidas
+          </p>
+          <p class="text-3xl font-bold st-text mt-1">
+            {{ formatNumber(gameStats.total) }}
+          </p>
           <div class="mt-3 flex gap-2 flex-wrap">
             <span class="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">{{ gameStats.playing }} en juego</span>
             <span class="px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800">{{ gameStats.finished }} finalizadas</span>
@@ -172,8 +186,12 @@ const topPlayersRows = computed(() =>
 
         <!-- Participantes únicos -->
         <div class="st-card rounded-xl shadow-sm p-5">
-          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">Jugadores únicos</p>
-          <p class="text-3xl font-bold st-text mt-1">{{ formatNumber(participantStats.unique_users) }}</p>
+          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">
+            Jugadores únicos
+          </p>
+          <p class="text-3xl font-bold st-text mt-1">
+            {{ formatNumber(participantStats.unique_users) }}
+          </p>
           <div class="mt-3 flex gap-2 flex-wrap">
             <span class="px-2 py-0.5 rounded-full text-xs bg-indigo-100 text-indigo-800">{{ participantStats.total }} participaciones</span>
             <span class="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">{{ participantStats.winners }} ganadores</span>
@@ -182,22 +200,31 @@ const topPlayersRows = computed(() =>
 
         <!-- Tasa de acierto -->
         <div class="st-card rounded-xl shadow-sm p-5">
-          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">Tasa de acierto</p>
-          <p :class="['text-3xl font-bold mt-1', accuracyColor]">{{ accuracyRate }}%</p>
+          <p class="text-xs font-medium st-text-muted uppercase tracking-wide">
+            Tasa de acierto
+          </p>
+          <p :class="['text-3xl font-bold mt-1', accuracyColor]">
+            {{ accuracyRate }}%
+          </p>
           <div class="mt-3">
-            <p class="text-xs text-gray-500">Tiempo prom. respuesta</p>
-            <p class="text-sm font-semibold st-text-secondary">{{ msToSeconds(avgResponseMs) }}</p>
+            <p class="text-xs text-gray-500">
+              Tiempo prom. respuesta
+            </p>
+            <p class="text-sm font-semibold st-text-secondary">
+              {{ msToSeconds(avgResponseMs) }}
+            </p>
           </div>
         </div>
       </div>
 
       <!-- ── Segunda fila: Preguntas + Actividad mensual ───────────────── -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
         <!-- Banco de Preguntas -->
         <div class="st-card rounded-xl shadow-sm p-6">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-semibold st-text">📚 Banco de Preguntas</h2>
+            <h2 class="text-base font-semibold st-text">
+              📚 Banco de Preguntas
+            </h2>
             <Link
               :href="getRoute('questionsIndex', { roomId: 'all' })"
               class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -209,11 +236,17 @@ const topPlayersRows = computed(() =>
           <!-- Total + activas -->
           <div class="flex items-end gap-4 mb-4">
             <div>
-              <p class="text-4xl font-bold st-text">{{ formatNumber(questionStats.total) }}</p>
-              <p class="text-xs text-gray-500 mt-0.5">preguntas totales</p>
+              <p class="text-4xl font-bold st-text">
+                {{ formatNumber(questionStats.total) }}
+              </p>
+              <p class="text-xs text-gray-500 mt-0.5">
+                preguntas totales
+              </p>
             </div>
             <div class="pb-1">
-              <p class="text-xl font-semibold text-green-600">{{ questionStats.active }} activas</p>
+              <p class="text-xl font-semibold text-green-600">
+                {{ questionStats.active }} activas
+              </p>
               <div class="w-32 h-1.5 bg-gray-200 rounded-full mt-1">
                 <div
                   class="h-full bg-green-500 rounded-full transition-all"
@@ -236,7 +269,9 @@ const topPlayersRows = computed(() =>
 
           <!-- Top categorías -->
           <div v-if="questionStats.categories.length">
-            <p class="text-xs font-medium st-text-muted uppercase mb-2">Top Categorías</p>
+            <p class="text-xs font-medium st-text-muted uppercase mb-2">
+              Top Categorías
+            </p>
             <div class="space-y-2">
               <div
                 v-for="cat in questionStats.categories"
@@ -254,12 +289,16 @@ const topPlayersRows = computed(() =>
               </div>
             </div>
           </div>
-          <p v-else class="text-xs text-gray-400 italic">Sin categorías asignadas aún.</p>
+          <p v-else class="text-xs text-gray-400 italic">
+            Sin categorías asignadas aún.
+          </p>
         </div>
 
         <!-- Actividad mensual -->
         <div class="st-card rounded-xl shadow-sm p-6">
-          <h2 class="text-base font-semibold st-text mb-4">📅 Actividad Mensual</h2>
+          <h2 class="text-base font-semibold st-text mb-4">
+            📅 Actividad Mensual
+          </h2>
 
           <div v-if="monthlyActivity.length" class="flex items-end justify-between gap-2 h-24">
             <div
@@ -276,7 +315,9 @@ const topPlayersRows = computed(() =>
               <span class="text-xs text-gray-400 truncate w-full text-center">{{ formatMonth(m.month) }}</span>
             </div>
           </div>
-          <p v-else class="text-sm text-gray-400 italic py-8 text-center">Sin actividad registrada aún.</p>
+          <p v-else class="text-sm text-gray-400 italic py-8 text-center">
+            Sin actividad registrada aún.
+          </p>
 
           <!-- Resumen numérico -->
           <div class="st-border-t mt-6 grid grid-cols-3 gap-3 border-t pt-4">
@@ -284,19 +325,25 @@ const topPlayersRows = computed(() =>
               <p class="text-lg font-bold st-text">
                 {{ formatNumber(monthlyActivity.reduce((a, m) => a + m.games, 0)) }}
               </p>
-              <p class="text-xs text-gray-500">partidas (6M)</p>
+              <p class="text-xs text-gray-500">
+                partidas (6M)
+              </p>
             </div>
             <div class="text-center">
               <p class="text-lg font-bold st-text">
                 {{ formatNumber(monthlyActivity.reduce((a, m) => a + m.players, 0)) }}
               </p>
-              <p class="text-xs text-gray-500">jugadores (6M)</p>
+              <p class="text-xs text-gray-500">
+                jugadores (6M)
+              </p>
             </div>
             <div class="text-center">
               <p class="text-lg font-bold st-text">
                 {{ participantStats.winners }}
               </p>
-              <p class="text-xs text-gray-500">ganadores</p>
+              <p class="text-xs text-gray-500">
+                ganadores
+              </p>
             </div>
           </div>
         </div>
@@ -304,7 +351,9 @@ const topPlayersRows = computed(() =>
 
       <!-- ── Top jugadores ──────────────────────────────────────────────── -->
       <div class="st-card rounded-xl shadow-sm p-6">
-        <h2 class="text-base font-semibold st-text mb-4">🏆 Top Jugadores</h2>
+        <h2 class="text-base font-semibold st-text mb-4">
+          🏆 Top Jugadores
+        </h2>
 
         <div v-if="topPlayers.length" class="overflow-x-auto">
           <BaseTable
@@ -313,7 +362,7 @@ const topPlayersRows = computed(() =>
             :columns="topPlayersColumns"
             :rows="topPlayersRows"
           >
-            <template #cell-rank="{ row: player, value: rank }">
+            <template #cell-rank="{ value: rank }">
               <span
                 :class="[
                   'inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold',
@@ -356,8 +405,12 @@ const topPlayersRows = computed(() =>
           </BaseTable>
         </div>
         <div v-else class="py-10 text-center text-gray-400">
-          <p class="text-3xl mb-2">🎮</p>
-          <p class="text-sm">Aún no hay partidas completadas.</p>
+          <p class="text-3xl mb-2">
+            🎮
+          </p>
+          <p class="text-sm">
+            Aún no hay partidas completadas.
+          </p>
         </div>
       </div>
 
@@ -365,21 +418,25 @@ const topPlayersRows = computed(() =>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div
           v-for="item in [
-            { label: 'En Espera',    value: roomStats.waiting,   color: 'yellow', total: roomStats.total },
-            { label: 'En Juego',     value: roomStats.playing,   color: 'green',  total: roomStats.total },
-            { label: 'Canceladas',   value: roomStats.cancelled, color: 'red',    total: roomStats.total },
+            { label: 'En Espera', value: roomStats.waiting, color: 'yellow', total: roomStats.total },
+            { label: 'En Juego', value: roomStats.playing, color: 'green', total: roomStats.total },
+            { label: 'Canceladas', value: roomStats.cancelled, color: 'red', total: roomStats.total },
           ]"
           :key="item.label"
           class="st-card rounded-xl shadow-sm p-5"
         >
-          <p class="text-xs font-medium text-gray-500 uppercase">{{ item.label }}</p>
-          <p class="text-2xl font-bold st-text mt-1">{{ item.value }}</p>
+          <p class="text-xs font-medium text-gray-500 uppercase">
+            {{ item.label }}
+          </p>
+          <p class="text-2xl font-bold st-text mt-1">
+            {{ item.value }}
+          </p>
           <div class="mt-2 h-1.5 w-full st-track rounded-full">
             <div
               :class="[
                 'h-full rounded-full transition-all',
                 item.color === 'yellow' ? 'bg-yellow-400' :
-                item.color === 'green'  ? 'bg-green-500'  : 'bg-red-500'
+                item.color === 'green' ? 'bg-green-500' : 'bg-red-500'
               ]"
               :style="{ width: item.total > 0 ? Math.round((item.value / item.total) * 100) + '%' : '0%' }"
             />
@@ -389,7 +446,6 @@ const topPlayersRows = computed(() =>
           </p>
         </div>
       </div>
-
     </div>
   </div>
 </template>

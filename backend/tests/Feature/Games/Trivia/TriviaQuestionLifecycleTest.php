@@ -451,6 +451,21 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->answer(User::factory()->create(), $questionId, 1)->assertNotFound();
     }
 
+    public function test_the_answer_confirmation_reports_how_many_have_answered_without_revealing_options() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        usleep(350_000);
+
+        $first = $this->answer($this->players[0], $questionId, 2)->assertOk()->json();
+
+        $this->assertSame(1, $first['answered_count']);
+        $this->assertSame(count($this->players), $first['players']);
+        // Solo números: nada de la opción elegida ni de la correcta.
+        $this->assertArrayNotHasKey('is_correct', $first);
+        $this->assertArrayNotHasKey('correct_option_index', $first);
+        $this->assertArrayNotHasKey('distribution', $first);
+    }
+
     public function test_the_early_close_check_skips_the_database_while_answers_are_still_missing() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];

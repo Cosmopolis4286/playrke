@@ -35,11 +35,13 @@ final class TriviaAnswerCounter
     }
 
     /** Suma una respuesta recién guardada (solo tras un insert confirmado: la restricción única evita duplicados). */
-    public static function record(string $gameId, string $questionId) : void
+    public static function record(string $gameId, string $questionId) : ?int
     {
         $key = self::countKey($gameId, $questionId);
         Cache::add($key, 0, self::COUNT_TTL);
-        Cache::increment($key);
+        $count = Cache::increment($key);
+
+        return is_int($count) ? $count : null;
     }
 
     public static function rememberExpectedPlayers(string $gameId, int $players) : void

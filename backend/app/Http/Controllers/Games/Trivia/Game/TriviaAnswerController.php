@@ -324,7 +324,7 @@ final class TriviaAnswerController extends Controller
             throw $e;
         }
 
-        TriviaAnswerCounter::record($gameId, $questionId);
+        $answeredCount = TriviaAnswerCounter::record($gameId, $questionId);
 
         // El consumo lógico del power-up ocurre solo después de que la respuesta
         // y el score quedaron persistidos. Un 409 o fallo de DB retorna antes.
@@ -360,6 +360,10 @@ final class TriviaAnswerController extends Controller
             'question_id' => $questionId,
             'accepted' => true,
             'is_late' => $isLate,
+            // Cuántos llevan respondida la pregunta (solo el número, sin opciones): se muestra «respondieron N de M» sin un
+            // broadcast por respuesta. Son datos aproximados del contador de caché; nulos si no hay.
+            'answered_count' => $answeredCount,
+            'players' => TriviaAnswerCounter::expectedPlayers($gameId),
         ]);
     }
 

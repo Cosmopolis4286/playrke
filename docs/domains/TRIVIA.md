@@ -286,6 +286,12 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Banco de preguntas (admin):** los cinco conteos son una consulta; la búsqueda escapa `%`, `_` y `\` (antes `%` coincidía con todo) y se limita a 100 caracteres.
 
 
+## Tiempo real y experiencia (sondeos y contadores)
+
+- **Sala de espera:** la consulta de respaldo del estado de la sala va cada 30 s con el socket conectado (el evento de inicio llega solo) y cada 8 s si está caído o reconectando; al reconectar consulta de inmediato. Con 1000 jugadores esperando pasa de ~125 a ~33 peticiones por segundo.
+- **Lobby:** se mantiene al día solo (`useTriviaLobbyRefresh`): cada 25 s con la pestaña visible, y al volver a ella, pide únicamente `rooms` y `stats`; no apila peticiones. Los filtros también piden solo esos datos.
+- **«Respondieron N de M»:** la confirmación de `POST .../answer` devuelve `answered_count` y `players` (el contador de caché que ya decide el cierre anticipado), y la pantalla de espera los muestra. Son solo números, sin opciones ni resultado, y aproximados; sin broadcast por respuesta.
+- **Ranking y estadísticas:** muestran «Actualizado hace X» (`generatedAt`, la hora en que se calculó la copia en caché de 60 s).
 ## Crons y retención
 
 - **`trivia:prune`** (diario, en el panel de tareas; `--dry-run` para contar): borra las respuestas, usos de poderes y eventos de partidas terminadas o canceladas hace más de `TRIVIA_RETENTION_ANSWERS_DAYS` días (180; `0` = no borrar), por lotes de `TRIVIA_RETENTION_CHUNK` partidas. Conserva partidas, puntajes, participantes, preguntas de la partida y premios. Las métricas de administración que leen respuestas ven hasta esa antigüedad.

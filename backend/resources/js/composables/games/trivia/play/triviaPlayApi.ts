@@ -40,6 +40,9 @@ export interface AnswerAccepted {
   question_id?: string
   accepted?: boolean
   is_late?: boolean
+  /** Cuántos llevan respondida la pregunta y cuántos juegan (aproximado, del contador de caché). */
+  answered_count?: number | null
+  players?: number | null
 }
 
 /** Resultado propio de la pregunta recién cerrada (GET my-result). */

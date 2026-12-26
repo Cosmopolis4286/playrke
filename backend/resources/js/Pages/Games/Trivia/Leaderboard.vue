@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TriviaUpdatedAt from '@js/Components/games/Trivia/Shared/TriviaUpdatedAt.vue'
 import { computed } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -34,16 +35,18 @@ const props = withDefaults(defineProps<{
   players: Player[]
   period: 'all' | 'week' | 'month'
   globalStats?: GlobalStats
+  generatedAt?: string | null
 }>(), {
-  players:     () => [],
-  period:      'all',
+  players: () => [],
+  period: 'all',
   globalStats: () => ({ total_games: 0, total_players: 0, top_score: 0, top_name: '-' }),
+  generatedAt: null
 })
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function msToSec(ms: number): string {
-  return (ms / 1000).toFixed(1) + 's'
+  return `${(ms / 1000).toFixed(1)}s`
 }
 
 function fmt(n: number): string {
@@ -62,7 +65,7 @@ function avatarColor(rank: number): string {
     'from-indigo-400 to-purple-500',    // 4+
     'from-blue-400 to-cyan-500',
     'from-green-400 to-teal-500',
-    'from-pink-400 to-rose-500',
+    'from-pink-400 to-rose-500'
   ]
   return colors[Math.min(rank - 1, colors.length - 1)]
 }
@@ -70,9 +73,9 @@ function avatarColor(rank: number): string {
 const medalIcon = (rank: number) => rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : null
 
 const periodLabels: Record<string, string> = {
-  all:   'Todo el tiempo',
+  all: 'Todo el tiempo',
   month: 'Este mes',
-  week:  'Esta semana',
+  week: 'Esta semana'
 }
 
 function changePeriod(p: string) {
@@ -81,9 +84,6 @@ function changePeriod(p: string) {
 
 // Podio (top 3)
 const podium = computed(() => props.players.slice(0, 3))
-// Resto de la tabla
-const rest   = computed(() => props.players.slice(3))
-
 // Máximo score para barra de progreso relativa
 const maxScore = computed(() => props.players[0]?.total_score ?? 1)
 
@@ -98,7 +98,7 @@ const tableColumns: Column[] = [
   { key: 'total_correct', label: 'Aciertos', hideBelow: 'md' },
   { key: 'best_streak', label: 'Mejor racha', hideBelow: 'lg' },
   { key: 'avg_response_ms', label: 'Resp. prom.', hideBelow: 'lg' },
-  { key: 'accuracy', label: '% Acierto' },
+  { key: 'accuracy', label: '% Acierto' }
 ]
 
 /** BaseTable exige `id` por fila — se usa player_id, ya único en el leaderboard. */
@@ -110,14 +110,16 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
 
   <div class="py-6">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-
       <!-- Header + filtro de período -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-bold lb-text">🏆 Clasificación Global</h1>
+          <h1 class="text-2xl font-bold lb-text">
+            🏆 Clasificación Global
+          </h1>
           <p class="text-sm lb-text-muted mt-1">
             Top jugadores ordenados por puntuación acumulada
           </p>
+          <TriviaUpdatedAt :at="generatedAt" class="mt-1" />
         </div>
 
         <!-- Selector de período -->
@@ -125,13 +127,13 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
           <button
             v-for="p in ['all', 'month', 'week']"
             :key="p"
-            @click="changePeriod(p)"
             :class="[
               'px-4 py-1.5 rounded-md text-sm font-medium transition',
               period === p
                 ? 'lb-period-active shadow-sm'
                 : 'lb-period-inactive'
             ]"
+            @click="changePeriod(p)"
           >
             {{ periodLabels[p] }}
           </button>
@@ -141,29 +143,48 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
       <!-- KPI globales -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div class="lb-card rounded-xl shadow-sm p-4 text-center">
-          <p class="text-2xl font-bold lb-text">{{ fmt(globalStats.total_games) }}</p>
-          <p class="text-xs text-gray-500 mt-0.5">Partidas finalizadas</p>
+          <p class="text-2xl font-bold lb-text">
+            {{ fmt(globalStats.total_games) }}
+          </p>
+          <p class="text-xs text-gray-500 mt-0.5">
+            Partidas finalizadas
+          </p>
         </div>
         <div class="lb-card rounded-xl shadow-sm p-4 text-center">
-          <p class="text-2xl font-bold lb-text">{{ fmt(globalStats.total_players) }}</p>
-          <p class="text-xs text-gray-500 mt-0.5">Jugadores en ranking</p>
+          <p class="text-2xl font-bold lb-text">
+            {{ fmt(globalStats.total_players) }}
+          </p>
+          <p class="text-xs text-gray-500 mt-0.5">
+            Jugadores en ranking
+          </p>
         </div>
         <div class="lb-card rounded-xl shadow-sm p-4 text-center col-span-2">
-          <p class="text-xs text-gray-500 mb-0.5">Mejor puntuación</p>
-          <p class="text-2xl font-bold text-yellow-500">{{ fmt(globalStats.top_score) }} pts</p>
-          <p class="text-xs lb-text-secondary font-medium truncate">{{ globalStats.top_name }}</p>
+          <p class="text-xs text-gray-500 mb-0.5">
+            Mejor puntuación
+          </p>
+          <p class="text-2xl font-bold text-yellow-500">
+            {{ fmt(globalStats.top_score) }} pts
+          </p>
+          <p class="text-xs lb-text-secondary font-medium truncate">
+            {{ globalStats.top_name }}
+          </p>
         </div>
       </div>
 
       <!-- Sin datos -->
       <div v-if="players.length === 0" class="lb-card rounded-xl shadow-sm py-16 text-center">
-        <p class="text-4xl mb-3">🎮</p>
-        <p class="lb-text-muted">Aún no hay partidas completadas en este período.</p>
-        <p class="text-sm lb-text-faint mt-1">¡Sé el primero en la clasificación!</p>
+        <p class="text-4xl mb-3">
+          🎮
+        </p>
+        <p class="lb-text-muted">
+          Aún no hay partidas completadas en este período.
+        </p>
+        <p class="text-sm lb-text-faint mt-1">
+          ¡Sé el primero en la clasificación!
+        </p>
       </div>
 
       <template v-else>
-
         <!-- ── Podio (top 3) ──────────────────────────────────────────────── -->
         <div class="flex items-end justify-center gap-4 sm:gap-8">
           <!-- 2° lugar -->
@@ -172,8 +193,12 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
               {{ initials(podium[1].name) }}
             </div>
             <div class="text-center">
-              <p class="text-xs font-semibold lb-text-secondary truncate max-w-[80px]">{{ podium[1].name }}</p>
-              <p class="text-sm font-bold lb-text-muted">{{ fmt(podium[1].total_score) }}</p>
+              <p class="text-xs font-semibold lb-text-secondary truncate max-w-[80px]">
+                {{ podium[1].name }}
+              </p>
+              <p class="text-sm font-bold lb-text-muted">
+                {{ fmt(podium[1].total_score) }}
+              </p>
             </div>
             <div class="lb-podium-2 w-20 h-16 rounded-t-lg flex items-center justify-center">
               <span class="text-2xl">🥈</span>
@@ -189,8 +214,12 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
               <span class="absolute -top-3 left-1/2 -translate-x-1/2 text-2xl">👑</span>
             </div>
             <div class="text-center">
-              <p class="text-sm font-bold lb-text truncate max-w-[100px]">{{ podium[0].name }}</p>
-              <p class="text-base font-bold text-yellow-500">{{ fmt(podium[0].total_score) }}</p>
+              <p class="text-sm font-bold lb-text truncate max-w-[100px]">
+                {{ podium[0].name }}
+              </p>
+              <p class="text-base font-bold text-yellow-500">
+                {{ fmt(podium[0].total_score) }}
+              </p>
             </div>
             <div class="w-24 h-24 bg-yellow-400 dark:bg-yellow-500 rounded-t-lg flex items-center justify-center">
               <span class="text-3xl">🥇</span>
@@ -203,8 +232,12 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
               {{ initials(podium[2].name) }}
             </div>
             <div class="text-center">
-              <p class="text-xs font-semibold lb-text-secondary truncate max-w-[80px]">{{ podium[2].name }}</p>
-              <p class="text-sm font-bold lb-text-muted">{{ fmt(podium[2].total_score) }}</p>
+              <p class="text-xs font-semibold lb-text-secondary truncate max-w-[80px]">
+                {{ podium[2].name }}
+              </p>
+              <p class="text-sm font-bold lb-text-muted">
+                {{ fmt(podium[2].total_score) }}
+              </p>
             </div>
             <div class="w-20 h-10 bg-amber-600 dark:bg-amber-700 rounded-t-lg flex items-center justify-center">
               <span class="text-2xl">🥉</span>
@@ -243,13 +276,17 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
                   {{ initials(p.name) }}
                 </div>
                 <div class="min-w-0">
-                  <p class="text-sm font-medium lb-text truncate mb-0">{{ p.name }}</p>
+                  <p class="text-sm font-medium lb-text truncate mb-0">
+                    {{ p.name }}
+                  </p>
                 </div>
               </div>
             </template>
 
             <template #cell-total_score="{ row: p }">
-              <p class="text-sm font-bold lb-text mb-0 text-end">{{ fmt(p.total_score) }}</p>
+              <p class="text-sm font-bold lb-text mb-0 text-end">
+                {{ fmt(p.total_score) }}
+              </p>
               <div class="mt-1 w-20 h-1 lb-track rounded-full ms-auto d-none d-sm-block">
                 <div
                   class="h-full bg-indigo-500 rounded-full"
@@ -287,7 +324,7 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
                   'px-2 py-0.5 rounded-full text-xs font-medium',
                   p.accuracy >= 70 ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' :
                   p.accuracy >= 50 ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                                     'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                  'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
                 ]"
               >
                 {{ p.accuracy }}%
@@ -301,7 +338,6 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id
             <span>Ordenado por puntuación total acumulada</span>
           </div>
         </div>
-
       </template>
     </div>
   </div>

@@ -90,6 +90,8 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   const connected       = ref(true)
   /** La última respuesta no pudo enviarse (sin red) y la pregunta sigue abierta: puede tocar otra vez. */
   const answerFailed     = ref(false)
+  /** Cuántos llevan respondida la pregunta actual (el número que devuelve el servidor al aceptar la respuesta). */
+  const answeredProgress = ref<{ answered: number, players: number | null } | null>(null)
 
   const powerUpsLeft       = ref<PowerUpsAvailable>({ ...(props.powerUps ?? {}) })
   const hiddenOptions      = ref<number[]>([])
@@ -150,6 +152,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     hiddenOptions.value      = []
     doublePointsActive.value = false
     answerFailed.value       = false
+    answeredProgress.value   = null
     status.value             = 'playing'
     totalTime.value          = q.timeLimit
     // Sin vencimiento del servidor (payload antiguo): contar desde ahora.
@@ -304,7 +307,12 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
         try {
           const res = await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt)
           // Cualquier respuesta del servidor que no sea 429/5xx es definitiva (aceptada, ya respondida, cerrada…).
-          if (res.status !== 429 && res.status < 500) return
+          if (res.status !== 429 && res.status < 500) {
+            if (res.ok && typeof res.data.answered_count === 'number' && question.value?.id === current.id) {
+              answeredProgress.value = { answered: res.data.answered_count, players: typeof res.data.players === 'number' ? res.data.players : null }
+            }
+            return
+          }
         } catch (err) {
           console.warn('[Trivia] No se pudo enviar la respuesta:', err)
         }
@@ -499,7 +507,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   return {
     // estado
     status, question, questionIndex, totalQuestions, selectedAnswer, hasAnswered, isSubmitting,
-    result, reveal, score, timeLeft, totalTime, revealLeft, cancelledReason, isTogglingPause, connected, answerFailed,
+    result, reveal, score, timeLeft, totalTime, revealLeft, cancelledReason, isTogglingPause, connected, answerFailed, answeredProgress,
     powerUpsLeft, hiddenOptions, doublePointsActive, usingPowerUp,
     // derivados
     correctIndex, outcome, isLastQuestion, canAnswer,

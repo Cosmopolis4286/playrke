@@ -15,10 +15,14 @@ export function useTriviaRoomStatusPoll(options: {
   connectionStatus: Ref<'connected' | 'disconnected' | 'reconnecting'>
   onPlaying: (gameId: string) => void
   onCancelled: () => void
+  /** Cada cuánto consultar si el tiempo real está caído. */
   intervalMs?: number
+  /** Con el socket conectado el evento de inicio llega solo: la consulta es solo un respaldo y puede ser mucho más espaciada. */
+  connectedIntervalMs?: number
 }) {
   const scheduledAt = ref<string | null>(null)
-  let timer: ReturnType<typeof setInterval> | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let running = false
   let inFlight = false
   let done = false
 
@@ -46,15 +50,31 @@ export function useTriviaRoomStatusPoll(options: {
     if (document.visibilityState === 'visible') check()
   }
 
+  function nextDelay(): number {
+    return options.connectionStatus.value === 'connected'
+      ? options.connectedIntervalMs ?? 30_000
+      : options.intervalMs ?? 8000
+  }
+
+  function schedule() {
+    if (!running) return
+    timer = setTimeout(async () => {
+      await check()
+      schedule()
+    }, nextDelay())
+  }
+
   function start() {
-    if (timer) return
-    timer = setInterval(check, options.intervalMs ?? 8000)
+    if (running) return
+    running = true
     document.addEventListener('visibilitychange', onVisible)
     check()
+    schedule()
   }
 
   function stop() {
-    if (timer) clearInterval(timer)
+    running = false
+    if (timer) clearTimeout(timer)
     timer = null
     document.removeEventListener('visibilitychange', onVisible)
   }
