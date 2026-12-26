@@ -6,6 +6,8 @@ namespace App\Domains\Games\Trivia\Repositories;
 
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
 use App\Domains\Games\Trivia\DTOs\GameStateDTO;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
 
 /**
@@ -128,17 +130,34 @@ class RedisGameStateRepository implements GameStateRepositoryInterface
      */
     public function updateField(string $gameId, string $field, mixed $value) : void
     {
-        $state = $this->getState($gameId);
+        // Leer, cambiar y guardar el estado entero no es atómico: dos escritores a la vez (p. ej. el cierre de la pregunta y
+        // la pausa) se pisaban y se perdía uno de los cambios. Un lock corto por partida los serializa; si no se obtiene
+        // a tiempo se escribe igual, porque perder el cambio es peor que una carrera improbable.
+        $lock = Cache::lock("trivia:game:{$gameId}:state-write", 5);
+        $locked = false;
 
-        if (! $state) {
-            return;
+        try {
+            $locked = $lock->block(2);
+        } catch (LockTimeoutException) {
+            // se continúa sin lock
         }
 
-        $data = $state->toArray();
-        $data[$field] = $value;
+        try {
+            $state = $this->getState($gameId);
 
-        $newState = GameStateDTO::fromArray($data);
-        $this->saveState($gameId, $newState);
+            if (! $state) {
+                return;
+            }
+
+            $data = $state->toArray();
+            $data[$field] = $value;
+
+            $this->saveState($gameId, GameStateDTO::fromArray($data));
+        } finally {
+            if ($locked) {
+                $lock->release();
+            }
+        }
     }
 
     /**
