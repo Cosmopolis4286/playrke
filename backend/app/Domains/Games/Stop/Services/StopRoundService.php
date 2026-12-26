@@ -16,6 +16,7 @@ use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\ValueObjects\StopScoringRules;
+use App\Support\ShortCache;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -340,13 +341,7 @@ final class StopRoundService
         $candidates = $this->letters->candidates($used, (bool) $room->hard_letters, $room->locale);
         $min = max(1, (int) config('stop.min_words_per_letter'));
 
-        $coverage = StopWord::query()
-            ->where('locale', $room->locale)->where('status', 'approved')
-            ->whereIn('letter', $candidates)->whereIn('category_id', $eligible)
-            ->selectRaw('letter, category_id')->groupBy('letter', 'category_id')->havingRaw('COUNT(*) >= ?', [$min])
-            ->get()
-            ->groupBy('letter')
-            ->map(fn ($rows) => $rows->pluck('category_id')->map(fn ($id) => (string) $id)->all());
+        $coverage = $this->letterCoverage((string) $room->locale, $eligible, $min);
 
         foreach ($candidates as $letter) {
             $playable = $coverage[$letter] ?? [];
@@ -383,6 +378,36 @@ final class StopRoundService
     private function latencyGrace() : int
     {
         return max(0, min(900, (int) config('stop.answer_latency_grace_ms')));
+    }
+
+    /**
+     * Categorías con palabras suficientes para cada letra del idioma. Es un GROUP BY sobre el diccionario aprobado que se
+     * hacía en cada inicio de ronda, con la partida bloqueada (188 ms con 120 000 palabras, y crece con la carga masiva);
+     * el diccionario casi no cambia, así que se guarda unos minutos (`stop.letters_cache_seconds`; 0 no cachea). Una palabra
+     * recién aprobada tarda como mucho ese tiempo en contar para elegir letra.
+     *
+     * @param list<string> $eligible categorías activas
+     *
+     * @return array<string, list<string>> letra → categorías jugables
+     */
+    private function letterCoverage(string $locale, array $eligible, int $min) : array
+    {
+        $cfg = (array) (config('stop.letters.' . $locale) ?? config('stop.letters.' . config('stop.default_locale')));
+        $letters = array_values(array_unique(array_merge((array) ($cfg['classic'] ?? []), (array) ($cfg['hard'] ?? []))));
+        sort($eligible);
+
+        return ShortCache::remember(
+            'stop:letter-coverage:' . $locale . ':' . $min . ':' . md5(implode(',', $eligible)),
+            (int) config('stop.letters_cache_seconds'),
+            fn () => StopWord::query()
+                ->where('locale', $locale)->where('status', 'approved')
+                ->whereIn('letter', $letters)->whereIn('category_id', $eligible)
+                ->selectRaw('letter, category_id')->groupBy('letter', 'category_id')->havingRaw('COUNT(*) >= ?', [$min])
+                ->get()
+                ->groupBy('letter')
+                ->map(fn ($rows) => $rows->pluck('category_id')->map(fn ($id) => (string) $id)->all())
+                ->all(),
+        );
     }
 
     /** @return array{round_id: string, totals: array<string, int>, stopper_id: ?string, stop_adjustment: int, already_closed: bool} */

@@ -9,6 +9,7 @@ use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Models\User;
+use App\Support\ShortCache;
 
 /** Salas públicas abiertas para entrar sin código. Las privadas nunca aparecen aquí. */
 final class StopLobby
@@ -33,6 +34,47 @@ final class StopLobby
         $perPage = max(1, min($perPage, self::LIMIT));
         $term = mb_substr(trim((string) $search), 0, self::SEARCH_MAX);
 
+        // Quien está dentro de una sala en espera ve además las suyas aunque estén llenas, y sus datos dependen de él: no
+        // se comparte. Los demás (casi todos los que miran el lobby) reciben la misma lista, guardada unos segundos: cada
+        // sondeo eran ~6 consultas por espectador. Mientras tanto el lobby se actualiza por tiempo real.
+        if ($this->isInsideAWaitingRoom($userId)) {
+            return $this->query($locale, $userId, $term, $page, $perPage);
+        }
+
+        return ShortCache::remember(
+            'stop:lobby:page:' . md5(json_encode([$locale, $term, $page, $perPage])),
+            (int) config('stop.lobby.cache_seconds'),
+            fn () => $this->query($locale, null, $term, $page, $perPage),
+        );
+    }
+
+    /**
+     * Resumen público de una sala (el mismo que ve el lobby, sin `mine`): lo usa el aviso en tiempo real.
+     *
+     * @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int}
+     */
+    public function summary(StopRoom $room, StopGame $game, int $players) : array
+    {
+        $host = User::query()->find($room->host_id);
+
+        return $this->row($room, $game, $players, $host ? StopDisplayName::for($host, self::HOST_FALLBACK) : self::HOST_FALLBACK);
+    }
+
+    /** Una sola consulta barata: las partidas en espera son pocas y el índice único (partida, jugador) resuelve cada una. */
+    private function isInsideAWaitingRoom(string $userId) : bool
+    {
+        return StopGame::query()->where('status', StopGameStatus::WAITING->value)
+            ->whereExists(fn ($e) => $e->from('stop_players')->whereColumn('stop_players.game_id', 'stop_games.id')->where('stop_players.user_id', $userId))
+            ->exists();
+    }
+
+    /**
+     * @param ?string $userId null = lista común (sin salas propias ni llenas): la que se comparte en caché
+     *
+     * @return array{rooms: list<array<string, mixed>>, meta: array{page: int, per_page: int, total: int, last_page: int}}
+     */
+    private function query(?string $locale, ?string $userId, string $term, int $page, int $perPage) : array
+    {
         // Una sala que ya superó su tiempo de espera no se ofrece aunque stop:sweep aún no la haya cancelado.
         $oldest = now()->subMinutes((int) config('stop.waiting_ttl_minutes'));
 
@@ -51,7 +93,7 @@ final class StopLobby
             // Una sala llena no se ofrece, salvo a quien ya está dentro (para volver a ella).
             ->where(fn ($q) => $q
                 ->whereRaw('(SELECT COUNT(*) FROM stop_players WHERE stop_players.game_id = stop_games.id) < stop_rooms.max_players')
-                ->orWhereExists(fn ($e) => $e->from('stop_players')->whereColumn('stop_players.game_id', 'stop_games.id')->where('stop_players.user_id', $userId)));
+                ->when($userId !== null, fn ($q) => $q->orWhereExists(fn ($e) => $e->from('stop_players')->whereColumn('stop_players.game_id', 'stop_games.id')->where('stop_players.user_id', $userId))));
 
         $total = (clone $query)->count('stop_games.id');
         $lastPage = max(1, (int) ceil($total / $perPage));
@@ -66,7 +108,7 @@ final class StopLobby
 
         $rooms = StopRoom::query()->whereIn('id', $games->pluck('room_id'))->get()->keyBy('id');
         $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
-        $mine = StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
+        $mine = $userId === null ? [] : StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', $games->pluck('id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
         $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
             (string) $u->id => StopDisplayName::for($u, self::HOST_FALLBACK),
         ]);
@@ -79,18 +121,6 @@ final class StopLobby
         }
 
         return ['rooms' => $out, 'meta' => $meta];
-    }
-
-    /**
-     * Resumen público de una sala (el mismo que ve el lobby, sin `mine`): lo usa el aviso en tiempo real.
-     *
-     * @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int}
-     */
-    public function summary(StopRoom $room, StopGame $game, int $players) : array
-    {
-        $host = User::query()->find($room->host_id);
-
-        return $this->row($room, $game, $players, $host ? StopDisplayName::for($host, self::HOST_FALLBACK) : self::HOST_FALLBACK);
     }
 
     /** @return array{game_id: string, title: string, locale: string, host: string, players: int, max_players: int, rounds: int, round_seconds: int} */

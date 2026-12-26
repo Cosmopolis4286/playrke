@@ -270,6 +270,10 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - Al reportar una respuesta se descarta la caché de esa ronda, para que lo que se oculta por reportes se oculte ya.
 - El lobby no se cachea a propósito: «sala llena salvo para quien ya está dentro» depende del usuario, y ya va paginado y con avisos en tiempo real fusionados.
 
+## Cachés del lobby y de la cobertura de letras
+
+- **Lobby (`GET /stop/lobby` y la página de inicio):** quien no está dentro de ninguna sala en espera (casi todos) recibe la misma lista, guardada `STOP_LOBBY_CACHE_SECONDS` (3 s; 0 la desactiva). Antes cada sondeo eran ~6 consultas por espectador. La clave incluye idioma, búsqueda, página y tamaño de página. Quien SÍ está dentro de una sala en espera no la comparte: ve además sus salas aunque estén llenas y lleva `mine`, así que recibe la lista exacta de siempre (una consulta barata decide el camino). Solo contiene salas públicas, igual para todos. Mientras tanto el lobby se mantiene por tiempo real; una sala nueva o llena tarda como mucho esos segundos en reflejarse en el sondeo.
+- **Cobertura de letras (inicio de ronda):** qué categorías tienen palabras suficientes para cada letra se calculaba con un `GROUP BY` en cada ronda, con la partida bloqueada (6 ms con 2 000 palabras, 41 ms con 20 000, 188 ms con 120 000). Ahora se guarda `STOP_LETTERS_CACHE_SECONDS` (600 s; 0 la desactiva) por idioma, mínimo de palabras y conjunto de categorías activas. Una palabra recién aprobada o importada tarda como mucho ese tiempo en contar para elegir letra; si no ha pasado, la ronda sale igual de jugable, solo con una letra menos de candidatas.
 ## Avisos en vivo por cola propia
 
 - Los avisos de ronda empezada, ¡STOP!, ronda cerrada, fin de partida, lista de jugadores, revancha y lobby **ya no se publican en Reverb dentro de la petición o el job que los origina** (¡STOP!, entrar y salir esperaban hasta 5 s si Reverb iba lento y, si fallaba, el aviso se perdía). Ahora son `ShouldBroadcast` en la cola `stop-events` (`STOP_BROADCAST_QUEUE`), con 3 intentos y espera de 1 s y 3 s.
