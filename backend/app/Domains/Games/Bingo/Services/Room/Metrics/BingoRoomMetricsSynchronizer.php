@@ -34,6 +34,17 @@ class BingoRoomMetricsSynchronizer
         'jackpot_contribution' => 0.0,
     ];
 
+    /** Número de cartones que pertenecen a lotes aún vigentes. */
+    public function countCards(BingoRoom|string $room) : int
+    {
+        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
+
+        return (int) BingoCardLot::query()
+            ->where('room_id', $roomId)
+            ->where('status', 'ACTIVE')
+            ->sum('card_count');
+    }
+
     /**
      * Cuenta participantes reales con cartones en lotes vigentes.
      * Los compradores externos se cuentan por ExternalPlayerParticipation;
@@ -103,17 +114,6 @@ class BingoRoomMetricsSynchronizer
         return $internalUserIds->concat($externalParticipants)->unique()->count();
     }
 
-    /** Número de cartones que pertenecen a lotes aún vigentes. */
-    public function countCards(BingoRoom|string $room) : int
-    {
-        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
-
-        return (int) BingoCardLot::query()
-            ->where('room_id', $roomId)
-            ->where('status', 'ACTIVE')
-            ->sum('card_count');
-    }
-
     /**
      * Recalcula contadores y métricas financieras. Si hay lotes vigentes
      * antiguos sin financial_breakdown, conserva los importes existentes:
@@ -163,6 +163,7 @@ class BingoRoomMetricsSynchronizer
                     if ((float) $lot->sale_amount > 0) {
                         $legacyLots[] = (string) $lot->id;
                     }
+
                     continue;
                 }
 
@@ -173,6 +174,7 @@ class BingoRoomMetricsSynchronizer
                 $roomUsd = $breakdown['room_usd'] ?? null;
                 if (! is_array($roomUsd)) {
                     $legacyLots[] = (string) $lot->id;
+
                     continue;
                 }
 

@@ -4,17 +4,18 @@ namespace App\Domains\Games\Bingo\Services\Room\Metrics;
 
 use App\Domains\Games\Bingo\Contracts\RoomMetricsInterface;
 use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
-use App\Exceptions\Domain\DomainException;
 use App\Domains\Games\Bingo\Models\Creator\BingoCreatorSale;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\BingoRoomConfig;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
 use App\Domains\Games\Bingo\ValueObjects\BingoRoomPrizeRules;
+use App\Exceptions\Domain\DomainException;
 use App\Models\Games\Common\PrizePool\PrizePoolType;
 use App\Services\Jackpot\JackpotLedgerService;
 use App\Services\Platform\PlatformWalletService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -76,14 +77,13 @@ class RoomMetricsService implements RoomMetricsInterface
                 // parciales si falla cualquiera de sus escrituras.
                 if (isset($saleData['saleAmount']) && $saleData['saleAmount'] > 0
                     && ! $this->updateTotalSales($room, (float) $saleData['saleAmount'])) {
-                    throw new \RuntimeException('No se pudo actualizar el total de ventas.');
+                    throw new RuntimeException('No se pudo actualizar el total de ventas.');
                 }
 
                 if (isset($saleData['prizePoolAmount']) && $saleData['prizePoolAmount'] > 0
                     && ! $this->updatePrizePool($room, (float) $saleData['prizePoolAmount'])) {
-                    throw new \RuntimeException('No se pudo actualizar el pozo de premios.');
+                    throw new RuntimeException('No se pudo actualizar el pozo de premios.');
                 }
-
             });
 
             return true;
@@ -334,7 +334,7 @@ class RoomMetricsService implements RoomMetricsInterface
             if ($rkeCommission > 0 && $saleChannel === 'wallet') {
                 $currencyId = $saleData['currency'] ?? null;
                 if (! $currencyId) {
-                    throw new \RuntimeException('No se puede acreditar RKE sin moneda de la venta.');
+                    throw new RuntimeException('No se puede acreditar RKE sin moneda de la venta.');
                 }
 
                 $rkeCommissionLocal = round($rkeCommission * $exchangeRate, 2);
@@ -426,7 +426,7 @@ class RoomMetricsService implements RoomMetricsInterface
 
             $result = $room->update($updateData);
             if (! $result) {
-                throw new \RuntimeException('No se pudieron guardar las métricas monetarias de la sala.');
+                throw new RuntimeException('No se pudieron guardar las métricas monetarias de la sala.');
             }
 
             // Registrar venta por sala/creador/moneda para el panel de Comisiones RKE

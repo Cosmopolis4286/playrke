@@ -51,6 +51,9 @@ final class BingoDrawService
     /** Margen extra antes de dar por muerto al worker dueño del lock (ver heartbeatIsStale). */
     private const HEARTBEAT_GRACE_SECONDS = 60;
 
+    /** Valor que awaitHostSignal() devuelve cuando el presentador pidió deshacer la última bola. */
+    private const HOST_UNDO = -1;
+
     /**
      * Cartones elegibles de la sala, cacheados en memoria durante la corrida del sorteo.
      * Keyed por json_encode($with) para evitar que broadcastPlayersProgress
@@ -73,17 +76,14 @@ final class BingoDrawService
      */
     private int $currentChipIndex = 0;
 
-    /** Quién pidió deshacer la bola (la deja awaitHostSignal para auditar en undoLastChip). */
-    private ?string $pendingUndoBy = null;
-
     /** Intervalo entre fichas (segundos) de la corrida activa — usado para calcular el TTL del cache de draw-state. */
     private int $currentInterval = 5;
 
+    /** Quién pidió deshacer la bola (la deja awaitHostSignal para auditar en undoLastChip). */
+    private ?string $pendingUndoBy = null;
+
     /** Cache de tasas de cambio activas resuelta por moneda durante la corrida actual. */
     private array $rateCache = [];
-
-    /** Valor que awaitHostSignal() devuelve cuando el presentador pidió deshacer la última bola. */
-    private const HOST_UNDO = -1;
 
     private static function heartbeatKey(string $roomId) : string
     {
@@ -330,7 +330,13 @@ final class BingoDrawService
             // pozo se suma al premio y viaja por el mismo pago. Descuento del pozo y
             // premio se confirman juntos; un fallo del jackpot nunca bloquea al ganador.
             $jackpotUsd = app(BingoJackpotService::class)->awardForWin(
-                $room, $round, $pattern, (string) $card->id, $lastDrawId, $shareCount, $isLuckyWinner,
+                $room,
+                $round,
+                $pattern,
+                (string) $card->id,
+                $lastDrawId,
+                $shareCount,
+                $isLuckyWinner,
             );
             if ($jackpotUsd > 0) {
                 $jackpotLocal = floor($this->convertToLocal($jackpotUsd, (string) $card->currency_id) * 100) / 100;
@@ -388,7 +394,7 @@ final class BingoDrawService
                 try {
                     \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', (string) $card->room_user_id)
                         ->update(['prize_won_usd' => \Illuminate\Support\Facades\DB::raw('prize_won_usd + ' . number_format((float) $prizeAmounts['usd_amount'], 3, '.', ''))]);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     Log::warning('[BingoDrawService] No se pudo acumular prize_won_usd', ['error' => $e->getMessage()]);
                 }
             }
@@ -747,80 +753,6 @@ final class BingoDrawService
     }
 
     /**
-     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
-     * Es solo métrica: nunca debe afectar el cierre de la ronda.
-     *
-     * @param iterable<BingoCard> $nearCards
-     * @param string[] $winningCardIds
-     */
-    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
-    {
-        try {
-            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
-                ->with('roomUser')
-                ->get()
-                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
-                ->all();
-
-            $perUser = [];
-            foreach ($nearCards as $card) {
-                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
-                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
-                    continue;
-                }
-                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
-            }
-
-            foreach ($perUser as $userId => $count) {
-                BingoRoundNearWinner::updateOrCreate(
-                    ['round_id' => (string) $round->id, 'user_id' => $userId],
-                    [
-                        'room_id' => (string) $round->room_id,
-                        'cards_count' => $count,
-                        'balls_drawn' => $ballsDrawn,
-                        'winners_count' => count($winningCardIds),
-                    ],
-                );
-            }
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
-                'round_id' => (string) $round->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-
-    /**
-     * Bola sorteada a mano por el presentador: solo vale si está en rango y no
-     * salió ya (defensa en profundidad: BingoPresenterService ya lo valida al
-     * recibirla). Si no vale, se cae a la elección del sistema y se deja log.
-     *
-     * @param int[] $drawn
-     */
-    private function resolveHostChip(?int $chip, int $totalChips, array $drawn, string $roomId) : ?int
-    {
-        if ($chip === null) {
-            return null;
-        }
-
-        if ($chip < 1 || $chip > $totalChips || in_array($chip, $drawn, true)) {
-            Log::error('[BingoDrawService] Bola manual del presentador inválida — la elige el sistema', [
-                'room_id' => $roomId,
-                'chip' => $chip,
-            ]);
-
-            return null;
-        }
-
-        return $chip;
-    }
-
-    private function isHostPaced(BingoRoom $room) : bool
-    {
-        return ($room->config?->draw_pacing ?? BingoPresenterService::PACING_AUTO) === BingoPresenterService::PACING_HOST;
-    }
-
-    /**
      * Sala en vivo: espera la señal "siguiente bola" del presentador en vez de
      * dormir time_chip segundos. Devuelve la bola que el presentador sorteó a
      * mano (null = la elige el sistema). Respeta la pausa, descarta pulsaciones durante
@@ -884,6 +816,7 @@ final class BingoDrawService
             } elseif ($deadline !== null && microtime(true) >= $deadline) {
                 Cache::put(BingoPresenterService::autoKey($roomId), 1, now()->addDay());
                 Log::warning('[BingoDrawService] El presentador no respondió — se retoma el ritmo automático', ['room_id' => $roomId]);
+
                 try {
                     broadcast(new \App\Domains\Games\Bingo\Events\BingoPresenterUpdated((int) $roomId, 'auto', null));
                 } catch (Throwable $e) {
@@ -895,57 +828,6 @@ final class BingoDrawService
 
             usleep(300_000);
         }
-    }
-
-    /**
-     * Borra la última bola de la ronda (la pidió el presentador) y avisa a los clientes.
-     * Solo si la ronda aún no tiene premios; devuelve si se deshizo. La caché de
-     * draw-state queda con las bolas restantes para que un resync no la reponga.
-     *
-     * @param int[] $drawnSoFar
-     */
-    private function undoLastChip(BingoRoom $room, string $roundId, array $drawnSoFar) : bool
-    {
-        $by = $this->pendingUndoBy;
-        $this->pendingUndoBy = null;
-
-        if ($drawnSoFar === []) {
-            return false;
-        }
-
-        $last = DB::transaction(function() use ($roundId, $room) {
-            if (\App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists()) {
-                return null;
-            }
-            $draw = BingoDraw::where('room_id', (string) $room->id)->where('round_id', $roundId)
-                ->orderByDesc('time')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
-            $draw?->delete();
-
-            return $draw;
-        });
-
-        if (! $last) {
-            return false;
-        }
-
-        $chip = (int) $last->chip;
-        $remaining = array_slice($drawnSoFar, 0, -1);
-        Cache::put("bingo:draw-state:draw:{$room->id}:{$roundId}", $remaining, max($this->currentInterval + 2, 6));
-        $this->beatHeartbeat((string) $room->id);
-
-        try {
-            $this->broadcastReliably(new \App\Domains\Games\Bingo\Events\BingoNumberUndone($chip, (int) $room->id, count($remaining)));
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] No se pudo emitir el deshacer de la bola', ['room_id' => $room->id, 'chip' => $chip, 'error' => $e->getMessage()]);
-        }
-
-        try {
-            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_PRESENTER_UNDO, 'presenter', "Bola {$chip} deshecha por el presentador", ['chip' => $chip, 'remaining' => count($remaining)], $by);
-        } catch (Throwable $e) {
-            report($e);
-        }
-
-        return true;
     }
 
     /** Marca de "sigo sorteando" del worker que tiene el lock (se renueva cada ficha). */
@@ -1406,6 +1288,11 @@ final class BingoDrawService
         // No resetear currentChipIndex — lo actualiza el draw loop por chip.
     }
 
+    private function isHostPaced(BingoRoom $room) : bool
+    {
+        return ($room->config?->draw_pacing ?? BingoPresenterService::PACING_AUTO) === BingoPresenterService::PACING_HOST;
+    }
+
     /**
      * Resuelve el monto del premio (USD y moneda local) para un cartón ganador.
      *
@@ -1422,6 +1309,50 @@ final class BingoDrawService
 
         return $visible . str_repeat('*', max(0, mb_strlen($first) - 4))
             . (isset($parts[1]) ? ' ' . mb_substr($parts[1], 0, 1) . '.' : '');
+    }
+
+    /**
+     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
+     * Es solo métrica: nunca debe afectar el cierre de la ronda.
+     *
+     * @param iterable<BingoCard> $nearCards
+     * @param string[]            $winningCardIds
+     */
+    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
+    {
+        try {
+            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
+                ->with('roomUser')
+                ->get()
+                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
+                ->all();
+
+            $perUser = [];
+            foreach ($nearCards as $card) {
+                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
+                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
+                    continue;
+                }
+                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
+            }
+
+            foreach ($perUser as $userId => $count) {
+                BingoRoundNearWinner::updateOrCreate(
+                    ['round_id' => (string) $round->id, 'user_id' => $userId],
+                    [
+                        'room_id' => (string) $round->room_id,
+                        'cards_count' => $count,
+                        'balls_drawn' => $ballsDrawn,
+                        'winners_count' => count($winningCardIds),
+                    ],
+                );
+            }
+        } catch (Throwable $e) {
+            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
+                'round_id' => (string) $round->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -1494,6 +1425,31 @@ final class BingoDrawService
             : (app()->environment('local')
                 ? (int) config('bingo.dev_chip_interval_seconds', self::CHIP_INTERVAL_DEV)
                 : self::CHIP_INTERVAL_SECONDS);
+    }
+
+    /**
+     * Bola sorteada a mano por el presentador: solo vale si está en rango y no
+     * salió ya (defensa en profundidad: BingoPresenterService ya lo valida al
+     * recibirla). Si no vale, se cae a la elección del sistema y se deja log.
+     *
+     * @param int[] $drawn
+     */
+    private function resolveHostChip(?int $chip, int $totalChips, array $drawn, string $roomId) : ?int
+    {
+        if ($chip === null) {
+            return null;
+        }
+
+        if ($chip < 1 || $chip > $totalChips || in_array($chip, $drawn, true)) {
+            Log::error('[BingoDrawService] Bola manual del presentador inválida — la elige el sistema', [
+                'room_id' => $roomId,
+                'chip' => $chip,
+            ]);
+
+            return null;
+        }
+
+        return $chip;
     }
 
     /**
@@ -2049,5 +2005,56 @@ final class BingoDrawService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Borra la última bola de la ronda (la pidió el presentador) y avisa a los clientes.
+     * Solo si la ronda aún no tiene premios; devuelve si se deshizo. La caché de
+     * draw-state queda con las bolas restantes para que un resync no la reponga.
+     *
+     * @param int[] $drawnSoFar
+     */
+    private function undoLastChip(BingoRoom $room, string $roundId, array $drawnSoFar) : bool
+    {
+        $by = $this->pendingUndoBy;
+        $this->pendingUndoBy = null;
+
+        if ($drawnSoFar === []) {
+            return false;
+        }
+
+        $last = DB::transaction(function() use ($roundId, $room) {
+            if (\App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists()) {
+                return null;
+            }
+            $draw = BingoDraw::where('room_id', (string) $room->id)->where('round_id', $roundId)
+                ->orderByDesc('time')->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->first();
+            $draw?->delete();
+
+            return $draw;
+        });
+
+        if (! $last) {
+            return false;
+        }
+
+        $chip = (int) $last->chip;
+        $remaining = array_slice($drawnSoFar, 0, -1);
+        Cache::put("bingo:draw-state:draw:{$room->id}:{$roundId}", $remaining, max($this->currentInterval + 2, 6));
+        $this->beatHeartbeat((string) $room->id);
+
+        try {
+            $this->broadcastReliably(new \App\Domains\Games\Bingo\Events\BingoNumberUndone($chip, (int) $room->id, count($remaining)));
+        } catch (Throwable $e) {
+            Log::warning('[BingoDrawService] No se pudo emitir el deshacer de la bola', ['room_id' => $room->id, 'chip' => $chip, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_PRESENTER_UNDO, 'presenter', "Bola {$chip} deshecha por el presentador", ['chip' => $chip, 'remaining' => count($remaining)], $by);
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        return true;
     }
 }

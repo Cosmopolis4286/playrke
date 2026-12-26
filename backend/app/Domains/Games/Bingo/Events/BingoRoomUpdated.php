@@ -45,6 +45,14 @@ final class BingoRoomUpdated implements ShouldBroadcast
         public readonly ?float $fullHousePrize = null,
         /** Premio serial (null = sin cambio) */
         public readonly ?float $serialPrize = null,
+        /**
+         * ID numérico de la sala. La página de juego y el lobby individual se suscriben a
+         * `bingo.room.{id numérico}`, mientras que el listado de salas lo hace con el ID
+         * hasheado (`$roomId`, el que usa en rooms[].id). El evento sale por ambos canales:
+         * antes cada emisor elegía un solo formato (hash, uuid o numérico) y quien escuchaba
+         * en el otro nunca recibía la actualización.
+         */
+        public readonly ?string $numericRoomId = null,
     ) {
     }
 
@@ -61,9 +69,12 @@ final class BingoRoomUpdated implements ShouldBroadcast
         return 'reverb';
     }
 
-    public function broadcastOn() : Channel
+    /** @return array<int, Channel> */
+    public function broadcastOn() : array
     {
-        return new Channel("bingo.room.{$this->roomId}");
+        $ids = array_values(array_unique(array_filter([$this->roomId, $this->numericRoomId], static fn ($id) => $id !== null && $id !== '')));
+
+        return array_map(static fn (string $id) => new Channel("bingo.room.{$id}"), $ids);
     }
 
     public function broadcastWith() : array

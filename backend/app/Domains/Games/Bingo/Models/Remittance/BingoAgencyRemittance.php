@@ -18,10 +18,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 final class BingoAgencyRemittance extends Model
 {
     use SnowflakeId;
-
+    public const DIRECTORY = 'private/remittances/bingo';
 
     public const DISK = 'local';
-    public const DIRECTORY = 'private/remittances/bingo';
     public const STATUS_CONFIRMED = 'CONFIRMED';
     public const STATUS_DISPUTED = 'DISPUTED';
     public const STATUS_PENDING = 'PENDING';

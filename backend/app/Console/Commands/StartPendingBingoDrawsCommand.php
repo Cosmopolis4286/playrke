@@ -11,6 +11,7 @@ use App\Services\NotificationService;
 use App\Traits\ResolvesSuperadminIds;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -26,6 +27,9 @@ use Throwable;
 class StartPendingBingoDrawsCommand extends Command
 {
     use ResolvesSuperadminIds;
+
+    /** Ventana entre avisos de retraso de inicio de una misma sala. */
+    private const LATE_START_ALERT_WINDOW_MINUTES = 10;
 
     /**
      * Ventana entre reintentos de recuperación de una misma sala atascada —
@@ -128,6 +132,10 @@ class StartPendingBingoDrawsCommand extends Command
                     continue;
                 }
 
+                // Sala sin primera ficha pasado el margen: el job está en cola esperando un worker libre
+                // (cada sorteo ocupa un proceso durante toda la partida) o el worker no arrancó.
+                $this->alertIfStartIsLate($room, $now);
+
                 // ShouldBeUnique en StartBingoDrawJob garantiza que el queue driver
                 // rechace este dispatch si ya hay una instancia encolada o en ejecución
                 // para esta sala — no se necesita lock manual aquí.
@@ -162,6 +170,55 @@ class StartPendingBingoDrawsCommand extends Command
 
         if ($status === 'SUCCESS') {
             $this->info($output);
+        }
+    }
+
+    /**
+     * Avisa (una vez por sala cada LATE_START_ALERT_WINDOW_MINUTES) cuando una sala lleva más de
+     * bingo.start_delay_alert_seconds sin cantar su primera ficha. Sin esto, si las salas
+     * simultáneas superan los workers de 'bingo-draw' (BINGO_DRAW_WORKERS), las últimas esperan en
+     * cola sin que nadie lo note hasta que un jugador reclama.
+     */
+    private function alertIfStartIsLate(BingoRoom $room, int $now) : void
+    {
+        $threshold = (int) config('bingo.start_delay_alert_seconds', 90);
+        $startsAt = (int) ($room->config?->unix_date ?? 0);
+
+        if ($threshold <= 0 || $startsAt <= 0 || $room->drawn_count > 0 || $now - $startsAt < $threshold) {
+            return;
+        }
+
+        if (! Cache::add("bingo:room:{$room->id}:late-start-alert", true, now()->addMinutes(self::LATE_START_ALERT_WINDOW_MINUTES))) {
+            return;
+        }
+
+        $queued = null;
+
+        try {
+            $queued = DB::table((string) config('queue.connections.bingo-draw.table', 'jobs'))->where('queue', 'bingo-draw')->count();
+        } catch (Throwable) {
+            // El conteo es solo contexto del aviso.
+        }
+
+        $delay = $now - $startsAt;
+        $workers = (int) config('bingo.draw_workers', 3);
+
+        Log::critical('[StartPendingBingoDrawsCommand] Sala sin iniciar pasado el margen — posible falta de workers de sorteo', [
+            'room_id' => $room->id,
+            'delay_seconds' => $delay,
+            'bingo_draw_jobs_in_queue' => $queued,
+            'configured_workers' => $workers,
+        ]);
+
+        $notificationService = app(NotificationService::class);
+        foreach ($this->superadminIds() as $superadminId) {
+            $notificationService->create(
+                userId: $superadminId,
+                type: 'SYSTEM',
+                title: '⏱️ Sala de Bingo sin iniciar',
+                message: "La sala #{$room->id} lleva {$delay} s de retraso sin cantar su primera ficha (sorteos en cola: " . ($queued ?? 'n/d') . ", workers configurados: {$workers}). Revisa los workers de bingo-draw o aumenta BINGO_DRAW_WORKERS.",
+                data: ['room_id' => (string) $room->id, 'delay_seconds' => $delay, 'url' => '/bingo/game-rooms'],
+            );
         }
     }
 

@@ -7,8 +7,8 @@ use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Card\BingoLotRefundFailure;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
-use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomStateCoordinator;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomMetricsSynchronizer;
+use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomStateCoordinator;
 use App\Models\Games\Common\Utils\GameStatus;
 use Carbon\Carbon;
 use Closure;
@@ -218,38 +218,6 @@ final class CheckExpiredBingoRoomsService
     }
 
     /**
-     * Qué mínimo configurado no se alcanzó: 'cards', 'players' o null si ambos
-     * se cumplen (o no aplican). Cartones primero, por compatibilidad con el
-     * motivo que ya se auditaba antes.
-     */
-    private function unmetMinimum(BingoRoom $room) : ?string
-    {
-        $counts = $this->roomState->synchronizeCounters((string) $room->id);
-        $room->forceFill($counts);
-
-        // Una sala vacía debe pasar a INACTIVE, no iniciar un reembolso vacío.
-        if ($counts['total_players'] <= 0) {
-            return null;
-        }
-
-        $minCards = $room->config?->min_cards_to_start;
-        if ($minCards !== null) {
-            // El contador denormalizado de la sala puede estar desfasado; para
-            // una decisión financiera de cancelación, contar los lotes vigentes.
-            if ($this->roomState->countEligibleCardsForDraw((string) $room->id) < (int) $minCards) {
-                return 'cards';
-            }
-        }
-
-        $minPlayers = $room->config?->min_players;
-        if ($minPlayers !== null && $counts['total_players'] < $minPlayers) {
-            return 'players';
-        }
-
-        return null;
-    }
-
-    /**
      * Persiste una tarea recuperable cuando el broker no acepta el despacho.
      * El job de reembolso es idempotente y tolera un enqueue ambiguo.
      */
@@ -288,5 +256,37 @@ final class CheckExpiredBingoRoomsService
             'lot_id' => (string) $lot->id,
             'error' => $exception->getMessage(),
         ]);
+    }
+
+    /**
+     * Qué mínimo configurado no se alcanzó: 'cards', 'players' o null si ambos
+     * se cumplen (o no aplican). Cartones primero, por compatibilidad con el
+     * motivo que ya se auditaba antes.
+     */
+    private function unmetMinimum(BingoRoom $room) : ?string
+    {
+        $counts = $this->roomState->synchronizeCounters((string) $room->id);
+        $room->forceFill($counts);
+
+        // Una sala vacía debe pasar a INACTIVE, no iniciar un reembolso vacío.
+        if ($counts['total_players'] <= 0) {
+            return null;
+        }
+
+        $minCards = $room->config?->min_cards_to_start;
+        if ($minCards !== null) {
+            // El contador denormalizado de la sala puede estar desfasado; para
+            // una decisión financiera de cancelación, contar los lotes vigentes.
+            if ($this->roomState->countEligibleCardsForDraw((string) $room->id) < (int) $minCards) {
+                return 'cards';
+            }
+        }
+
+        $minPlayers = $room->config?->min_players;
+        if ($minPlayers !== null && $counts['total_players'] < $minPlayers) {
+            return 'players';
+        }
+
+        return null;
     }
 }
