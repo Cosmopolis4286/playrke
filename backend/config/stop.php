@@ -13,7 +13,9 @@ return [
     'enabled' => (bool) env('STOP_ENABLED', false),
 
     // Cola de los jobs de cierre/avance de ronda (null = la por defecto).
-    'queue' => env('STOP_QUEUE'),
+    // Cola de los jobs de Stop (cierre y avance de rondas, aviso final del lobby). Propia por defecto: así un atraso de otros jobs
+    // (mails, Bingo...) no retrasa el cierre de las rondas. Vacía = cola `default`.
+    'queue' => env('STOP_QUEUE', 'stop'),
 
     // Palabras aprobadas que debe tener una categoría para una letra para entrar al sorteo de
     // esa ronda (evita rondas imposibles). Sin cobertura suficiente se cae al sorteo libre.
@@ -76,6 +78,12 @@ return [
 
     // Lobby en tiempo real: ventana (s) en la que las entradas seguidas a una sala se juntan en un solo aviso final.
     // 0 = un aviso por entrada.
+    // Avisos en vivo (¡STOP!, ronda, jugadores, lobby): por una cola propia con un solo worker para conservar el orden. `queued` = false los vuelve síncronos.
+    'broadcast' => [
+        'queued' => filter_var(env('STOP_BROADCAST_QUEUED', true), FILTER_VALIDATE_BOOLEAN),
+        'queue' => env('STOP_BROADCAST_QUEUE', 'stop-events'),
+    ],
+
     'lobby' => [
         // Segundos que se comparte la lista de salas entre quienes miran el lobby (0 = sin caché).
         'cache_seconds' => (int) env('STOP_LOBBY_CACHE_SECONDS', 3),

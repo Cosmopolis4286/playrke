@@ -2,16 +2,18 @@
 
 namespace App\Events\Games\Stop;
 
+use App\Events\Games\Stop\Concerns\BroadcastsOnStopQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
 /**
  * Base de los eventos en vivo de Stop: todos viajan por el canal privado
  * `stop.game.{gameId}` (solo jugadores y anfitrión) con la hora del servidor.
  */
-abstract class StopGameEvent implements ShouldBroadcastNow
+abstract class StopGameEvent implements ShouldBroadcast
 {
+    use BroadcastsOnStopQueue;
     use SerializesModels;
 
     public readonly int $serverTimestampMs;
@@ -34,7 +36,8 @@ abstract class StopGameEvent implements ShouldBroadcastNow
 
     public function broadcastWith() : array
     {
-        return ['game_id' => $this->gameId, 'server_timestamp' => $this->serverTimestampMs] + $this->payload;
+        // Hora del servidor al PUBLICAR (no al crear el aviso): el cliente sincroniza su reloj con ella y la cola añade un retraso entre ambos momentos.
+        return ['game_id' => $this->gameId, 'server_timestamp' => (int) round(microtime(true) * 1000)] + $this->payload;
     }
 
     /** Sufijo del nombre del evento: se emite como `stop.{name}`. */
