@@ -2,8 +2,9 @@
 
 namespace App\Events\Games\Trivia;
 
+use App\Events\Games\Trivia\Concerns\BroadcastsOnTriviaQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
 /**
@@ -11,8 +12,9 @@ use Illuminate\Queue\SerializesModels;
  * tiempo). Revela a toda la sala la respuesta correcta y la distribución de
  * respuestas; la siguiente pregunta llega en next_question_at_ms.
  */
-class TriviaQuestionClosed implements ShouldBroadcastNow
+class TriviaQuestionClosed implements ShouldBroadcast
 {
+    use BroadcastsOnTriviaQueue;
     use SerializesModels;
 
     public readonly int $serverTimestamp;
@@ -61,7 +63,8 @@ class TriviaQuestionClosed implements ShouldBroadcastNow
             'reveal_seconds' => $this->revealSeconds,
             'next_question_at_ms' => $this->serverTimestamp + $this->revealSeconds * 1000,
             'reason' => $this->reason,
-            'server_timestamp' => $this->serverTimestamp,
+            // Hora al publicar (sincroniza el reloj del cliente); el inicio de la siguiente se calcula desde que se cerró.
+            'server_timestamp' => (int) round(microtime(true) * 1000),
         ];
     }
 }

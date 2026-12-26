@@ -2,12 +2,14 @@
 
 namespace App\Events\Games\Trivia;
 
+use App\Events\Games\Trivia\Concerns\BroadcastsOnTriviaQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
-class TriviaQuestionSent implements ShouldBroadcastNow
+class TriviaQuestionSent implements ShouldBroadcast
 {
+    use BroadcastsOnTriviaQueue;
     use SerializesModels;
 
     public readonly int $serverTimestamp;
@@ -41,7 +43,8 @@ class TriviaQuestionSent implements ShouldBroadcastNow
             'question_index' => $this->questionIndex,
             'total_questions' => $this->totalQuestions,
             'question' => $this->question,
-            'server_timestamp' => $this->serverTimestamp,
+            // Hora del servidor al PUBLICAR (no al crear el aviso): el cliente la usa para sincronizar su reloj, y con la cola hay un retraso entre ambos momentos.
+            'server_timestamp' => (int) round(microtime(true) * 1000),
         ];
     }
 }

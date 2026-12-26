@@ -2,12 +2,14 @@
 
 namespace App\Events\Games\Trivia;
 
+use App\Events\Games\Trivia\Concerns\BroadcastsOnTriviaQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
-class TriviaGameStarted implements ShouldBroadcastNow
+class TriviaGameStarted implements ShouldBroadcast
 {
+    use BroadcastsOnTriviaQueue;
     use SerializesModels;
 
     public function __construct(

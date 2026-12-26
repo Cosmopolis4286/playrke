@@ -285,7 +285,7 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_queue
-    command: ["php", "artisan", "queue:work", "--queue=stop,default,trivia", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=stop,default,trivia,trivia-events", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public
@@ -339,6 +339,40 @@ services:
       WORKER_HEALTH_ENABLED: "true"
     healthcheck:
       test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=120"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ─── Queue Worker (avisos de Trivia) ───────────────────────────────────────
+  # Publica en Reverb los avisos del ciclo de la partida (pregunta enviada o cerrada, inicio, pausa, final). UN solo worker a
+  # propósito: una cola con un consumidor es FIFO y los avisos llegan en orden. Con --sleep=0.1 el retraso al recogerlos es
+  # de décimas de segundo. El worker general la atiende en último lugar solo como respaldo si este cae.
+  # Para volver a avisos síncronos sin redesplegar código: TRIVIA_BROADCAST_QUEUED=false en .env.prod.
+  queue-trivia-events:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile.prod
+      target: production
+    command: ["php", "artisan", "queue:work", "--queue=trivia-events", "--sleep=0.1", "--tries=3", "--timeout=30", "--max-time=3600"]
+    env_file: .env.prod
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=60"]
       interval: 30s
       timeout: 15s
       retries: 3

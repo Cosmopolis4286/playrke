@@ -2,8 +2,9 @@
 
 namespace App\Events\Games\Trivia;
 
+use App\Events\Games\Trivia\Concerns\BroadcastsOnTriviaQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
 /**
@@ -13,8 +14,9 @@ use Illuminate\Queue\SerializesModels;
  * así que el tiempo restante real de la pregunta activa es
  * `remaining_seconds`, no lo que el cliente tenía guardado antes de pausar.
  */
-class TriviaGameResumed implements ShouldBroadcastNow
+class TriviaGameResumed implements ShouldBroadcast
 {
+    use BroadcastsOnTriviaQueue;
     use SerializesModels;
 
     public function __construct(
