@@ -20,9 +20,11 @@ use Illuminate\Support\Facades\Schedule;
  * fatal error antes de imprimir un solo resultado.
  */
 if (! function_exists('schedule_dynamic')) {
-    function schedule_dynamic(string $command, callable $fallback) : Event
+    function schedule_dynamic(string $command, callable $fallback, string $arguments = '') : Event
     {
-        $event = Schedule::command($command)
+        // $arguments se añaden al ejecutar, pero el interruptor y el cron del panel siguen
+        // identificándose solo por el nombre del comando.
+        $event = Schedule::command(trim($command . ' ' . $arguments))
             ->when(fn () => ScheduledCommandGate::isEnabled($command))
             ->timezone('UTC')
             // En segundo plano: por defecto los comandos de un mismo ciclo corren uno tras otro, y uno colgado
@@ -52,6 +54,9 @@ schedule_dynamic('bingo:start-pending-draws', fn (Event $e) => $e->everyMinute()
 schedule_dynamic('bingo:handle-pending-payments-at-start', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('bingo:expire-external-links', fn (Event $e) => $e->dailyAt('04:00'));
 schedule_dynamic('bingo:audit-network', fn (Event $e) => $e->hourly());
+// Reconcilia contadores de salas recientes (las antiguas ya no cambian) y detecta botes negativos o comisiones > 100 %.
+schedule_dynamic('bingo:sync-room-metrics', fn (Event $e) => $e->dailyAt('03:30'), '--days=3');
+schedule_dynamic('bingo:audit-prize-pool-shares', fn (Event $e) => $e->dailyAt('03:45'));
 schedule_dynamic('validate:transactions', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('bingo:retry-failed-prize-payouts', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('bingo:retry-failed-refunds', fn (Event $e) => $e->everyFiveMinutes());

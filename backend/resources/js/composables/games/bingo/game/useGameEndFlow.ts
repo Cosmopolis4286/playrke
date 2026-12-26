@@ -43,7 +43,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   const {
     userId, initialDraw, initialCartons, initialPrizePool, initialTotalPlayers,
     initialRoomFinished, initialStartTime, totalChips, gameStarted, userClosedModal,
-    resetModal, scheduleRetry, isUnmounted, apiBase,
+    resetModal, scheduleRetry, isUnmounted, apiBase
   } = deps
 
   // shallowRef: cada actualización reasigna .value con un array nuevo (nunca se
@@ -57,6 +57,8 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   const livePrize = ref(initialPrizePool)
   const livePlayers = ref(initialTotalPlayers)
   const playersProgress = ref<PlayerProgress[]>([])
+  // Total de jugadores con cartón (el servidor solo envía a los más cercanos a ganar) — para «+N más».
+  const playersProgressTotal = ref(0)
   const currentUnixDate = ref(initialStartTime)
   // Espejo mutable del estado finished — permite que devResetTime lo limpie sin
   // depender de props.room.status_code que es inmutable (prop Inertia).
@@ -96,7 +98,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
       totalDrawn: data.total_drawn,
       winners: [],
       prize: 0,
-      endTime: data.end_time,
+      endTime: data.end_time
     }
     if (forceOpen) { resetModal() }
     if (!userClosedModal.value || forceOpen) showWinnerModal.value = true
@@ -124,7 +126,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
     try {
       const [stateRes, cardsRes] = await Promise.all([
         backendClient.get(`${apiBase.value}/draw-state`),
-        backendClient.get(`${apiBase.value}/user-cards`).catch(() => null),
+        backendClient.get(`${apiBase.value}/user-cards`).catch(() => null)
       ])
       if (isUnmounted()) return
       const data = stateRes.data
@@ -172,6 +174,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
       if (data.prizePool !== undefined) livePrize.value = data.prizePool
       if (Array.isArray(data.playersProgress)) {
         playersProgress.value = data.playersProgress
+        playersProgressTotal.value = Number(data.playersProgressTotal ?? data.playersProgress.length)
       }
       // Actualizar startTime si el sorteo aún no empezó y el backend tiene una fecha distinta.
       // El watch(currentUnixDate) dispara initCountdown automáticamente — no llamar aquí.
@@ -197,7 +200,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
             totalDrawn: liveDrawn.value.length,
             winners,
             prize: data.prizePool ?? 0,
-            endTime: '',
+            endTime: ''
           }
           isMyWin.value = !!(userId && winners.some(w => String(w.user_id) === String(userId)))
           if (!userClosedModal.value) showWinnerModal.value = true
@@ -232,9 +235,9 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   }
 
   return {
-    liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, currentUnixDate,
+    liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, playersProgressTotal, currentUnixDate,
     roomFinishedLocal, gameEndData, isMyWin, showWinnerModal, isFinished,
     bindEchoHelpers,
-    handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal,
+    handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal
   }
 }

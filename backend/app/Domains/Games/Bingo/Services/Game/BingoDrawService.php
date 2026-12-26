@@ -90,6 +90,11 @@ final class BingoDrawService
         return "bingo:draw-heartbeat:{$roomId}";
     }
 
+    private static function heartbeatMissingKey(string $roomId) : string
+    {
+        return "bingo:draw-heartbeat-missing:{$roomId}";
+    }
+
     /** Parte igual de $amount entre $shares, truncada a $decimals (nunca hacia arriba). */
     private static function shareDown(float $amount, int $shares, int $decimals) : float
     {
@@ -650,6 +655,7 @@ final class BingoDrawService
             return $this->runDraw($room);
         } finally {
             Cache::forget(self::heartbeatKey($roomId));
+            Cache::forget(self::heartbeatMissingKey($roomId));
             $drawLock->release();
         }
     }
@@ -1268,17 +1274,36 @@ final class BingoDrawService
     /**
      * Sin latido reciente: el worker dueño del lock dejó de sortear. Margen de
      * tres intervalos más 60 s, para no robar el lock a un sorteo vivo que tarde
-     * en emitir una ficha. Sin latido registrado (lock de una versión anterior)
-     * no se considera vencido: se respeta el TTL del lock.
+     * en emitir una ficha.
+     *
+     * Si el latido no existe pero el lock sigue tomado, no se puede asumir que el dueño vive: la
+     * clave se pierde si Redis la desaloja por memoria o se reinicia sin persistencia, y entonces el
+     * sorteo quedaba congelado hasta que venciera el lock (mínimo 90 min). Se anota cuándo se vio
+     * por primera vez la ausencia y solo se declara vencido si persiste más que ese mismo margen
+     * (un dueño vivo la reescribe en cada ficha; así tampoco se roba el lock en el instante entre
+     * tomarlo y el primer latido, ni a un lock de una versión anterior que aún no latía).
      */
     private function heartbeatIsStale(string $roomId, int $interval) : bool
     {
+        $margin = max($interval, 1) * 3 + self::HEARTBEAT_GRACE_SECONDS;
         $last = Cache::get(self::heartbeatKey($roomId));
+
         if ($last === null) {
-            return false;
+            $missingKey = self::heartbeatMissingKey($roomId);
+            $since = Cache::get($missingKey);
+
+            if ($since === null) {
+                Cache::put($missingKey, now()->timestamp, now()->addDay());
+
+                return false;
+            }
+
+            return now()->timestamp - (int) $since > $margin;
         }
 
-        return now()->timestamp - (int) $last > max($interval, 1) * 3 + self::HEARTBEAT_GRACE_SECONDS;
+        Cache::forget(self::heartbeatMissingKey($roomId));
+
+        return now()->timestamp - (int) $last > $margin;
     }
 
     /** Invalida el cache de cartones activos — usar tras cambiar el status de un cartón. */

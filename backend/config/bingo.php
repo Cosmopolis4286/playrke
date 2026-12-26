@@ -55,6 +55,9 @@ return [
     /* Réplicas del worker 'bingo-draw' (mismo valor que BINGO_DRAW_WORKERS del compose); solo informativo en los avisos. */
     'draw_workers' => (int) env('BINGO_DRAW_WORKERS', 3),
 
+    /* Máximo de jugadores que viajan en el evento PlayersProgress y en el resync (los más cercanos a ganar). */
+    'players_progress_limit' => (int) env('BINGO_PLAYERS_PROGRESS_LIMIT', 20),
+
     'host_min_gap_seconds' => (int) env('BINGO_HOST_MIN_GAP_SECONDS', 2),
     'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 0),
 

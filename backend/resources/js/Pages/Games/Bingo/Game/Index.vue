@@ -199,7 +199,7 @@ const { flash, scheduleRetry, clearAll: clearAllTimers } = useTimerRegistry()
 // Game-end flow (liveDrawn, liveCartons, livePrize, livePlayers, gameEndData, etc.)
 // ─────────────────────────────────────────────────────────────────────────────
 const {
-  liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, currentUnixDate,
+  liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, playersProgressTotal, currentUnixDate,
   roomFinishedLocal, gameEndData, isMyWin, showWinnerModal, isFinished,
   bindEchoHelpers, handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal: _closeWinnerModal
 } = useGameEndFlow({
@@ -410,7 +410,11 @@ const { subscribe, unsubscribe, resetCalledNumbers, markNumbersAsSeen, isReconne
     // Reasignar (no mutar) por el mismo motivo que en onNumberCalled.
     liveDrawn.value = liveDrawn.value.filter(n => n !== e.number)
   },
-  onPlayersProgress: (e) => { if (Array.isArray(e.players)) playersProgress.value = e.players },
+  onPlayersProgress: (e) => {
+    if (!Array.isArray(e.players)) return
+    playersProgress.value = e.players
+    playersProgressTotal.value = Number(e.total ?? e.players.length)
+  },
   onGameStarted: ()  => {
     gameStarted.value = true
     // Empezó la ronda siguiente tras la pausa: traer su estado (fichas en cero).
@@ -514,6 +518,7 @@ async function devResetTime() {
       resetCalledNumbers()
       liveDrawn.value         = []
       playersProgress.value   = []
+      playersProgressTotal.value = 0
       gameStarted.value       = false
       gameEndData.value       = null
       isMyWin.value           = false
@@ -663,6 +668,7 @@ onUnmounted(() => {
 
       <NearWinBanner
         :players="showPlayersProgress ? lastKnownProgress : []"
+        :total="playersProgressTotal"
         :remaining-chips="remainingChips"
       />
 
