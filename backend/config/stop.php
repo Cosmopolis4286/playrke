@@ -24,6 +24,8 @@ return [
 
     // Segundos desde que arranca el reloj de la ronda antes de poder pulsar ¡STOP! (frena a los bots).
     // Segundos que se comparte en caché la parte común de la revisión de una ronda (cada jugador la pide al cerrarse). 0 = sin caché.
+    // Cobertura de letras del diccionario (qué categorías tienen palabras para cada letra), calculada al empezar cada ronda. 0 = sin caché.
+    'letters_cache_seconds' => (int) env('STOP_LETTERS_CACHE_SECONDS', 600),
     'reveal_cache_seconds' => (int) env('STOP_REVEAL_CACHE_SECONDS', 2),
 
     'min_seconds_before_stop' => (int) env('STOP_MIN_SECONDS_BEFORE_STOP', 8),
@@ -75,6 +77,8 @@ return [
     // Lobby en tiempo real: ventana (s) en la que las entradas seguidas a una sala se juntan en un solo aviso final.
     // 0 = un aviso por entrada.
     'lobby' => [
+        // Segundos que se comparte la lista de salas entre quienes miran el lobby (0 = sin caché).
+        'cache_seconds' => (int) env('STOP_LOBBY_CACHE_SECONDS', 3),
         'coalesce_seconds' => (int) env('STOP_LOBBY_COALESCE_SECONDS', 1),
     ],
 

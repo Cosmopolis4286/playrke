@@ -23,6 +23,8 @@
         <env name="CACHE_DRIVER" value="array"/>
         <!-- Sin cachés de vida corta en las pruebas: cada una comprueba datos recién cambiados. -->
         <env name="STOP_REVEAL_CACHE_SECONDS" value="0"/>
+        <env name="STOP_LOBBY_CACHE_SECONDS" value="0"/>
+        <env name="STOP_LETTERS_CACHE_SECONDS" value="0"/>
         <env name="TRIVIA_REPORTS_CACHE_SECONDS" value="0"/>
         <env name="DB_CONNECTION" value="mysql"/>
         <env name="DB_HOST" value="127.0.0.1"/>
