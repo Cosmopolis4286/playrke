@@ -269,3 +269,12 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - Al cerrarse una ronda cada jugador pide su estado (hasta 50 a la vez). La parte común de la revisión (totales, palabras pendientes, respuestas ajenas ya enmascaradas) se arma una vez y se comparte `STOP_REVEAL_CACHE_SECONDS` (2 s; `0` la apaga). Lo propio de cada jugador (su texto original, sus votos, sus reportes) se consulta aparte y nunca sale del caché de otro.
 - Al reportar una respuesta se descarta la caché de esa ronda, para que lo que se oculta por reportes se oculte ya.
 - El lobby no se cachea a propósito: «sala llena salvo para quien ya está dentro» depende del usuario, y ya va paginado y con avisos en tiempo real fusionados.
+
+## Avisos en vivo por cola propia
+
+- Los avisos de ronda empezada, ¡STOP!, ronda cerrada, fin de partida, lista de jugadores, revancha y lobby **ya no se publican en Reverb dentro de la petición o el job que los origina** (¡STOP!, entrar y salir esperaban hasta 5 s si Reverb iba lento y, si fallaba, el aviso se perdía). Ahora son `ShouldBroadcast` en la cola `stop-events` (`STOP_BROADCAST_QUEUE`), con 3 intentos y espera de 1 s y 3 s.
+- **Orden:** los atiende UN solo worker (`queue-stop-events`, `--sleep=0.1`). Una cola con un consumidor es FIFO: los avisos llegan en el orden en que se generaron. No subas sus réplicas. Si cae, el worker general la atiende en primer lugar como respaldo.
+- **Reloj del cliente:** `server_timestamp` se toma al publicar (no al crear el aviso): el cliente sincroniza su reloj con él y la cola añade un retraso entre ambos momentos.
+- **Lista de jugadores juntada:** igual que el lobby (`STOP_LOBBY_COALESCE_SECONDS`, 1 s; 0 lo desactiva): el primer aviso de una ráfaga de entradas o salidas sale al instante y el resto se resume en un único aviso final (`PublishStopPlayers`) con la lista del momento. Antes, 50 entradas seguidas eran 50 avisos y 50 consultas de clasificación. Si alguna del grupo cambió el anfitrión, el aviso final lo conserva (`host_changed`).
+- **Vuelta atrás sin tocar código:** `STOP_BROADCAST_QUEUED=false` los vuelve síncronos como antes. Los clientes ya se resincronizan por HTTP (cada 15 s y al volver a la pestaña) si pierden un aviso.
+- Tras desplegar: `docker compose up -d queue queue-stop-events`.

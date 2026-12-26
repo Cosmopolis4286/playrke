@@ -9,11 +9,13 @@ use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Services\StopGameService;
+use App\Domains\Games\Stop\Services\StopPlayersBroadcaster;
 use App\Domains\Games\Stop\Services\StopWatchdog;
 use App\Events\Games\Stop\StopLobbyChanged;
 use App\Events\Games\Stop\StopPlayersChanged;
 use App\Http\Middleware\RoleMiddleware;
 use App\Jobs\Games\Stop\PublishStopLobbyRoom;
+use App\Jobs\Games\Stop\PublishStopPlayers;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -66,6 +68,53 @@ class StopLobbyRealtimeTest extends TestCase
     }
 
     #[Test]
+    public function a_burst_of_joins_is_one_immediate_players_notice_and_one_final_notice_with_everyone() : void
+    {
+        config(['stop.lobby.coalesce_seconds' => 1]);
+        Event::fake([StopPlayersChanged::class]);
+        [$game] = $this->room('Sala con ráfaga');
+        $service = app(StopGameService::class);
+
+        foreach (User::factory()->count(5)->create() as $guest) {
+            $service->join($game, (string) $guest->id);
+        }
+
+        Event::assertDispatchedTimes(StopPlayersChanged::class, 1); // el primero sale al instante
+        Queue::assertPushed(PublishStopPlayers::class, 1);          // los otros cuatro: un solo aviso final
+
+        (new PublishStopPlayers((string) $game->id))->handle(app(StopPlayersBroadcaster::class));
+
+        Event::assertDispatchedTimes(StopPlayersChanged::class, 2);
+        $last = collect(Event::dispatched(StopPlayersChanged::class))->last()[0];
+        $this->assertCount(6, $last->payload['players'], 'el aviso final lleva a todos los que entraron mientras tanto');
+    }
+
+    #[Test]
+    public function a_host_change_inside_a_burst_is_not_lost_in_the_final_notice() : void
+    {
+        config(['stop.lobby.coalesce_seconds' => 1]);
+        Event::fake([StopPlayersChanged::class]);
+        [$game] = $this->room('Sala con cambio de anfitrión');
+        $broadcaster = app(StopPlayersBroadcaster::class);
+
+        $broadcaster->changed($game);                 // sale al instante
+        $broadcaster->changed($game, hostChanged: true); // se junta
+        $broadcaster->changed($game);                 // se junta
+
+        Queue::assertPushed(PublishStopPlayers::class, 1);
+        (new PublishStopPlayers((string) $game->id))->handle($broadcaster);
+
+        $last = collect(Event::dispatched(StopPlayersChanged::class))->last()[0];
+        $this->assertTrue($last->payload['host_changed']);
+
+        // Y la marca se consume: el siguiente grupo no la hereda.
+        $broadcaster->changed($game);
+        $broadcaster->changed($game);
+        (new PublishStopPlayers((string) $game->id))->handle($broadcaster);
+        $this->assertFalse(collect(Event::dispatched(StopPlayersChanged::class))->last()[0]->payload['host_changed']);
+    }
+
+    #[Test]
     public function a_player_joining_a_public_room_announces_the_public_summary_once() : void
     {
         Event::fake([StopLobbyChanged::class]);
@@ -108,6 +157,7 @@ class StopLobbyRealtimeTest extends TestCase
     #[Test]
     public function joining_announces_the_names_to_the_waiting_room_even_if_private_and_stays_small() : void
     {
+        config(['stop.lobby.coalesce_seconds' => 0]); // aquí se comprueba el contenido del aviso, no la ventana de juntado
         Event::fake([StopPlayersChanged::class]);
         [$game] = $this->room('Sala secreta', 'private');
         StopRoom::query()->update(['max_players' => 50]);

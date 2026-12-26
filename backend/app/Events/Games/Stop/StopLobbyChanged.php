@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Events\Games\Stop;
 
+use App\Events\Games\Stop\Concerns\BroadcastsOnStopQueue;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 
 /**
  * Cambio en el lobby de salas públicas de Stop. Viaja por el canal privado `stop.lobby` (cualquier usuario con Stop
@@ -14,8 +15,10 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
  *   upsert → `room` con el resumen público (nueva sala, entró alguien, sala llena...)
  *   remove → solo `game_id` (la partida empezó o se canceló: ya no está abierta)
  */
-final class StopLobbyChanged implements ShouldBroadcastNow
+final class StopLobbyChanged implements ShouldBroadcast
 {
+    use BroadcastsOnStopQueue;
+
     public readonly int $serverTimestampMs;
 
     /** @param array<string, mixed>|null $room */
@@ -37,6 +40,6 @@ final class StopLobbyChanged implements ShouldBroadcastNow
     /** @return array<string, mixed> */
     public function broadcastWith() : array
     {
-        return ['action' => $this->action, 'game_id' => $this->gameId, 'room' => $this->room, 'server_timestamp' => $this->serverTimestampMs];
+        return ['action' => $this->action, 'game_id' => $this->gameId, 'room' => $this->room, 'server_timestamp' => (int) round(microtime(true) * 1000)];
     }
 }
