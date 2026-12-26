@@ -177,8 +177,19 @@ function onPresenterUpdated(e: { status: 'live' | 'paused' | 'auto'; message?: s
   }
 }
 const nowTick   = ref(Date.now())
-const nextRoundTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
-onUnmounted(() => clearInterval(nextRoundTimer))
+// El reloj de 1 s solo corre durante la pausa entre rondas: antes giraba toda la partida y,
+// al estar en el estado reactivo, forzaba una re-evaluación por segundo aunque nadie lo usara.
+let nextRoundTimer: ReturnType<typeof setInterval> | null = null
+function stopNextRoundTimer() {
+  if (nextRoundTimer !== null) { clearInterval(nextRoundTimer); nextRoundTimer = null }
+}
+watch(nextRound, (round) => {
+  stopNextRoundTimer()
+  if (!round) return
+  nowTick.value = Date.now()
+  nextRoundTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
+})
+onUnmounted(stopNextRoundTimer)
 const nextRoundCountdown = computed(() => {
   if (!nextRound.value) return null
   const seconds = Math.max(0, Math.ceil((nextRound.value.startsAt - nowTick.value) / 1000))
@@ -391,7 +402,6 @@ const { subscribe, unsubscribe, resetCalledNumbers, markNumbersAsSeen, isReconne
     if (e.prize_pool    !== undefined) { livePrize.value   = e.prize_pool;    flash(prizeFlash) }
     if (e.total_players !== undefined) { livePlayers.value = e.total_players; flash(playersFlash) }
   },
-  onPlayerJoined: (e) => { livePlayers.value = e.current_players; flash(playersFlash) },
   onNumberCalled: (e) => {
     // Reasignar (no .push() in-place): Cartons.vue observa esta prop con
     // watch(() => props.drawnNumbers, ...) sin deep — con push()+triggerRef()
@@ -542,10 +552,17 @@ async function devResetTime() {
 // Scroll suave + resaltado al cartón indicado — usado tanto por el stat del
 // "cartón activo" (sin id, usa activeCardId) como por el listado de hasta 3
 // cartones cercanos a completar en el header (con id explícito).
-function focusCard(id?: string) {
+async function focusCard(id?: string) {
   const targetId = id ?? activeCardId.value
   if (!targetId) return
-  const el = cartonsRef.value?.$el?.querySelector?.(`[data-card-id="${targetId}"]`)
+  const find = () => cartonsRef.value?.$el?.querySelector?.(`[data-card-id="${targetId}"]`)
+  let el = find()
+  if (!el) {
+    // La lista larga se dibuja por partes: si el cartón está en la parte oculta, se despliega primero.
+    cartonsRef.value?.revealAll?.()
+    await nextTick()
+    el = find()
+  }
   if (!el) return
   ;(el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' })
   cartonsRef.value?.pulseCard(targetId)

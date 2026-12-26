@@ -23,7 +23,6 @@ export interface UseBingoGameEchoOptions {
   playNext:          () => void
   playWinner:        () => void
   onRoomUpdated:     (e: { prize_pool: number; total_players: number }) => void
-  onPlayerJoined:    (e: { current_players: number }) => void
   /** index: posición de la ficha en la ronda (1 = primera), si el backend la envía. */
   onNumberCalled:    (e: { number: number; index?: number }) => void
   onPlayersProgress: (e: { players: PlayerProgress[]; total?: number }) => void
@@ -46,7 +45,7 @@ export interface UseBingoGameEchoOptions {
 }
 
 const ROOM_EVENTS = [
-  '.RoomUpdated', '.PlayerJoined', '.BingoNumberCalled', '.PlayersProgress',
+  '.RoomUpdated', '.BingoNumberCalled', '.PlayersProgress',
   '.GameStarted', '.WinnerDeclared', '.GameEnded', '.RoomTimeSync', '.RoundStarting', '.Reaction', '.BingoPresenterUpdated', '.BingoNumberUndone'
 ] as const
 
@@ -55,7 +54,7 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
     roomId,
     syncTime, updateRoomTime, currentUnixDate,
     clearDrawTimer, playNext,
-    onRoomUpdated, onPlayerJoined, onNumberCalled,
+    onRoomUpdated, onNumberCalled,
     onPlayersProgress, onGameStarted, onWinnerDeclared,
     onGameEnded, onReconnected
   } = options
@@ -98,10 +97,6 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
 
     channel.listen('.RoomUpdated', (e: { prize_pool: number; total_players: number }) => {
       onRoomUpdated(e)
-    })
-
-    channel.listen('.PlayerJoined', (e: { current_players: number }) => {
-      onPlayerJoined(e)
     })
 
     channel.listen('.BingoNumberCalled', (e: { number: number; index?: number }) => {
