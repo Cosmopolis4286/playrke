@@ -292,3 +292,19 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Lobby:** se mantiene al día solo (`useTriviaLobbyRefresh`): cada 25 s con la pestaña visible, y al volver a ella, pide únicamente `rooms` y `stats`; no apila peticiones. Los filtros también piden solo esos datos.
 - **«Respondieron N de M»:** la confirmación de `POST .../answer` devuelve `answered_count` y `players` (el contador de caché que ya decide el cierre anticipado), y la pantalla de espera los muestra. Son solo números, sin opciones ni resultado, y aproximados; sin broadcast por respuesta.
 - **Ranking y estadísticas:** muestran «Actualizado hace X» (`generatedAt`, la hora en que se calculó la copia en caché de 60 s).
+## Crons y retención
+
+- **`trivia:prune`** (diario, en el panel de tareas; `--dry-run` para contar): borra las respuestas, usos de poderes y eventos de partidas terminadas o canceladas hace más de `TRIVIA_RETENTION_ANSWERS_DAYS` días (180; `0` = no borrar), por lotes de `TRIVIA_RETENTION_CHUNK` partidas. Conserva partidas, puntajes, participantes, preguntas de la partida y premios. Las métricas de administración que leen respuestas ven hasta esa antigüedad.
+- **`trivia:retry-failed-prize-payouts`** solo revisa partidas terminadas en los últimos `TRIVIA_PRIZE_RETRY_DAYS` días (14) y carga sus salas de una vez; antes recorría toda la historia cada 5 minutos con varias consultas por partida. Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
+- **Reembolso de una sala cancelada:** un participante que no se puede reembolsar (sin wallet activa, sin movimiento original) ya no frena a los demás: se reembolsa a todos los posibles y al final se avisa con el error; la sala queda en `cancelling` y el siguiente intento completa solo lo que falta (cada reembolso es idempotente).
+- **Inicio exacto de salas programadas:** al crear o cambiar la hora de una sala se encola `StartScheduledTriviaRoom` con retraso hasta `scheduled_at`; el cron por minuto sigue de respaldo (cola caída, jugadores que llegan después del mínimo). El job se descarta si la sala ya no espera o cambió de hora. La lógica es la misma (`ScheduledRoomStarter`).
+- **`trivia:notify-starting-soon`** lee de una vez a quién ya avisó (una operación de caché por sala y minuto, no una por jugador).
+- Índices nuevos: `trivia_games(status, ended_at)` y `trivia_scores(created_at)`.
+## Cierre de partida robusto
+
+- **Puntajes en lote:** al terminar, `TriviaFinalResultsWriter` guarda puntajes y participantes con un `UPDATE ... FROM (VALUES ...)` por tramo de 250 jugadores (antes ~3 consultas por jugador).
+- **Lo lento va aparte:** ratings de habilidad, XP y logros los hace el job `FinalizeTriviaGame` (cola de Trivia, 300 s, 3 intentos), después de repartir premios y avisar a los clientes. Es idempotente: el rating se marca por partida y la participación se omite a quien ya la tiene. Si falla un jugador, el reintento retoma solo a quien falta.
+- **Recuperación:** si el cierre confirmó la base y murió antes de avisar o de dar XP, el watchdog (`finishGameFromDatabase`) vuelve a avisar `trivia.game.finished` y a encolar el job.
+- **Tiempo del job:** la fase `advance` de `AdvanceTriviaQuestion` tiene 120 s (la de cierre sigue en 10 s), porque puede terminar la partida.
+- **Rachas:** se calculan recorriendo las respuestas en streaming (por jugador y hora), sin cargar todas en memoria.
+- **Estado en Redis:** `updateField` toma un lock corto por partida (`trivia:game:{id}:state-write`) para que el cierre de pregunta y la pausa no se pisen; si no lo obtiene en 2 s escribe igual.

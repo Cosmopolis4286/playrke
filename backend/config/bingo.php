@@ -46,6 +46,15 @@ return [
      *    físico) que el sistema cante por su cuenta contradiría lo que se ve en
      *    cámara; una sala abandonada se anula/cancela desde administración.
      */
+    /*
+     * Segundos de retraso sobre la hora de inicio tras los cuales una sala sin primera ficha dispara
+     * un aviso a los superadmins (0 = sin aviso). Señal típica: más salas simultáneas que workers.
+     */
+    'start_delay_alert_seconds' => (int) env('BINGO_START_DELAY_ALERT_SECONDS', 90),
+
+    /* Réplicas del worker 'bingo-draw' (mismo valor que BINGO_DRAW_WORKERS del compose); solo informativo en los avisos. */
+    'draw_workers' => (int) env('BINGO_DRAW_WORKERS', 3),
+
     'host_min_gap_seconds' => (int) env('BINGO_HOST_MIN_GAP_SECONDS', 2),
     'host_idle_auto_seconds' => (int) env('BINGO_HOST_IDLE_AUTO_SECONDS', 0),
 

@@ -8,8 +8,8 @@ use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Payment\CommissionCalculationService;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomCapacityGuard;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomCardCapacityGuard;
-use App\Domains\Games\Bingo\Services\Room\Metrics\RoomMetricsService;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomMetricsSynchronizer;
+use App\Domains\Games\Bingo\Services\Room\Metrics\RoomMetricsService;
 use App\Domains\Games\Bingo\Services\Room\User\RoomUserRegistrationService;
 use App\Models\Games\Common\GameRoom\CurrencyGameRoom;
 use DomainException;
@@ -30,13 +30,12 @@ use Throwable;
  */
 final class BingoCardGenerationService
 {
-    /** Comprobantes escritos en la venta en curso; se borran si la transacción se revierte. */
-    private array $storedProofs = [];
-
     private BingoCardManagementService $cardManagement;
     private CommissionCalculationService $commissionCalculation;
     private RoomMetricsService $roomMetrics;
     private RoomUserRegistrationService $roomUserRegistration;
+    /** Comprobantes escritos en la venta en curso; se borran si la transacción se revierte. */
+    private array $storedProofs = [];
 
     public function __construct(
         RoomUserRegistrationService $roomUserRegistration,
@@ -66,7 +65,7 @@ final class BingoCardGenerationService
         $this->storedProofs = [];
 
         try {
-            return DB::transaction(function () use ($cardOrder) : array {
+            return DB::transaction(function() use ($cardOrder) : array {
                 // Un reintento por deadlock vuelve a guardar el comprobante: el
                 // archivo del intento revertido ya no tiene fila que lo referencie.
                 $this->purgeStoredProofs();
@@ -78,6 +77,102 @@ final class BingoCardGenerationService
             $this->purgeStoredProofs();
 
             throw $e;
+        }
+    }
+
+    /**
+     * Genera cartones dentro de una transacción de base de datos.
+     *
+     * @param array $cardOrder Datos para generación
+     *
+     * @return array Resultado con room_user
+     *
+     * @throws DomainException
+     */
+    public function generateInTransaction(array $cardOrder) : array
+    {
+        return $this->generateCards($cardOrder);
+    }
+
+    /**
+     * Crear registro de pago para cartones de jugadores externos.
+     *
+     * @param array $cardOrder  Datos de generación de cartones
+     * @param int   $roomUserId ID del usuario en la sala
+     * @param int   $lotID      ID del lote de cartones
+     */
+    private function createCardPayment(array $cardOrder, int $roomUserId, int $lotID) : void
+    {
+        $paymentProof = null;
+
+        try {
+            // Comprobante en disco PRIVADO (no servido por la web): antes iba
+            // al disco 'public' con un nombre adivinable
+            // (receipt_{roomUser}_{lot}_{time}) — cualquiera con la URL veía
+            // datos bancarios del comprador. Se sirve solo vía
+            // BingoCardPaymentReviewController::proof() con autorización.
+            // Nombre aleatorio y extensión según el MIME real, no la del cliente.
+            if (isset($cardOrder['receiptImage']) && $cardOrder['receiptImage'] instanceof \Illuminate\Http\UploadedFile) {
+                $file = $cardOrder['receiptImage'];
+                $paymentProof = $file->storeAs(
+                    BingoCardPayment::PROOF_DIRECTORY . '/' . date('Y/m'),
+                    \Illuminate\Support\Str::uuid() . '.' . ($file->extension() ?: 'jpg'),
+                    BingoCardPayment::PROOF_DISK,
+                );
+
+                if (! $paymentProof) {
+                    throw new RuntimeException('No se pudo almacenar el comprobante.');
+                }
+
+                $this->storedProofs[] = $paymentProof;
+            }
+
+            // El pago de un ExternalPlayer (comprador sin cuenta, vía vendedor)
+            // nace PENDING: BingoGameService::getUserCartonsForExternalPlayer()
+            // oculta sus cartones hasta que el comercio/admin lo apruebe (ver
+            // BingoCardPaymentReviewService). Un pago interno con comprobante
+            // nace APPROVED: es informativo, no gate de acceso.
+            //
+            // Columnas y estados alineados con el schema real de
+            // bingo_card_payments (seller_user_id requerido; enum
+            // PENDING/APPROVED/REJECTED/CANCELLED). Antes se escribían
+            // creator_user_id (no existe), seller_id (no está en $fillable) y
+            // estados COMPLETED/FAILED fuera del enum: el INSERT fallaba SIEMPRE,
+            // el error se tragaba, y sin fila PENDING los cartones quedaban
+            // jugables sin que nadie revisara el comprobante.
+            $isExternalPlayerPayment = ! empty($cardOrder['externalPlayerId']);
+
+            BingoCardPayment::create([
+                // cash | mobile_payment | bank_transfer (elegido en el punto de
+                // venta). Antes siempre 'seller_cash', aunque se exigiera comprobante.
+                'payment_method' => $cardOrder['paymentMethod'] ?? 'cash',
+                'description' => 'Venta de ' . $cardOrder['cardCount'] . ' cartón(es) por vendedor',
+                'room_id' => $cardOrder['roomId'],
+                'seller_user_id' => $cardOrder['seller_user_id'],
+                'user_id' => $cardOrder['seller_user_id'] ?? null,
+                'external_player_id' => $cardOrder['externalPlayerId'] ?? null,
+                'currency_id' => $cardOrder['currency'],
+                'card_lot_id' => $lotID,
+                'payment_amount' => round($cardOrder['cardPrice'] * $cardOrder['cardCount'], 2),
+                'payment_proof' => $paymentProof ?? '',
+                'payment_status' => $isExternalPlayerPayment ? 'PENDING' : 'APPROVED',
+                'processed_at' => $isExternalPlayerPayment ? null : now(),
+                'transaction_reference' => $cardOrder['receiptNumber'] ?? null,
+            ]);
+        } catch (Throwable $e) {
+            if ($paymentProof) {
+                \Illuminate\Support\Facades\Storage::disk(BingoCardPayment::PROOF_DISK)->delete($paymentProof);
+            }
+
+            Log::error('Error creating card payment', [
+                'error' => $e->getMessage(),
+                'room_user_id' => $roomUserId,
+                'lot_id' => $lotID,
+            ]);
+
+            // Sin registro de pago no hay revisión: la venta completa se revierte
+            // (estamos dentro de la transacción de generateCards()).
+            throw \App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::paymentRecordFailed();
         }
     }
 
@@ -322,6 +417,12 @@ final class BingoCardGenerationService
         }
     }
 
+    /** Hay request HTTP (no jobs/comandos); en tests de feature siempre. */
+    private function hasHttpRequest() : bool
+    {
+        return ! app()->runningInConsole() || app()->runningUnitTests();
+    }
+
     private function purgeStoredProofs() : void
     {
         foreach ($this->storedProofs as $path) {
@@ -336,105 +437,25 @@ final class BingoCardGenerationService
     }
 
     /**
-     * Genera cartones dentro de una transacción de base de datos.
-     *
-     * @param array $cardOrder Datos para generación
-     *
-     * @return array Resultado con room_user
-     *
-     * @throws DomainException
+     * Acumula gasto y fechas de compra del jugador (sala y usuario). Atómico
+     * por SQL; si falla no se pierde la venta (es solo métrica).
      */
-    public function generateInTransaction(array $cardOrder) : array
+    private function recordPlayerPurchaseStats(string $roomUserId, string $userId, float $amountUsd) : void
     {
-        return $this->generateCards($cardOrder);
-    }
-
-    /**
-     * Crear registro de pago para cartones de jugadores externos.
-     *
-     * @param array $cardOrder  Datos de generación de cartones
-     * @param int   $roomUserId ID del usuario en la sala
-     * @param int   $lotID      ID del lote de cartones
-     */
-    private function createCardPayment(array $cardOrder, int $roomUserId, int $lotID) : void
-    {
-        $paymentProof = null;
-
         try {
-            // Comprobante en disco PRIVADO (no servido por la web): antes iba
-            // al disco 'public' con un nombre adivinable
-            // (receipt_{roomUser}_{lot}_{time}) — cualquiera con la URL veía
-            // datos bancarios del comprador. Se sirve solo vía
-            // BingoCardPaymentReviewController::proof() con autorización.
-            // Nombre aleatorio y extensión según el MIME real, no la del cliente.
-            if (isset($cardOrder['receiptImage']) && $cardOrder['receiptImage'] instanceof \Illuminate\Http\UploadedFile) {
-                $file = $cardOrder['receiptImage'];
-                $paymentProof = $file->storeAs(
-                    BingoCardPayment::PROOF_DIRECTORY . '/' . date('Y/m'),
-                    \Illuminate\Support\Str::uuid() . '.' . ($file->extension() ?: 'jpg'),
-                    BingoCardPayment::PROOF_DISK,
-                );
-
-                if (! $paymentProof) {
-                    throw new RuntimeException('No se pudo almacenar el comprobante.');
-                }
-
-                $this->storedProofs[] = $paymentProof;
-            }
-
-            // El pago de un ExternalPlayer (comprador sin cuenta, vía vendedor)
-            // nace PENDING: BingoGameService::getUserCartonsForExternalPlayer()
-            // oculta sus cartones hasta que el comercio/admin lo apruebe (ver
-            // BingoCardPaymentReviewService). Un pago interno con comprobante
-            // nace APPROVED: es informativo, no gate de acceso.
-            //
-            // Columnas y estados alineados con el schema real de
-            // bingo_card_payments (seller_user_id requerido; enum
-            // PENDING/APPROVED/REJECTED/CANCELLED). Antes se escribían
-            // creator_user_id (no existe), seller_id (no está en $fillable) y
-            // estados COMPLETED/FAILED fuera del enum: el INSERT fallaba SIEMPRE,
-            // el error se tragaba, y sin fila PENDING los cartones quedaban
-            // jugables sin que nadie revisara el comprobante.
-            $isExternalPlayerPayment = ! empty($cardOrder['externalPlayerId']);
-
-            BingoCardPayment::create([
-                // cash | mobile_payment | bank_transfer (elegido en el punto de
-                // venta). Antes siempre 'seller_cash', aunque se exigiera comprobante.
-                'payment_method' => $cardOrder['paymentMethod'] ?? 'cash',
-                'description' => 'Venta de ' . $cardOrder['cardCount'] . ' cartón(es) por vendedor',
-                'room_id' => $cardOrder['roomId'],
-                'seller_user_id' => $cardOrder['seller_user_id'],
-                'user_id' => $cardOrder['seller_user_id'] ?? null,
-                'external_player_id' => $cardOrder['externalPlayerId'] ?? null,
-                'currency_id' => $cardOrder['currency'],
-                'card_lot_id' => $lotID,
-                'payment_amount' => round($cardOrder['cardPrice'] * $cardOrder['cardCount'], 2),
-                'payment_proof' => $paymentProof ?? '',
-                'payment_status' => $isExternalPlayerPayment ? 'PENDING' : 'APPROVED',
-                'processed_at' => $isExternalPlayerPayment ? null : now(),
-                'transaction_reference' => $cardOrder['receiptNumber'] ?? null,
+            $now = now();
+            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', $roomUserId)->update([
+                'amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('amount_spent_usd + ' . number_format($amountUsd, 3, '.', '')),
+                'first_purchase_at' => \Illuminate\Support\Facades\DB::raw('COALESCE(first_purchase_at, ' . \Illuminate\Support\Facades\DB::getPdo()->quote($now->toDateTimeString()) . ')'),
+                'last_purchase_at' => $now,
             ]);
+            \Illuminate\Support\Facades\DB::table('users')->where('id', $userId)->whereNull('first_purchase_at')
+                ->update(['first_purchase_at' => $now]);
         } catch (Throwable $e) {
-            if ($paymentProof) {
-                \Illuminate\Support\Facades\Storage::disk(BingoCardPayment::PROOF_DISK)->delete($paymentProof);
-            }
-
-            Log::error('Error creating card payment', [
-                'error' => $e->getMessage(),
-                'room_user_id' => $roomUserId,
-                'lot_id' => $lotID,
+            \Illuminate\Support\Facades\Log::warning('No se pudieron actualizar las métricas del jugador', [
+                'room_user_id' => $roomUserId, 'error' => $e->getMessage(),
             ]);
-
-            // Sin registro de pago no hay revisión: la venta completa se revierte
-            // (estamos dentro de la transacción de generateCards()).
-            throw \App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::paymentRecordFailed();
         }
-    }
-
-    /** Hay request HTTP (no jobs/comandos); en tests de feature siempre. */
-    private function hasHttpRequest() : bool
-    {
-        return ! app()->runningInConsole() || app()->runningUnitTests();
     }
 
     /**
@@ -453,28 +474,6 @@ final class BingoCardGenerationService
         }
 
         return preg_match('/Mobi|Android|iPhone|iPad/i', (string) request()->userAgent()) ? 'mobile' : 'web';
-    }
-
-    /**
-     * Acumula gasto y fechas de compra del jugador (sala y usuario). Atómico
-     * por SQL; si falla no se pierde la venta (es solo métrica).
-     */
-    private function recordPlayerPurchaseStats(string $roomUserId, string $userId, float $amountUsd) : void
-    {
-        try {
-            $now = now();
-            \Illuminate\Support\Facades\DB::table('bingo_room_users')->where('id', $roomUserId)->update([
-                'amount_spent_usd' => \Illuminate\Support\Facades\DB::raw('amount_spent_usd + ' . number_format($amountUsd, 3, '.', '')),
-                'first_purchase_at' => \Illuminate\Support\Facades\DB::raw('COALESCE(first_purchase_at, ' . \Illuminate\Support\Facades\DB::getPdo()->quote($now->toDateTimeString()) . ')'),
-                'last_purchase_at' => $now,
-            ]);
-            \Illuminate\Support\Facades\DB::table('users')->where('id', $userId)->whereNull('first_purchase_at')
-                ->update(['first_purchase_at' => $now]);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('No se pudieron actualizar las métricas del jugador', [
-                'room_user_id' => $roomUserId, 'error' => $e->getMessage(),
-            ]);
-        }
     }
 
     private function toUsdAmount(float $amount, float $exchangeRate) : float

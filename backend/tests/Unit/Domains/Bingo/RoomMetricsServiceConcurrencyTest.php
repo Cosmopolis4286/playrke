@@ -2,10 +2,10 @@
 
 namespace Tests\Unit\Domains\Bingo;
 
+use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Room\BingoRoomConfig;
 use App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser;
-use App\Domains\Games\Bingo\Models\Card\BingoCardLot;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomStateCoordinator;
 use App\Domains\Games\Bingo\Services\Room\Metrics\RoomMetricsService;
 use App\Domains\Games\Bingo\Services\Room\User\RoomUserRegistrationService;
@@ -44,6 +44,65 @@ class RoomMetricsServiceConcurrencyTest extends TestCase
     use RefreshDatabase;
 
     private int|string $currencyId;
+
+    /** @test */
+    public function count_methods_are_read_only_and_do_not_reconcile_room_snapshots()
+    {
+        $room = $this->makeRoom();
+        $roomUser = BingoRoomUser::create([
+            'room_id' => $room->id,
+            'user_id' => $room->creator_user_id,
+            'role' => BingoRoomUser::ROLE_PLAYER,
+            'cards_purchased' => 4,
+            'automarker' => 1,
+        ]);
+        BingoCardLot::create([
+            'room_id' => $room->id,
+            'user_id' => $room->creator_user_id,
+            'room_user_id' => $roomUser->id,
+            'currency_id' => $this->currencyId,
+            'card_count' => 4,
+            'card_price' => 10,
+            'exchange_rate' => 1,
+            'sale_amount' => 40,
+            'status' => 'ACTIVE',
+        ]);
+
+        $room->forceFill(['total_players' => 77, 'total_cards' => 99])->save();
+        $coordinator = app(BingoRoomStateCoordinator::class);
+
+        $this->assertSame(1, $coordinator->countPlayers((string) $room->id));
+        $this->assertSame(4, $coordinator->countCards((string) $room->id));
+        $this->assertSame(1, $coordinator->countPlayersForCapacity((string) $room->id));
+
+        $fresh = $room->fresh();
+        $this->assertSame(77, (int) $fresh->total_players, 'Un count no debe escribir total_players.');
+        $this->assertSame(99, (int) $fresh->total_cards, 'Un count no debe escribir total_cards.');
+    }
+
+    /** @test */
+    public function pos_seller_role_is_not_counted_as_player_and_promotes_when_the_seller_plays()
+    {
+        $room = $this->makeRoom();
+        $service = app(RoomUserRegistrationService::class);
+        $userData = [
+            'roomId' => (string) $room->id,
+            'creator' => ['id' => (string) $room->creator_user_id],
+            'cardCount' => 1,
+            'externalPlayerId' => 'external-buyer-1',
+        ];
+
+        $result = $service->registerOrUpdateRoomUser($userData);
+        $this->assertNotNull($result);
+        $roomUser = BingoRoomUser::findOrFail($result['id']);
+        $this->assertSame(BingoRoomUser::ROLE_SELLER, $roomUser->role);
+
+        unset($userData['externalPlayerId']);
+        $userData['roomUser'] = (string) $roomUser->id;
+        $service->registerOrUpdateRoomUser($userData);
+
+        $this->assertSame(BingoRoomUser::ROLE_PLAYER_SELLER, $roomUser->fresh()->role);
+    }
 
     /** @test */
     public function two_concurrent_purchases_do_not_lose_either_increment()
@@ -110,45 +169,11 @@ class RoomMetricsServiceConcurrencyTest extends TestCase
     }
 
     /** @test */
-    public function count_methods_are_read_only_and_do_not_reconcile_room_snapshots()
-    {
-        $room = $this->makeRoom();
-        $roomUser = BingoRoomUser::create([
-            'room_id' => $room->id,
-            'user_id' => $room->creator_user_id,
-            'role' => BingoRoomUser::ROLE_PLAYER,
-            'cards_purchased' => 4,
-            'automarker' => 1,
-        ]);
-        BingoCardLot::create([
-            'room_id' => $room->id,
-            'user_id' => $room->creator_user_id,
-            'room_user_id' => $roomUser->id,
-            'currency_id' => $this->currencyId,
-            'card_count' => 4,
-            'card_price' => 10,
-            'exchange_rate' => 1,
-            'sale_amount' => 40,
-            'status' => 'ACTIVE',
-        ]);
-
-        $room->forceFill(['total_players' => 77, 'total_cards' => 99])->save();
-        $coordinator = app(BingoRoomStateCoordinator::class);
-
-        $this->assertSame(1, $coordinator->countPlayers((string) $room->id));
-        $this->assertSame(4, $coordinator->countCards((string) $room->id));
-        $this->assertSame(1, $coordinator->countPlayersForCapacity((string) $room->id));
-
-        $fresh = $room->fresh();
-        $this->assertSame(77, (int) $fresh->total_players, 'Un count no debe escribir total_players.');
-        $this->assertSame(99, (int) $fresh->total_cards, 'Un count no debe escribir total_cards.');
-    }
-
-    /** @test */
     public function update_all_metrics_rolls_back_prior_increments_when_a_later_metric_fails()
     {
         $room = $this->makeRoom();
-        $service = new class extends RoomMetricsService {
+        $service = new class extends RoomMetricsService
+        {
             public function updateTotalSales(BingoRoom $room, float $saleAmount) : bool
             {
                 return false;
@@ -163,30 +188,6 @@ class RoomMetricsServiceConcurrencyTest extends TestCase
         $this->assertFalse($result);
         $this->assertSame(0, (int) $room->fresh()->total_cards);
         $this->assertSame(0.0, (float) $room->fresh()->total_sales);
-    }
-
-    /** @test */
-    public function pos_seller_role_is_not_counted_as_player_and_promotes_when_the_seller_plays()
-    {
-        $room = $this->makeRoom();
-        $service = app(RoomUserRegistrationService::class);
-        $userData = [
-            'roomId' => (string) $room->id,
-            'creator' => ['id' => (string) $room->creator_user_id],
-            'cardCount' => 1,
-            'externalPlayerId' => 'external-buyer-1',
-        ];
-
-        $result = $service->registerOrUpdateRoomUser($userData);
-        $this->assertNotNull($result);
-        $roomUser = BingoRoomUser::findOrFail($result['id']);
-        $this->assertSame(BingoRoomUser::ROLE_SELLER, $roomUser->role);
-
-        unset($userData['externalPlayerId']);
-        $userData['roomUser'] = (string) $roomUser->id;
-        $service->registerOrUpdateRoomUser($userData);
-
-        $this->assertSame(BingoRoomUser::ROLE_PLAYER_SELLER, $roomUser->fresh()->role);
     }
 
     private function makeRoom() : BingoRoom

@@ -58,6 +58,19 @@ return [
         'enabled' => (bool) env('TRIVIA_BATTLE_ENABLED', false),
     ],
 
+    // Retención: pasados estos días desde que terminó una partida se borran sus respuestas, usos de poderes y eventos
+    // (el puntaje, los participantes y las preguntas de la partida se conservan). 0 = no borrar nada.
+    'retention' => [
+        'answers_days' => (int) env('TRIVIA_RETENTION_ANSWERS_DAYS', 180),
+        'chunk' => (int) env('TRIVIA_RETENTION_CHUNK', 50),
+    ],
+
+    // Reintento de premios sin pagar: solo se revisan las partidas terminadas en esta ventana (revisar toda la historia
+    // cada 5 minutos crece sin límite). Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
+    'prizes' => [
+        'retry_window_days' => (int) env('TRIVIA_PRIZE_RETRY_DAYS', 14),
+    ],
+
     // Segundos que se comparten en caché los reportes globales (ranking y estadísticas: recorren todas las partidas). 0 = sin caché.
     'reports' => [
         'cache_seconds' => (int) env('TRIVIA_REPORTS_CACHE_SECONDS', 60),

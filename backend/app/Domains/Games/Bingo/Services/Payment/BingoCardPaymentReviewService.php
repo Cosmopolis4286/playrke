@@ -39,6 +39,7 @@ final class BingoCardPaymentReviewService
         'suspended',
         'disputed',
     ];
+
     public function __construct(
         private readonly NotificationService $notifications,
     ) {
@@ -291,15 +292,6 @@ final class BingoCardPaymentReviewService
         }
     }
 
-    private function reviewerLabel(?string $role) : string
-    {
-        return match ($role) {
-            'commerce' => 'la comercializadora',
-            'subsidiary' => 'la agencia',
-            default => 'admin',
-        };
-    }
-
     /**
      * Avisa al vendedor del resultado de la revisión. Best-effort: un fallo
      * del aviso (BD de notificaciones, broadcast) no revierte la revisión,
@@ -335,5 +327,14 @@ final class BingoCardPaymentReviewService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    private function reviewerLabel(?string $role) : string
+    {
+        return match ($role) {
+            'commerce' => 'la comercializadora',
+            'subsidiary' => 'la agencia',
+            default => 'admin',
+        };
     }
 }

@@ -16,9 +16,12 @@ class BingoPrizePoolShareGuardTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function un_reparto_viable_no_da_mensaje() : void
+    public function el_total_incluye_el_rke() : void
     {
-        $this->assertNull(BingoPrizePoolShareGuard::violationMessage(10, 5, null));
+        $c = BingoPrizePoolShareGuard::committed(10, 5, null);
+
+        $this->assertEqualsWithDelta(15 + $c['rke'], $c['total'], 0.001);
+        $this->assertGreaterThan(0, $c['rke']);
     }
 
     #[Test]
@@ -33,11 +36,8 @@ class BingoPrizePoolShareGuardTest extends TestCase
     }
 
     #[Test]
-    public function el_total_incluye_el_rke() : void
+    public function un_reparto_viable_no_da_mensaje() : void
     {
-        $c = BingoPrizePoolShareGuard::committed(10, 5, null);
-
-        $this->assertEqualsWithDelta(15 + $c['rke'], $c['total'], 0.001);
-        $this->assertGreaterThan(0, $c['rke']);
+        $this->assertNull(BingoPrizePoolShareGuard::violationMessage(10, 5, null));
     }
 }

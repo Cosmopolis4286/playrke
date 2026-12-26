@@ -21,6 +21,112 @@ use Illuminate\Support\Facades\DB;
  */
 class BingoRoomStateCoordinator
 {
+    public function countCards(BingoRoom|string $room) : int
+    {
+        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
+
+        return (int) BingoCardLot::query()
+            ->where('room_id', $roomId)
+            ->where('status', 'ACTIVE')
+            ->sum('card_count');
+    }
+
+    /**
+     * Cartones que realmente pueden entrar al sorteo (pago aprobado y lote ACTIVE).
+     * Es distinto del total de cartones vendidos, que también incluye pagos pendientes.
+     */
+    public function countEligibleCardsForDraw(BingoRoom|string $room) : int
+    {
+        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
+
+        return (int) BingoCard::query()
+            ->where('room_id', $roomId)
+            ->where('status', BingoCard::STATUS_ACTIVE)
+            ->eligibleForDraw()
+            ->count();
+    }
+
+    public function countPlayers(BingoRoom|string $room) : int
+    {
+        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
+
+        return $this->countPersistedPlayers($roomId);
+    }
+
+    /**
+     * Cuenta participantes actuales más el comprador de la operación en curso.
+     * Evita que el POS cuente al vendedor como jugador: solo incorpora su
+     * comprador externo; los usuarios internos se incorporan si su rol es jugador.
+     */
+    public function countPlayersForCapacity(
+        string $roomId,
+        ?string $pendingUserId = null,
+        ?string $pendingExternalPlayerId = null,
+    ) : int {
+        $count = $this->countPlayers($roomId);
+
+        if ($pendingUserId !== null) {
+            $pendingIsPlayer = BingoRoomUser::query()
+                ->where('room_id', $roomId)
+                ->where('user_id', $pendingUserId)
+                ->whereIn('role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
+                ->exists();
+
+            $alreadyParticipates = DB::table('bingo_room_users')
+                ->join('bingo_card_lots', 'bingo_card_lots.room_user_id', '=', 'bingo_room_users.id')
+                ->where('bingo_room_users.room_id', $roomId)
+                ->where('bingo_room_users.user_id', $pendingUserId)
+                ->whereIn('bingo_room_users.role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
+                ->whereNull('bingo_card_lots.deleted_at')
+                ->where('bingo_card_lots.status', 'ACTIVE')
+                ->exists();
+
+            if ($pendingIsPlayer && ! $alreadyParticipates) {
+                $count++;
+            }
+        }
+
+        if ($pendingExternalPlayerId !== null) {
+            $external = ExternalPlayer::query()->find($pendingExternalPlayerId);
+            if ($external) {
+                $alreadyParticipates = DB::table('external_player_participations')
+                    ->join('bingo_cards', function($join) {
+                        $join->on(
+                            DB::raw('JSON_UNQUOTE(external_player_participations.participable_id)'),
+                            '=',
+                            'bingo_cards.id',
+                        );
+                    })
+                    ->join('bingo_card_lots', 'bingo_card_lots.id', '=', 'bingo_cards.card_lot_id')
+                    ->where('external_player_participations.external_player_id', $pendingExternalPlayerId)
+                    ->where('external_player_participations.participable_type', BingoCard::class)
+                    ->whereNull('external_player_participations.deleted_at')
+                    ->whereNull('bingo_cards.deleted_at')
+                    ->whereNull('bingo_card_lots.deleted_at')
+                    ->where('bingo_cards.room_id', $roomId)
+                    ->where('bingo_card_lots.status', 'ACTIVE')
+                    ->exists();
+
+                $convertedUserAlreadyParticipates = $external->converted_user_id
+                    ? DB::table('bingo_room_users')
+                        ->join('bingo_card_lots', 'bingo_card_lots.room_user_id', '=', 'bingo_room_users.id')
+                        ->where('bingo_room_users.room_id', $roomId)
+                        ->where('bingo_room_users.user_id', $external->converted_user_id)
+                        ->whereIn('bingo_room_users.role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
+                        ->whereNull('bingo_card_lots.deleted_at')
+                        ->where('bingo_card_lots.status', 'ACTIVE')
+                        ->exists()
+                    : false;
+
+                if (! $alreadyParticipates && ! $convertedUserAlreadyParticipates) {
+                    $count++;
+                }
+            }
+        }
+
+        return $count;
+    }
+
     /**
      * @return array{total_players:int,total_cards:int}
      */
@@ -28,7 +134,7 @@ class BingoRoomStateCoordinator
     {
         $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
 
-        return DB::transaction(function () use ($roomId): array {
+        return DB::transaction(function() use ($roomId) : array {
             $lockedRoom = BingoRoom::query()->whereKey($roomId)->lockForUpdate()->firstOrFail();
 
             $activeLots = BingoCardLot::query()
@@ -86,113 +192,6 @@ class BingoRoomStateCoordinator
         }, 3);
     }
 
-
-    /**
-     * Cuenta participantes actuales más el comprador de la operación en curso.
-     * Evita que el POS cuente al vendedor como jugador: solo incorpora su
-     * comprador externo; los usuarios internos se incorporan si su rol es jugador.
-     */
-    public function countPlayersForCapacity(
-        string $roomId,
-        ?string $pendingUserId = null,
-        ?string $pendingExternalPlayerId = null,
-    ) : int {
-        $count = $this->countPlayers($roomId);
-
-        if ($pendingUserId !== null) {
-            $pendingIsPlayer = BingoRoomUser::query()
-                ->where('room_id', $roomId)
-                ->where('user_id', $pendingUserId)
-                ->whereIn('role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
-                ->exists();
-
-            $alreadyParticipates = DB::table('bingo_room_users')
-                ->join('bingo_card_lots', 'bingo_card_lots.room_user_id', '=', 'bingo_room_users.id')
-                ->where('bingo_room_users.room_id', $roomId)
-                ->where('bingo_room_users.user_id', $pendingUserId)
-                ->whereIn('bingo_room_users.role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
-                ->whereNull('bingo_card_lots.deleted_at')
-                ->where('bingo_card_lots.status', 'ACTIVE')
-                ->exists();
-
-            if ($pendingIsPlayer && ! $alreadyParticipates) {
-                $count++;
-            }
-        }
-
-        if ($pendingExternalPlayerId !== null) {
-            $external = ExternalPlayer::query()->find($pendingExternalPlayerId);
-            if ($external) {
-                $alreadyParticipates = DB::table('external_player_participations')
-                    ->join('bingo_cards', function ($join) {
-                        $join->on(
-                            DB::raw('JSON_UNQUOTE(external_player_participations.participable_id)'),
-                            '=',
-                            'bingo_cards.id',
-                        );
-                    })
-                    ->join('bingo_card_lots', 'bingo_card_lots.id', '=', 'bingo_cards.card_lot_id')
-                    ->where('external_player_participations.external_player_id', $pendingExternalPlayerId)
-                    ->where('external_player_participations.participable_type', BingoCard::class)
-                    ->whereNull('external_player_participations.deleted_at')
-                    ->whereNull('bingo_cards.deleted_at')
-                    ->whereNull('bingo_card_lots.deleted_at')
-                    ->where('bingo_cards.room_id', $roomId)
-                    ->where('bingo_card_lots.status', 'ACTIVE')
-                    ->exists();
-
-                $convertedUserAlreadyParticipates = $external->converted_user_id
-                    ? DB::table('bingo_room_users')
-                        ->join('bingo_card_lots', 'bingo_card_lots.room_user_id', '=', 'bingo_room_users.id')
-                        ->where('bingo_room_users.room_id', $roomId)
-                        ->where('bingo_room_users.user_id', $external->converted_user_id)
-                        ->whereIn('bingo_room_users.role', [BingoRoomUser::ROLE_PLAYER, BingoRoomUser::ROLE_PLAYER_SELLER])
-                        ->whereNull('bingo_card_lots.deleted_at')
-                        ->where('bingo_card_lots.status', 'ACTIVE')
-                        ->exists()
-                    : false;
-
-                if (! $alreadyParticipates && ! $convertedUserAlreadyParticipates) {
-                    $count++;
-                }
-            }
-        }
-
-        return $count;
-    }
-
-    public function countPlayers(BingoRoom|string $room) : int
-    {
-        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
-
-        return $this->countPersistedPlayers($roomId);
-    }
-
-    /**
-     * Cartones que realmente pueden entrar al sorteo (pago aprobado y lote ACTIVE).
-     * Es distinto del total de cartones vendidos, que también incluye pagos pendientes.
-     */
-    public function countEligibleCardsForDraw(BingoRoom|string $room) : int
-    {
-        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
-
-        return (int) BingoCard::query()
-            ->where('room_id', $roomId)
-            ->where('status', BingoCard::STATUS_ACTIVE)
-            ->eligibleForDraw()
-            ->count();
-    }
-
-    public function countCards(BingoRoom|string $room) : int
-    {
-        $roomId = $room instanceof BingoRoom ? (string) $room->id : $room;
-
-        return (int) BingoCardLot::query()
-            ->where('room_id', $roomId)
-            ->where('status', 'ACTIVE')
-            ->sum('card_count');
-    }
-
     /**
      * Lectura pura de participantes persistidos. No bloquea ni modifica la sala.
      */
@@ -215,7 +214,7 @@ class BingoRoomStateCoordinator
                 ->map(fn ($id) => (string) $id);
 
         $externalIds = DB::table('external_player_participations')
-            ->join('bingo_cards', function ($join) {
+            ->join('bingo_cards', function($join) {
                 $join->on(
                     DB::raw('JSON_UNQUOTE(external_player_participations.participable_id)'),
                     '=',

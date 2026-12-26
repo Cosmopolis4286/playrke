@@ -13,7 +13,12 @@ final class BingoCashClosing extends Model
 {
     use SnowflakeId;
 
-    protected $table = 'bingo_cash_closings';
+    protected $casts = [
+        'closing_date' => 'date:Y-m-d',
+        'expected_amount' => 'decimal:2',
+        'counted_amount' => 'decimal:2',
+        'difference' => 'decimal:2',
+    ];
 
     protected $fillable = [
         'seller_user_id', 'currency_id', 'closing_date', 'payments_count',
@@ -21,12 +26,7 @@ final class BingoCashClosing extends Model
         'closed_by_user_id', 'closed_by_role',
     ];
 
-    protected $casts = [
-        'closing_date' => 'date:Y-m-d',
-        'expected_amount' => 'decimal:2',
-        'counted_amount' => 'decimal:2',
-        'difference' => 'decimal:2',
-    ];
+    protected $table = 'bingo_cash_closings';
 
     public function currency() : BelongsTo
     {

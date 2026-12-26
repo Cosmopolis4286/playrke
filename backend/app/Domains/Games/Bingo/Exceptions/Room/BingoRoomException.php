@@ -204,6 +204,60 @@ final class BingoRoomException extends DomainException
         return new self('BINGO_ROOM_NOT_FOUND', 404);
     }
 
+    /** Presentador: la sala no es en vivo (draw_pacing != HOST). */
+    public static function notHostPaced() : self
+    {
+        return new self('BINGO_ROOM_NOT_HOST_PACED', 409);
+    }
+
+    /** Presentador: solo el anfitrión de la sala (o un admin) puede dirigir el sorteo. */
+    public static function notPresenter() : self
+    {
+        return new self('BINGO_ROOM_NOT_PRESENTER', 403);
+    }
+
+    /** Presentador: esa bola ya salió en esta ronda. */
+    public static function presenterBallAlreadyDrawn() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', 409);
+    }
+
+    /** Presentador: ya hay una bola pendiente de emitirse; espera a que salga. */
+    public static function presenterBallPending() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_BALL_PENDING', 409);
+    }
+
+    /** Presentador: la bola está fuera del rango de la variante de la sala. */
+    public static function presenterInvalidBall() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_INVALID_BALL', 422);
+    }
+
+    /** Presentador: la transmisión debe ser un enlace de YouTube, Twitch o Vimeo. */
+    public static function presenterInvalidStream() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_INVALID_STREAM', 422);
+    }
+
+    /** Presentador: no hay una bola que deshacer o ya hay un ganador en la ronda. */
+    public static function presenterNothingToUndo() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', 409);
+    }
+
+    /** Presentador: el sorteo está en pausa; hay que reanudarlo antes de pedir bolas. */
+    public static function presenterPaused() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_PAUSED', 409);
+    }
+
+    /** Presentador: la sala no está activa/en curso (terminada, cancelada o aún sin abrir). */
+    public static function presenterRoomNotLive() : self
+    {
+        return new self('BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE', 409);
+    }
+
     /** Demasiados intentos fallidos de código/contraseña (por jugador o por sala). */
     public static function privateAccessLocked() : self
     {
@@ -280,59 +334,5 @@ final class BingoRoomException extends DomainException
     public static function voidDrawNotStarted() : self
     {
         return new self('BINGO_ROOM_VOID_DRAW_NOT_STARTED', 409);
-    }
-
-    /** Presentador: la sala no es en vivo (draw_pacing != HOST). */
-    public static function notHostPaced() : self
-    {
-        return new self('BINGO_ROOM_NOT_HOST_PACED', 409);
-    }
-
-    /** Presentador: solo el anfitrión de la sala (o un admin) puede dirigir el sorteo. */
-    public static function notPresenter() : self
-    {
-        return new self('BINGO_ROOM_NOT_PRESENTER', 403);
-    }
-
-    /** Presentador: el sorteo está en pausa; hay que reanudarlo antes de pedir bolas. */
-    public static function presenterPaused() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_PAUSED', 409);
-    }
-
-    /** Presentador: la sala no está activa/en curso (terminada, cancelada o aún sin abrir). */
-    public static function presenterRoomNotLive() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_ROOM_NOT_LIVE', 409);
-    }
-
-    /** Presentador: la bola está fuera del rango de la variante de la sala. */
-    public static function presenterInvalidBall() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_INVALID_BALL', 422);
-    }
-
-    /** Presentador: esa bola ya salió en esta ronda. */
-    public static function presenterBallAlreadyDrawn() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', 409);
-    }
-
-    /** Presentador: ya hay una bola pendiente de emitirse; espera a que salga. */
-    public static function presenterBallPending() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_BALL_PENDING', 409);
-    }
-
-    /** Presentador: no hay una bola que deshacer o ya hay un ganador en la ronda. */
-    public static function presenterNothingToUndo() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', 409);
-    }
-
-    /** Presentador: la transmisión debe ser un enlace de YouTube, Twitch o Vimeo. */
-    public static function presenterInvalidStream() : self
-    {
-        return new self('BINGO_ROOM_PRESENTER_INVALID_STREAM', 422);
     }
 }
