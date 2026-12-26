@@ -76,6 +76,12 @@ return [
 
     // Lobby en tiempo real: ventana (s) en la que las entradas seguidas a una sala se juntan en un solo aviso final.
     // 0 = un aviso por entrada.
+    // Avisos en vivo (¡STOP!, ronda, jugadores, lobby): por una cola propia con un solo worker para conservar el orden. `queued` = false los vuelve síncronos.
+    'broadcast' => [
+        'queued' => filter_var(env('STOP_BROADCAST_QUEUED', true), FILTER_VALIDATE_BOOLEAN),
+        'queue' => env('STOP_BROADCAST_QUEUE', 'stop-events'),
+    ],
+
     'lobby' => [
         'coalesce_seconds' => (int) env('STOP_LOBBY_COALESCE_SECONDS', 1),
     ],
