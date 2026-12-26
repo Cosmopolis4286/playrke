@@ -291,7 +291,7 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     container_name: playrke_queue
-    command: ["php", "artisan", "queue:work", "--queue=stop-events,stop,default,trivia,trivia-events", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=stop-events,bingo-events,stop,default,trivia,trivia-events", "--sleep=1", "--tries=3", "--timeout=600", "--max-time=3600"]
     env_file: .env.prod
     volumes:
       - storage_public:/workspace/backend/storage/app/public
@@ -438,6 +438,40 @@ services:
       dockerfile: backend/Dockerfile.prod
       target: production
     command: ["php", "artisan", "queue:work", "--queue=trivia-events", "--sleep=0.1", "--tries=3", "--timeout=30", "--max-time=3600"]
+    env_file: .env.prod
+    depends_on:
+      mysql:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - playrke_network
+    environment:
+      WORKER_HEALTH_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "php", "artisan", "ops:health", "worker", "--max-busy=60"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+    labels:
+      autoheal: "true"
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ─── Queue Worker (avisos de apoyo de Bingo) ───────────────────────────────
+  # Publica en Reverb bote/jugadores de la sala, lobby, reloj, ventas y reacciones de Bingo. NO los avisos del sorteo (ficha,
+  # ganador, fin), que salen en el acto desde queue-bingo-draw. UN solo worker a propósito (FIFO). No subas sus réplicas.
+  # El worker general la atiende en primer lugar solo como respaldo si este cae. Para volver a avisos síncronos sin tocar
+  # código: BINGO_BROADCAST_QUEUED=false en .env.prod.
+  queue-bingo-events:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile.prod
+      target: production
+    command: ["php", "artisan", "queue:work", "--queue=bingo-events", "--sleep=0.1", "--tries=3", "--timeout=30", "--max-time=3600"]
     env_file: .env.prod
     depends_on:
       mysql:

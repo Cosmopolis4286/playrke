@@ -16,12 +16,29 @@ use App\Exceptions\Domain\ExchangeRate\ExchangeRateException;
 use App\Models\Currency;
 use App\Models\Games\Common\Utils\GameStatus;
 use App\Services\ExchangeRate\CurrencyExchangeRateService;
+use App\Support\ShortCache;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 final class BingoGameService
 {
+    /** Invalida la ronda compartida de draw-state: llamar al cerrar o abrir una ronda. */
+    public static function forgetRoundCache(string $roomId) : void
+    {
+        Cache::forget(self::roundCacheKey($roomId));
+    }
+
+    /**
+     * Estado actual del sorteo — usado por el cliente para resincronizar
+     * tras una reconexión de WebSocket (eventos perdidos mientras el socket
+     * estuvo caído, ya que Reverb/Pusher no reenvía el historial).
+     */
+    public static function roundCacheKey(string $roomId) : string
+    {
+        return "bingo:draw-state:round:{$roomId}";
+    }
+
     public function __construct(
         private readonly CheckExpiredBingoRoomsService $checkExpired,
         private readonly CurrencyExchangeRateService $currencyExchangeRate,
@@ -96,11 +113,6 @@ final class BingoGameService
         ];
     }
 
-    /**
-     * Estado actual del sorteo — usado por el cliente para resincronizar
-     * tras una reconexión de WebSocket (eventos perdidos mientras el socket
-     * estuvo caído, ya que Reverb/Pusher no reenvía el historial).
-     */
     public function getDrawState(BingoRoom $room) : array
     {
         // La clave "bingo:draw-state:draw:{roomId}:{roundId}" es escrita por BingoDrawService en cada
@@ -111,12 +123,23 @@ final class BingoGameService
         // El estado del tablero pertenece a una ronda, no a toda la sala:
         // concatenar draws de rondas anteriores duplica números y contamina
         // la detección/progreso cuando comienza la siguiente ronda.
-        $currentRound = BingoRound::where('room_id', (string) $room->id)
-            ->whereIn('status', ['ACTIVE', 'IN_PROGRESS'])
-            ->orderBy('round')
-            ->first()
-            ?? BingoRound::where('room_id', (string) $room->id)->orderByDesc('round')->first();
-        $roundId = $currentRound ? (string) $currentRound->id : null;
+        // Tras una caída de Reverb todos los clientes resincronizan a la vez: la ronda se comparte unos segundos entre
+        // ellos (y se invalida al cambiar de ronda, ver forgetRoundCache) en vez de consultarla por cliente.
+        $roundInfo = ShortCache::remember(
+            self::roundCacheKey((string) $room->id),
+            (int) config('bingo.draw_state_round_cache_seconds', 2),
+            function() use ($room) {
+                $round = BingoRound::where('room_id', (string) $room->id)
+                    ->whereIn('status', ['ACTIVE', 'IN_PROGRESS'])
+                    ->orderBy('round')
+                    ->first()
+                    ?? BingoRound::where('room_id', (string) $room->id)->orderByDesc('round')->first();
+
+                return $round ? ['id' => (string) $round->id, 'pattern_id' => $round->bingo_pattern_id] : null;
+            },
+        );
+        $currentRound = $roundInfo !== null ? (object) ['id' => $roundInfo['id'], 'bingo_pattern_id' => $roundInfo['pattern_id']] : null;
+        $roundId = $currentRound?->id;
         $cacheKey = "bingo:draw-state:draw:{$room->id}:{$roundId}";
         $drawnNumbers = $roundId !== null ? Cache::get($cacheKey) : [];
         if ($drawnNumbers === null) {

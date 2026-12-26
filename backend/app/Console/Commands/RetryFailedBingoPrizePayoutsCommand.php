@@ -66,17 +66,23 @@ class RetryFailedBingoPrizePayoutsCommand extends Command
             // protege la acreditación para evitar duplicados.
             BingoCardPrize::whereIn('prize_status', ['waiting', 'processing'])
                 ->when($exhaustedPrizeIds !== [], fn ($query) => $query->whereNotIn('id', $exhaustedPrizeIds))
-                ->chunkById(50, function ($chunk) use ($payoutService, &$retried, &$skipped) {
-                    foreach ($chunk as $cardPrize) {
-                        $lastPayment = $cardPrize->payments()
-                            ->where('payment_status', 'failed')
-                            ->latest('created_at')
-                            ->first();
-                        $attempts = $cardPrize->payments()
-                            ->where('payment_status', 'failed')
-                            ->count();
+                ->chunkById(50, function($chunk) use ($payoutService, &$retried, &$skipped) {
+                    // Intentos fallidos y último fallo de TODO el lote en una consulta (antes: 2 por premio).
+                    $failures = DB::table('bingo_card_prize_payments')
+                        ->whereIn('card_prize_id', $chunk->pluck('id'))
+                        ->where('payment_status', 'failed')
+                        ->whereNull('deleted_at')
+                        ->groupBy('card_prize_id')
+                        ->selectRaw('card_prize_id, COUNT(*) as attempts, MAX(created_at) as last_at')
+                        ->get()
+                        ->keyBy(fn ($row) => (string) $row->card_prize_id);
 
-                        if (! PrizePayoutRetryPolicy::isReadyToRetry($lastPayment?->created_at, $attempts)) {
+                    foreach ($chunk as $cardPrize) {
+                        $failure = $failures->get((string) $cardPrize->id);
+                        $attempts = (int) ($failure->attempts ?? 0);
+                        $lastAt = $failure?->last_at ? \Illuminate\Support\Carbon::parse($failure->last_at) : null;
+
+                        if (! PrizePayoutRetryPolicy::isReadyToRetry($lastAt, $attempts)) {
                             $skipped++;
 
                             continue;

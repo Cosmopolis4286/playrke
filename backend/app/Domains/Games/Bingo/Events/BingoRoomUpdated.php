@@ -2,6 +2,7 @@
 
 namespace App\Domains\Games\Bingo\Events;
 
+use App\Domains\Games\Bingo\Events\Concerns\BroadcastsOnBingoQueue;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
@@ -26,6 +27,7 @@ use Illuminate\Queue\SerializesModels;
  */
 final class BingoRoomUpdated implements ShouldBroadcast
 {
+    use BroadcastsOnBingoQueue;
     use SerializesModels;
 
     public function __construct(

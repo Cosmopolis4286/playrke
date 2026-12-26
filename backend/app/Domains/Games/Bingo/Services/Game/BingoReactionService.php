@@ -38,6 +38,17 @@ final class BingoReactionService
             throw new DomainException('Espera un momento antes de reaccionar de nuevo.');
         }
 
+        // Tope por sala: con cientos de jugadores reaccionando a la vez el canal se llenaría de avisos que el cliente
+        // ni alcanza a pintar. El exceso se descarta en silencio (es solo adorno; el jugador ya vio su propio emoji).
+        $max = (int) config('bingo.reactions_max_per_second', 20);
+        if ($max > 0) {
+            $key = "bingo:reaction-rate:{$room->id}:" . now()->timestamp;
+            Cache::add($key, 0, 3);
+            if ((int) Cache::increment($key) > $max) {
+                return;
+            }
+        }
+
         broadcast(new BingoReaction((int) $room->id, $emoji));
     }
 }

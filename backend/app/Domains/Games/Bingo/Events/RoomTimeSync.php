@@ -2,6 +2,7 @@
 
 namespace App\Domains\Games\Bingo\Events;
 
+use App\Domains\Games\Bingo\Events\Concerns\BroadcastsOnBingoQueue;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
@@ -14,6 +15,7 @@ use Illuminate\Queue\SerializesModels;
  */
 class RoomTimeSync implements ShouldBroadcast
 {
+    use BroadcastsOnBingoQueue;
     use Dispatchable, InteractsWithSockets, SerializesModels;
     public int $remainingSeconds;
 
