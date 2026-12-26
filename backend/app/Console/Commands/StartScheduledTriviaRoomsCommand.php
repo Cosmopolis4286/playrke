@@ -2,12 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Domains\Games\Trivia\Actions\StartGameAction;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
-use App\Domains\Games\Trivia\Services\TriviaRoomRules;
+use App\Domains\Games\Trivia\Services\ScheduledRoomStarter;
 use App\Services\Commands\CommandService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -39,64 +37,33 @@ class StartScheduledTriviaRoomsCommand extends Command
                 return;
             }
 
-            $startAction = app(StartGameAction::class);
+            $starter = app(ScheduledRoomStarter::class);
 
             foreach ($rooms as $room) {
                 $roomId = (string) $room->id;
 
                 try {
-                    // ── Obtener jugadores inscritos desde BD (fuente de verdad) ──
-                    // No dependemos de Redis, que puede haber expirado.
-                    $playerIds = DB::connection('pgsql_trivia')
-                        ->table('trivia_participants')
-                        ->where('room_id', $roomId)
-                        ->whereNull('deleted_at')
-                        ->whereIn('status', ['confirmed', 'registered'])
-                        ->pluck('user_id')
-                        ->map(fn ($id) => (string) $id)
-                        ->all();
+                    $r = $starter->start($room);
 
-                    if (empty($playerIds)) {
+                    if ($r['result'] === ScheduledRoomStarter::EMPTY) {
                         $skippedCount++;
-                        Log::info("[Trivia:Scheduled] Sala {$room->code} sin jugadores inscritos — omitida.", [
-                            'room_id' => $roomId,
-                            'scheduled_at' => $room->scheduled_at,
-                        ]);
+                        Log::info("[Trivia:Scheduled] Sala {$room->code} sin jugadores inscritos — omitida.", ['room_id' => $roomId, 'scheduled_at' => $room->scheduled_at]);
                         $this->warn("  ⚠ Sala {$room->code}: sin jugadores, omitida.");
 
                         continue;
                     }
 
-                    // Por debajo del mínimo la sala sigue esperando: si llegan más jugadores arranca sola; si no,
-                    // trivia:cancel-stale-rooms la cancela y reembolsa a los inscritos a los 30 min.
-                    $minPlayers = app(TriviaRoomRules::class)->minPlayers($room);
-                    $eligible = count(array_diff($playerIds, [(string) $room->host_id]));
-                    if ($eligible < $minPlayers) {
+                    if ($r['result'] === ScheduledRoomStarter::WAITING_MINIMUM) {
                         $skippedCount++;
-                        Log::info("[Trivia:Scheduled] Sala {$room->code} sin el mínimo de jugadores ({$eligible}/{$minPlayers}) — en espera.", [
-                            'room_id' => $roomId,
-                            'scheduled_at' => $room->scheduled_at,
-                        ]);
-                        $this->warn("  ⚠ Sala {$room->code}: {$eligible}/{$minPlayers} jugadores, en espera.");
+                        Log::info("[Trivia:Scheduled] Sala {$room->code} sin el mínimo de jugadores ({$r['eligible']}/{$r['minimum']}) — en espera.", ['room_id' => $roomId, 'scheduled_at' => $room->scheduled_at]);
+                        $this->warn("  ⚠ Sala {$room->code}: {$r['eligible']}/{$r['minimum']} jugadores, en espera.");
 
                         continue;
                     }
 
-                    // ── Iniciar via StartGameAction (incluye sendNextQuestion) ───
-                    $gameState = $startAction->execute(
-                        roomId: $roomId,
-                        hostId: (string) $room->host_id,
-                        playerIds: $playerIds,
-                    );
-
                     $startedCount++;
-                    Log::info("[Trivia:Scheduled] Sala {$room->code} iniciada automáticamente.", [
-                        'room_id' => $roomId,
-                        'game_id' => $gameState->gameId,
-                        'players' => count($playerIds),
-                        'scheduled_at' => $room->scheduled_at,
-                    ]);
-                    $this->info("  ✓ Sala {$room->code} iniciada (game: {$gameState->gameId}, {$room->scheduled_at}).");
+                    Log::info("[Trivia:Scheduled] Sala {$room->code} iniciada automáticamente.", ['room_id' => $roomId, 'game_id' => $r['game_id'], 'players' => $r['players'], 'scheduled_at' => $room->scheduled_at]);
+                    $this->info("  ✓ Sala {$room->code} iniciada (game: {$r['game_id']}, {$room->scheduled_at}).");
                 } catch (Throwable $e) {
                     $errorCount++;
                     Log::error("[Trivia:Scheduled] Error al iniciar sala {$room->code}.", [

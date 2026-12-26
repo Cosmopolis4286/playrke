@@ -49,13 +49,26 @@ class NotifyTriviaStartingSoonCommand extends Command
             $userIds = DB::connection('pgsql_trivia')->table('trivia_participants')->where('room_id', (string) $room->id)
                 ->whereNull('deleted_at')->whereIn('status', ['confirmed', 'registered'])->pluck('user_id');
 
+            // Una lectura (no un Cache::add por jugador y por minuto) para saber a quién ya se avisó.
+            $keys = [];
             foreach ($userIds as $userId) {
-                if (! Cache::add("trivia:soon:{$room->id}:{$userId}", 1, 3600)) {
+                $keys[(string) $userId] = "trivia:soon:{$room->id}:{$userId}";
+            }
+            $already = $keys === [] ? [] : Cache::many(array_values($keys));
+
+            $marked = [];
+            foreach ($keys as $userId => $key) {
+                if (($already[$key] ?? null) !== null) {
                     continue;
                 }
 
-                $notifications->createTriviaStartingSoonNotification((string) $userId, (string) $room->title, (string) $room->code, $minutes);
+                $notifications->createTriviaStartingSoonNotification($userId, (string) $room->title, (string) $room->code, $minutes);
+                $marked[$key] = 1;
                 $sent++;
+            }
+
+            if ($marked !== []) {
+                Cache::putMany($marked, 3600);
             }
         }
 

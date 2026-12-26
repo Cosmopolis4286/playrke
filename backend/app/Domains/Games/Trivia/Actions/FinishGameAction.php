@@ -95,7 +95,7 @@ class FinishGameAction
             }
 
             // Timeout: 5 minutos sin actividad
-            $lastActivity = $this->gameEngine->getGameState($gameId)->metadata['last_activity'] ?? 0;
+            $lastActivity = $state->metadata['last_activity'] ?? 0;
 
             return (bool) ((time() - $lastActivity) > 300);
         } catch (TriviaGameException) {
