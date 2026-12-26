@@ -20,8 +20,7 @@ use App\Events\Games\Trivia\TriviaGameFinished;
 use App\Events\Games\Trivia\TriviaGameStarted;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Jobs\Games\Trivia\AdvanceTriviaQuestion;
-use App\Models\GameParticipation;
-use App\Models\User;
+use App\Jobs\Games\Trivia\FinalizeTriviaGame;
 use App\Services\Games\GameCompletionService;
 use App\Services\User\UserLevelService;
 use Illuminate\Support\Facades\Cache;
@@ -472,6 +471,30 @@ class GameEngineService implements GameEngineInterface
     }
 
     /**
+     * Otorga XP y evalúa logros para cada participante de la partida.
+     * position === 1 se considera victoria (ver TriviaScore::is_winner, misma regla).
+     *
+     * @param array<int, array{playerId: string, position: int}> $finalRanks
+     */
+    /** @param list<array<string, mixed>> $leaderboard */
+    private function broadcastFinished(string $roomId, string $gameId, array $leaderboard) : void
+    {
+        try {
+            broadcast(new TriviaGameFinished(roomId: $roomId, gameId: $gameId, leaderboard: $leaderboard));
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] broadcast TriviaGameFinished falló: ' . $e->getMessage());
+        }
+    }
+
+    /** @return list<array{player_id: string, position: int, score: int, name: string}> */
+    private function broadcastLeaderboardFromDatabase(string $gameId) : array
+    {
+        return DB::connection('pgsql_trivia')->table('trivia_scores')->where('game_id', $gameId)->whereNull('deleted_at')
+            ->whereNotNull('position')->orderBy('position')->limit(10)->get(['player_id', 'position', 'final_score'])
+            ->map(fn ($r) => ['player_id' => (string) $r->player_id, 'position' => (int) $r->position, 'score' => (int) $r->final_score, 'name' => ''])->all();
+    }
+
+    /**
      * Construye el ranking final a partir de los datos reales en PostgreSQL
      * (trivia_scores + trivia_answers), ya que el gameplay real
      * (TriviaAnswerController) persiste ahí y no en el leaderboard de Redis.
@@ -502,25 +525,18 @@ class GameEngineService implements GameEngineInterface
         }
 
         // Rachas máximas calculadas desde el historial de respuestas, ordenado cronológicamente.
-        $answers = DB::connection('pgsql_trivia')
-            ->table('trivia_answers')
-            ->where('game_id', $gameId)
-            ->orderBy('created_at')
-            ->get(['player_id', 'is_correct']);
-
+        // Se recorre en streaming (jugador y orden cronológico): las N×preguntas filas no caben en memoria a la vez.
         $maxStreaks = [];
-        foreach ($answers->groupBy('player_id') as $playerId => $playerAnswers) {
-            $streak = 0;
-            $max = 0;
-            foreach ($playerAnswers as $answer) {
-                if ($answer->is_correct) {
-                    $streak++;
-                    $max = max($max, $streak);
-                } else {
-                    $streak = 0;
-                }
+        $currentPlayer = null;
+        $streak = 0;
+        foreach (DB::connection('pgsql_trivia')->table('trivia_answers')->where('game_id', $gameId)->whereNull('deleted_at')
+            ->orderBy('player_id')->orderBy('created_at')->select(['player_id', 'is_correct'])->cursor() as $answer) {
+            if ($answer->player_id !== $currentPlayer) {
+                $currentPlayer = $answer->player_id;
+                $streak = 0;
             }
-            $maxStreaks[$playerId] = $max;
+            $streak = $answer->is_correct ? $streak + 1 : 0;
+            $maxStreaks[$currentPlayer] = max($maxStreaks[$currentPlayer] ?? 0, $streak);
         }
 
         // registered_at por jugador — único criterio de desempate final.
@@ -594,6 +610,15 @@ class GameEngineService implements GameEngineInterface
         }
     }
 
+    private function dispatchFinalize(string $gameId, string $roomId) : void
+    {
+        try {
+            FinalizeTriviaGame::dispatch($gameId, $roomId);
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] No se pudo encolar el cierre posterior (ratings/XP): ' . $e->getMessage(), ['game_id' => $gameId]);
+        }
+    }
+
     private function finishGameLocked(string $gameId) : GameStateDTO
     {
         $state = $this->stateRepository->getState($gameId);
@@ -616,6 +641,11 @@ class GameEngineService implements GameEngineInterface
             // es idempotente (FSM + idempotencyKey), así que reintentarlo no paga dos veces.
             $this->redistributePrizesAfterRecovery($gameId, $state);
 
+            // Si el cierre anterior murió antes de avisar o de dar XP, se completa ahora (ambos pasos son idempotentes
+            // o inocuos de repetir: los clientes solo vuelven a ver el final).
+            $this->broadcastFinished($state->roomId, $gameId, $this->broadcastLeaderboardFromDatabase($gameId));
+            $this->dispatchFinalize($gameId, $state->roomId);
+
             return $finished;
         }
 
@@ -635,39 +665,8 @@ class GameEngineService implements GameEngineInterface
         DB::connection('pgsql_trivia')->transaction(function() use ($game, $finalRanks, $state, $gameId) {
             $game->finish($finalRanks);
 
-            foreach ($finalRanks as $rank) {
-                \App\Domains\Games\Trivia\Models\TriviaScore::updateOrCreate(
-                    ['game_id' => $gameId, 'player_id' => $rank['playerId']],
-                    [
-                        'final_score' => $rank['totalScore'],
-                        'correct_answers' => $rank['correctAnswers'],
-                        'wrong_answers' => $rank['wrongAnswers'],
-                        'average_response_time_ms' => (int) round($rank['avgTimeMs']),
-                        'position' => $rank['position'],
-                        'max_streak' => $rank['maxStreak'],
-                        'total_questions' => $rank['totalQuestions'],
-                        'total_response_time_ms' => $rank['totalResponseTimeMs'],
-                        'is_winner' => $rank['position'] === 1,
-                    ],
-                );
-            }
-
-            // Sincroniza trivia_participants: posición final y puntuación (el premio la pasa a 'winner').
-            foreach ($finalRanks as $rank) {
-                DB::connection('pgsql_trivia')
-                    ->table('trivia_participants')
-                    ->where('room_id', $state->roomId)
-                    ->where('user_id', $rank['playerId'])
-                    ->update([
-                        'final_rank' => $rank['position'],
-                        'total_score' => $rank['totalScore'],
-                        'correct_answers' => $rank['correctAnswers'],
-                        'wrong_answers' => $rank['wrongAnswers'],
-                        'total_time' => round($rank['totalResponseTimeMs'] / 1000, 3),
-                        'status' => 'playing',
-                        'updated_at' => now(),
-                    ]);
-            }
+            // Puntajes y participantes en pocas consultas (antes ~3 por jugador, y el job podía agotar su tiempo).
+            app(TriviaFinalResultsWriter::class)->write($gameId, $state->roomId, $finalRanks);
 
             TriviaRoom::where('id', $state->roomId)->update([
                 'status' => 'closed',
@@ -699,21 +698,6 @@ class GameEngineService implements GameEngineInterface
                 'room_id' => $state->roomId,
                 'error' => $e->getMessage(),
             ]);
-        }
-
-        // ── 7. Actualizar skill ratings ─────────────────────────────────────
-        try {
-            $this->skillRatingService->updateAfterGame($finalRanks);
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] Error actualizando skill ratings: ' . $e->getMessage());
-        }
-
-        // ── 7.5. XP y logros por partida jugada/ganada ──────────────────────
-        // Falla contenida: no debe afectar los premios ya distribuidos en el paso 6.
-        try {
-            $this->reportGameCompletion($finalRanks, $state->roomId);
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] Error al otorgar XP/logros: ' . $e->getMessage());
         }
 
         // ── 8. Construir leaderboard para broadcast ─────────────────────────
@@ -760,15 +744,10 @@ class GameEngineService implements GameEngineInterface
             statistics: $statistics,
         ));
 
-        try {
-            broadcast(new TriviaGameFinished(
-                roomId: $state->roomId,
-                gameId: $gameId,
-                leaderboard: $broadcastLeaderboard,
-            ));
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] broadcast TriviaGameFinished falló: ' . $e->getMessage());
-        }
+        $this->broadcastFinished($state->roomId, $gameId, $broadcastLeaderboard);
+
+        // ── 10. Ratings de habilidad, XP y logros: aparte, para no retrasar ni tumbar el cierre ──
+        $this->dispatchFinalize($gameId, $state->roomId);
 
         return $finalState;
     }
@@ -837,35 +816,6 @@ class GameEngineService implements GameEngineInterface
                 'game_id' => $gameId,
                 'error' => $e->getMessage(),
             ]);
-        }
-    }
-
-    /**
-     * Otorga XP y evalúa logros para cada participante de la partida.
-     * position === 1 se considera victoria (ver TriviaScore::is_winner, misma regla).
-     *
-     * @param array<int, array{playerId: string, position: int}> $finalRanks
-     */
-    private function reportGameCompletion(array $finalRanks, string $roomId) : void
-    {
-        $xpForPlaying = $this->userLevelService->calculateXpReward('game_played');
-        $xpForWinning = $this->userLevelService->calculateXpReward('game_won');
-
-        foreach ($finalRanks as $rank) {
-            $user = User::find((string) $rank['playerId']);
-            if (! $user) {
-                continue;
-            }
-
-            $won = $rank['position'] === 1;
-
-            $this->gameCompletionService->reportParticipation(
-                user: $user,
-                game: GameParticipation::GAME_TRIVIA,
-                won: $won,
-                xp: $won ? $xpForWinning : $xpForPlaying,
-                roomId: $roomId,
-            );
         }
     }
 
