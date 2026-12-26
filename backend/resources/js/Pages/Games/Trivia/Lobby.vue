@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTriviaLobbyRefresh } from '@js/composables/games/trivia/room/useTriviaLobbyRefresh'
 import { ref, computed } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import debounce from 'lodash/debounce'
@@ -26,10 +27,14 @@ const search = ref(props.filters.search ?? '')
 const category = ref(props.filters.category ?? '')
 
 function applyFilters(): void {
-  router.get(getRoute('lobby'), { search: search.value, category: category.value }, { preserveState: true, replace: true })
+  // Solo cambian las salas, los conteos y los filtros: el resto de la página no se vuelve a pedir.
+  router.get(getRoute('lobby'), { search: search.value, category: category.value }, { preserveState: true, replace: true, only: ['rooms', 'stats', 'filters', 'categories'] })
 }
 
 const applyFiltersDebounced = debounce(applyFilters, 300)
+
+// La lista se mantiene al día sola (solo salas y conteos, con la pestaña visible).
+useTriviaLobbyRefresh()
 
 function clearFilters(): void {
   search.value = ''

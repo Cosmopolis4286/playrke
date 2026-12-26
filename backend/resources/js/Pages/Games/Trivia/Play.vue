@@ -42,7 +42,7 @@ const battle = useTriviaBattle(
 const {
   status, question, questionIndex, totalQuestions, selectedAnswer, result, reveal, score,
   timeLeft, revealLeft, cancelledReason, isTogglingPause, hiddenOptions, doublePointsActive,
-  usingPowerUp, correctIndex, outcome, isLastQuestion, canAnswer, connected, answerFailed
+  usingPowerUp, correctIndex, outcome, isLastQuestion, canAnswer, connected, answerFailed, answeredProgress
 } = game
 
 // ── Teclado: 1-4 o A-D eligen la opción (si no se está escribiendo en un campo) ──
@@ -132,7 +132,10 @@ const feedback = computed(() => {
     const title = selectedAnswer.value !== null ? 'Respuesta registrada'
       : timeLeft.value > 0 ? 'Pregunta saltada'
         : 'Se acabó el tiempo'
-    return { tone: 'info' as const, title, detail: 'Esperando a los demás jugadores…' }
+    const progress = answeredProgress.value
+    // «N de M»: el servidor solo cuenta respuestas (no revela opciones). Es aproximado, así que nunca pasa de M.
+    const count = progress && progress.players ? ` · ${Math.min(progress.answered, progress.players)} de ${progress.players} respondieron` : ''
+    return { tone: 'info' as const, title, detail: `Esperando a los demás jugadores…${count}` }
   }
 
   return null

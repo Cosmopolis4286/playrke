@@ -51,7 +51,7 @@ class TriviaCachedReportsTest extends TestCase
         config(['trivia.reports.cache_seconds' => 60]);
         $viewer = User::factory()->create();
 
-        $this->actingAs($viewer)->get('/trivia/stats')->assertOk()->assertInertia(fn ($p) => $p->where('questionStats.total', 0));
+        $this->actingAs($viewer)->get('/trivia/stats')->assertOk()->assertInertia(fn ($p) => $p->where('questionStats.total', 0)->has('generatedAt'));
         TriviaQuestion::create(['question_text' => 'Q', 'options' => ['A', 'B'], 'correct_option_index' => 0, 'time_limit_seconds' => 15, 'is_active' => true]);
 
         $this->actingAs($viewer)->get('/trivia/stats')->assertOk()->assertInertia(fn ($p) => $p->where('questionStats.total', 0));
@@ -66,11 +66,12 @@ class TriviaCachedReportsTest extends TestCase
         $viewer = User::factory()->create();
         $this->score(User::factory()->create(['username' => 'primero']), 500);
 
-        $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 1));
+        $first = $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 1)->has('generatedAt'));
+        $generatedAt = $first->viewData('page')['props']['generatedAt'];
 
         $this->score(User::factory()->create(['username' => 'segundo']), 400);
-        // Dentro de la vigencia sigue el mismo ranking…
-        $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 1));
+        // Dentro de la vigencia sigue el mismo ranking (y la misma hora de cálculo, que la pantalla muestra)…
+        $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 1)->where('generatedAt', $generatedAt));
 
         // …y sin caché se recalcula.
         config(['trivia.reports.cache_seconds' => 0]);

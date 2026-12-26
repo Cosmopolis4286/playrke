@@ -37,7 +37,7 @@ final class TriviaReportController extends Controller
         // El ranking recorre todos los puntajes (crece con la historia) y es igual para todos: se comparte un minuto.
         $data = ShortCache::remember("trivia:leaderboard:{$period}", (int) config('trivia.reports.cache_seconds', 60), fn () => $this->leaderboardData($period));
 
-        return Inertia::render('Games/Trivia/Leaderboard', ['players' => $data['players'], 'period' => $period, 'globalStats' => $data['globalStats']]);
+        return Inertia::render('Games/Trivia/Leaderboard', ['players' => $data['players'], 'period' => $period, 'globalStats' => $data['globalStats'], 'generatedAt' => $data['generatedAt']]);
     }
 
     /**
@@ -50,7 +50,7 @@ final class TriviaReportController extends Controller
         return Inertia::render('Games/Trivia/Stats', ShortCache::remember('trivia:stats', (int) config('trivia.reports.cache_seconds', 60), fn () => $this->statsData()));
     }
 
-    /** @return array{players: list<array<string, mixed>>, globalStats: array<string, mixed>} */
+    /** @return array{players: list<array<string, mixed>>, globalStats: array<string, mixed>, generatedAt: string} */
     private function leaderboardData(string $period) : array
     {
         $pgsql = DB::connection('pgsql_trivia');
@@ -93,7 +93,7 @@ final class TriviaReportController extends Controller
         ];
 
         if ($scores->isEmpty()) {
-            return ['players' => [], 'globalStats' => $globalStats];
+            return ['players' => [], 'globalStats' => $globalStats, 'generatedAt' => now()->toIso8601String()];
         }
 
         // ── Obtener datos de usuarios desde MySQL ─────────────────────────────
@@ -154,7 +154,7 @@ final class TriviaReportController extends Controller
         $globalStats['top_score'] = $players[0]['total_score'] ?? 0;
         $globalStats['top_name'] = $players[0]['name'] ?? '-';
 
-        return ['players' => $players, 'globalStats' => $globalStats];
+        return ['players' => $players, 'globalStats' => $globalStats, 'generatedAt' => now()->toIso8601String()];
     }
 
     /** @return array<string, mixed> */
@@ -243,6 +243,7 @@ final class TriviaReportController extends Controller
             'monthlyActivity' => $monthlyActivity,
             'avgResponseMs' => $avgResponseMs,
             'accuracyRate' => $accuracyRate,
+            'generatedAt' => now()->toIso8601String(),
         ];
     }
 }
