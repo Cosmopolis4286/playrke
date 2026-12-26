@@ -9,6 +9,7 @@ use App\Repositories\BaseRepository;
 use App\Services\Route\RouteService;
 use App\Support\EnvValidator;
 use App\Support\Ops\Heartbeat;
+use App\Support\Ops\QueryMonitor;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Http\Request;
@@ -60,6 +61,22 @@ class AppServiceProvider extends ServiceProvider
             foreach ([JobProcessed::class, JobFailed::class, JobExceptionOccurred::class] as $event) {
                 Event::listen($event, fn () => Heartbeat::workerIdle());
             }
+        }
+
+        // Instrumentación de BD (consultas lentas, exceso de consultas, N+1). Ver config/ops.php.
+        $queryMonitor = QueryMonitor::fromConfig();
+        $queryMonitor->register();
+        $this->app->terminating(function() use ($queryMonitor) {
+            if ($this->app->runningInConsole()) {
+                $queryMonitor->reset();
+
+                return;
+            }
+            $request = request();
+            $queryMonitor->flush($request->method() . ' ' . ($request->route()?->uri() ?? $request->path()));
+        });
+        foreach ([JobProcessed::class, JobFailed::class] as $event) {
+            Event::listen($event, fn () => $queryMonitor->reset());
         }
 
         // -------------------------------------------
