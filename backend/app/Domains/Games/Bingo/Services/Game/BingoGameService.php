@@ -145,6 +145,7 @@ final class BingoGameService
         // paralelo; sin cache, cada uno recalcula ronda+patrón+progreso de todos
         // los cartones de la sala, multiplicando carga de DB en el peor momento.
         $playersProgress = [];
+        $playersProgressTotal = 0;
         if (! $room->relationLoaded('config')) {
             $room->load('config');
         }
@@ -168,6 +169,10 @@ final class BingoGameService
             });
         }
 
+        // Mismo tope que el evento PlayersProgress: el banner solo muestra a los más cercanos.
+        $playersProgressTotal = count($playersProgress);
+        $playersProgress = array_slice($playersProgress, 0, max(1, (int) config('bingo.players_progress_limit', 20)));
+
         return [
             'draw' => $drawnNumbers,
             'totalPlayers' => (int) $room->total_players,
@@ -175,6 +180,7 @@ final class BingoGameService
             'roomFinished' => $roomIsFinished,
             'initialWinners' => $roomIsFinished ? $this->getHistoricalWinners($room) : [],
             'playersProgress' => $playersProgress,
+            'playersProgressTotal' => $playersProgressTotal,
         ];
     }
 

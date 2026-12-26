@@ -11,8 +11,8 @@ use App\Services\NotificationService;
 use App\Traits\ResolvesSuperadminIds;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Throwable;
 
 /**
@@ -195,7 +195,7 @@ class StartPendingBingoDrawsCommand extends Command
         $queued = null;
 
         try {
-            $queued = DB::table((string) config('queue.connections.bingo-draw.table', 'jobs'))->where('queue', 'bingo-draw')->count();
+            $queued = Queue::connection((string) config('queue.bingo_draw_connection', 'bingo-draw'))->size('bingo-draw');
         } catch (Throwable) {
             // El conteo es solo contexto del aviso.
         }

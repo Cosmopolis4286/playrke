@@ -6,12 +6,14 @@ interface Props {
   players: PlayerProgress[]
   remainingChips: number
   maxVisible?: number
+  /** Total de jugadores con cartón; el servidor solo envía a los más cercanos a ganar. */
+  total?: number
 }
 
 const props = withDefaults(defineProps<Props>(), { maxVisible: 8 })
 
 const visiblePlayers = computed(() => props.players.slice(0, props.maxVisible))
-const hiddenCount    = computed(() => Math.max(0, props.players.length - props.maxVisible))
+const hiddenCount    = computed(() => Math.max(0, Math.max(props.total ?? 0, props.players.length) - props.maxVisible))
 </script>
 
 <template>

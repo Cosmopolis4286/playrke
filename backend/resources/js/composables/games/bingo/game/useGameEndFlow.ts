@@ -57,6 +57,8 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   const livePrize = ref(initialPrizePool)
   const livePlayers = ref(initialTotalPlayers)
   const playersProgress = ref<PlayerProgress[]>([])
+  // Total de jugadores con cartón (el servidor solo envía a los más cercanos a ganar) — para «+N más».
+  const playersProgressTotal = ref(0)
   const currentUnixDate = ref(initialStartTime)
   // Espejo mutable del estado finished — permite que devResetTime lo limpie sin
   // depender de props.room.status_code que es inmutable (prop Inertia).
@@ -172,6 +174,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
       if (data.prizePool !== undefined) livePrize.value = data.prizePool
       if (Array.isArray(data.playersProgress)) {
         playersProgress.value = data.playersProgress
+        playersProgressTotal.value = Number(data.playersProgressTotal ?? data.playersProgress.length)
       }
       // Actualizar startTime si el sorteo aún no empezó y el backend tiene una fecha distinta.
       // El watch(currentUnixDate) dispara initCountdown automáticamente — no llamar aquí.
@@ -232,7 +235,7 @@ export function useGameEndFlow(deps: GameEndFlowDeps) {
   }
 
   return {
-    liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, currentUnixDate,
+    liveDrawn, liveCartons, livePrize, livePlayers, playersProgress, playersProgressTotal, currentUnixDate,
     roomFinishedLocal, gameEndData, isMyWin, showWinnerModal, isFinished,
     bindEchoHelpers,
     handleGameEnded, refreshUserCards, resyncDrawState, closeWinnerModal,

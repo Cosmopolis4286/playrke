@@ -69,6 +69,12 @@ class AuditBingoPrizePoolShareCommand extends Command
             return self::SUCCESS;
         }
 
+        // Desde el scheduler nadie lee la tabla de abajo: deja constancia en el log para las alertas.
+        \Illuminate\Support\Facades\Log::warning('[bingo:audit-prize-pool-shares] Salas con bote negativo o comisiones inconsistentes', [
+            'count' => count($findings),
+            'rooms' => array_slice(array_column($findings, 1), 0, 50),
+        ]);
+
         $this->warn(count($findings) . ' hallazgo(s):');
         $this->table(['Tipo', 'Sala', 'Código', 'Bote', 'Detalle'], $findings);
 

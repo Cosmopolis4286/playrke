@@ -55,14 +55,28 @@ return [
         // Usamos 5400 s para evitar que otro worker reclame el job activo.
         // Con retry_after < duración real del job, Laravel reencola el job mientras
         // el worker sigue vivo, generando dos instancias paralelas del sorteo.
-        'bingo-draw' => [
-            'driver' => 'database',
-            'connection' => env('DB_QUEUE_CONNECTION'),
-            'table' => env('DB_QUEUE_TABLE', 'jobs'),
-            'queue' => 'bingo-draw',
-            'retry_after' => (int) env('BINGO_DRAW_QUEUE_RETRY_AFTER', 5400),
-            'after_commit' => false,
-        ],
+        //
+        // BINGO_DRAW_QUEUE_DRIVER=redis mueve esta cola a Redis (como el resto en producción): evita el
+        // sondeo de la tabla `jobs` por cada worker y el reclamo con UPDATE ... lock. Es opcional y el
+        // valor por defecto sigue siendo `database`: cambiarlo deja huérfanos los jobs ya encolados, así
+        // que debe hacerse sin sorteos pendientes (ver docs/operations).
+        'bingo-draw' => env('BINGO_DRAW_QUEUE_DRIVER', 'database') === 'redis'
+            ? [
+                'driver' => 'redis',
+                'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+                'queue' => 'bingo-draw',
+                'retry_after' => (int) env('BINGO_DRAW_QUEUE_RETRY_AFTER', 5400),
+                'block_for' => null,
+                'after_commit' => false,
+            ]
+            : [
+                'driver' => 'database',
+                'connection' => env('DB_QUEUE_CONNECTION'),
+                'table' => env('DB_QUEUE_TABLE', 'jobs'),
+                'queue' => 'bingo-draw',
+                'retry_after' => (int) env('BINGO_DRAW_QUEUE_RETRY_AFTER', 5400),
+                'after_commit' => false,
+            ],
 
         'beanstalkd' => [
             'driver' => 'beanstalkd',

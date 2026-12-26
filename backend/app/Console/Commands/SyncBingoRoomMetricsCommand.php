@@ -10,9 +10,8 @@ use Illuminate\Console\Command;
 
 final class SyncBingoRoomMetricsCommand extends Command
 {
-    protected $signature = 'bingo:sync-room-metrics {--room= : Reconciliar una sala específica}';
-
     protected $description = 'Recalcula contadores y métricas de salas Bingo desde lotes y participaciones persistidas';
+    protected $signature = 'bingo:sync-room-metrics {--room= : Reconciliar una sala específica} {--days= : Solo salas creadas o modificadas en los últimos N días, más las abiertas (por defecto, todas)}';
 
     public function handle(BingoRoomMetricsSynchronizer $synchronizer) : int
     {
@@ -27,7 +26,16 @@ final class SyncBingoRoomMetricsCommand extends Command
         $processed = 0;
         $withLegacyLots = 0;
 
-        BingoRoom::query()->select('id')->orderBy('id')->chunkById(100, function($rooms) use ($synchronizer, &$processed, &$withLegacyLots) {
+        $days = $this->option('days');
+        $query = BingoRoom::query()->select('id')->orderBy('id');
+        if ($days !== null && (int) $days > 0) {
+            $cutoff = now()->subDays((int) $days);
+            $query->where(fn ($q) => $q
+                ->where('updated_at', '>=', $cutoff)
+                ->orWhereHas('status', fn ($status) => $status->whereIn('code', ['ACTIVE', 'IN_PROGRESS'])));
+        }
+
+        $query->chunkById(100, function($rooms) use ($synchronizer, &$processed, &$withLegacyLots) {
             foreach ($rooms as $room) {
                 $result = $synchronizer->synchronize((string) $room->id);
                 $processed++;
@@ -46,6 +54,7 @@ final class SyncBingoRoomMetricsCommand extends Command
     private function formatResult(string $roomId, array $result) : string
     {
         $status = $result['financials_reconciled'] ? 'finanzas reconciliadas' : 'finanzas preservadas (lotes legacy)';
+
         return "Sala {$roomId}: jugadores={$result['total_players']}, cartones={$result['total_cards']}, {$status}.";
     }
 }

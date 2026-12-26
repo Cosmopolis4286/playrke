@@ -26,7 +26,7 @@ export interface UseBingoGameEchoOptions {
   onPlayerJoined:    (e: { current_players: number }) => void
   /** index: posición de la ficha en la ronda (1 = primera), si el backend la envía. */
   onNumberCalled:    (e: { number: number; index?: number }) => void
-  onPlayersProgress: (e: { players: PlayerProgress[] }) => void
+  onPlayersProgress: (e: { players: PlayerProgress[]; total?: number }) => void
   onGameStarted:     () => void
   onWinnerDeclared:  () => void
   onGameEnded:       (e: GameEndedEvent) => void
@@ -118,7 +118,7 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
       options.onNumberUndone?.(e)
     })
 
-    channel.listen('.PlayersProgress', (e: { players: PlayerProgress[] }) => {
+    channel.listen('.PlayersProgress', (e: { players: PlayerProgress[]; total?: number }) => {
       onPlayersProgress(e)
     })
 
