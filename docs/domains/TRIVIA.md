@@ -308,3 +308,12 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Tiempo del job:** la fase `advance` de `AdvanceTriviaQuestion` tiene 120 s (la de cierre sigue en 10 s), porque puede terminar la partida.
 - **Rachas:** se calculan recorriendo las respuestas en streaming (por jugador y hora), sin cargar todas en memoria.
 - **Estado en Redis:** `updateField` toma un lock corto por partida (`trivia:game:{id}:state-write`) para que el cierre de pregunta y la pausa no se pisen; si no lo obtiene en 2 s escribe igual.
+
+## Avisos del ciclo por cola propia
+
+- Pregunta enviada/cerrada, inicio, pausa, reanudación, cancelación y final **ya no se publican en Reverb dentro del job o la petición que los origina** (esperaban hasta 5 s con el lock de avance tomado y, si fallaban, el aviso se perdía). Ahora son `ShouldBroadcast` en la cola `trivia-events` (`TRIVIA_BROADCAST_QUEUE`), con 3 intentos y espera de 1 s y 3 s.
+- **Orden:** la atiende UN solo worker (`queue-trivia-events`, `--sleep=0.1`); una cola con un consumidor es FIFO, así que los avisos llegan en el orden en que se generaron. No subas sus réplicas. Si cae, el worker general la atiende en último lugar como respaldo.
+- **Reloj del cliente:** `server_timestamp` se toma al publicar (no al crear el aviso) para que el retraso de la cola no desajuste la cuenta atrás. `next_question_at_ms` se sigue calculando desde que se cerró la pregunta.
+- **Vuelta atrás sin redesplegar código:** `TRIVIA_BROADCAST_QUEUED=false` los vuelve síncronos como antes.
+- **Qué NO cambia:** los avisos de lobby (`TriviaJoinBroadcaster`), los de batalla (`TriviaBattle*`), entrada comprada, jugador que sale, el ranking en vivo y los de otros juegos.
+- El cliente ya se resincroniza con el estado HTTP si pierde un aviso, así que un reintento tardío no deja la partida colgada.

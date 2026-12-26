@@ -58,6 +58,13 @@ return [
         'enabled' => (bool) env('TRIVIA_BATTLE_ENABLED', false),
     ],
 
+    // Avisos del ciclo de la partida (pregunta enviada/cerrada, inicio, pausa, final): se publican desde una cola propia con un
+    // solo worker para que el ciclo no espere a Reverb y un fallo se reintente. `queued` = false los vuelve síncronos.
+    'broadcast' => [
+        'queued' => filter_var(env('TRIVIA_BROADCAST_QUEUED', true), FILTER_VALIDATE_BOOLEAN),
+        'queue' => env('TRIVIA_BROADCAST_QUEUE', 'trivia-events'),
+    ],
+
     // Retención: pasados estos días desde que terminó una partida se borran sus respuestas, usos de poderes y eventos
     // (el puntaje, los participantes y las preguntas de la partida se conservan). 0 = no borrar nada.
     'retention' => [
