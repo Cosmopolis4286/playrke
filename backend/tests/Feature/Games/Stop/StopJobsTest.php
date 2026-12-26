@@ -5,6 +5,7 @@ namespace Tests\Feature\Games\Stop;
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Jobs\Games\Stop\AdvanceStopGame;
 use App\Jobs\Games\Stop\CloseStopRound;
+use App\Jobs\Games\Stop\PublishStopLobbyRoom;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -45,6 +46,16 @@ class StopJobsTest extends TestCase
         (new CloseStopRound('7'))->failed(new RuntimeException('boom'));
         (new AdvanceStopGame('8', 2))->failed(new RuntimeException('boom'));
         Log::shouldHaveReceived('critical')->twice();
+    }
+
+    #[Test]
+    public function the_dedicated_stop_queue_is_the_default() : void
+    {
+        // Sin tocar la configuración: el cierre y el avance de rondas no comparten cola con el resto de jobs.
+        $this->assertSame('stop', config('stop.queue'));
+        $this->assertSame('stop', (new CloseStopRound('1'))->queue);
+        $this->assertSame('stop', (new AdvanceStopGame('1', 1))->queue);
+        $this->assertSame('stop', (new PublishStopLobbyRoom('1'))->queue);
     }
 
     #[Test]

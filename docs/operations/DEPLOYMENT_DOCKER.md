@@ -177,3 +177,15 @@ Son dos imágenes distintas a propósito: la de desarrollo prioriza arrancar rá
 - **Desarrollo más seguro.** MySQL, PostgreSQL, Redis (sin contraseña), Mailpit y el panel de Traefik ya no se publican en todas las interfaces, solo en `127.0.0.1`.
 
 **Variables de interpolación del compose de desarrollo.** `docker compose -f docker-compose.hybrid.yml` lee `${DB_ROOT_PASSWORD}` y similares de `backend/.env` o de `--env-file`; las de `env_file: .env.dev` solo llegan a los contenedores. Arráncalo con `--env-file .env.dev` (como en `dev-hybrid.bat`) o, si lo lanzas desde una tarea del IDE, añade ese argumento: sin él, MySQL arranca con la contraseña root vacía y falla.
+
+## Cuántos workers de sorteo de Bingo (`BINGO_DRAW_WORKERS`)
+
+Cada sorteo en vivo ocupa **un proceso worker de la cola `bingo-draw` durante toda la ronda** (duerme entre ficha y ficha). Los workers que hacen falta son, por tanto, las salas que se sortean **a la vez**, no las que existen. Si hay más salas simultáneas que workers, la sala sobrante espera en cola y empieza tarde (la alerta `BINGO_START_DELAY_ALERT_SECONDS` lo avisa).
+
+```bash
+docker compose -f docker-compose.prod.yml exec php php artisan bingo:draw-capacity --hours=24
+```
+
+El comando mira las salas programadas, calcula el máximo solapamiento (duración por ronda = fichas × `time_chip`; en ritmo de presentador se supone `--host-chip-seconds`), suma 1 de reserva para reanudar una sala si un worker cae, y compara con `BINGO_DRAW_WORKERS`. Sale con error si faltan. Es una **cota conservadora**: supone que cada ronda dura todas las fichas, y casi todas terminan antes con el primer ganador.
+
+Memoria medida: un worker recién arrancado ocupa ~60 MB; cada cartón en memoria suma ~2 KB (10 000 cartones ≈ 19 MB extra). Con `--max-time=3600` el worker se recicla cada hora. Este cálculo **no sustituye una prueba de carga con Reverb real**, que no se ha hecho.

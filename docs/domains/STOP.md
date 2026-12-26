@@ -228,7 +228,7 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 ## Reintentos y cola dedicada de los jobs
 
 - `CloseStopRound` y `AdvanceStopGame`: 3 intentos con espera de 1 y 3 s. Una excepción inesperada (deadlock, conexión) se relanza para que la cola reintente; antes se tragaba y la ronda esperaba al barrido. Las negativas de reglas (`StopException`: "aún no toca", "ya avanzó") siguen siendo un final normal sin reintento. Agotados los intentos se registra `Log::critical` y `stop:sweep` retoma la partida. Ambos jobs son idempotentes, así que reintentar es seguro.
-- **Cola propia opcional:** `STOP_QUEUE=stop` manda los jobs a la cola `stop`. Los workers de `docker-compose.{prod,dev,hybrid}.yml` ya atienden `stop,default` (con `stop` primero). Sin la variable usan `default`, así que activarla no exige nada más. Recomendado en producción para que un atraso de otros jobs (p. ej. Bingo) no retrase el cierre de las rondas.
+- **Cola propia (por defecto):** los jobs van a la cola `stop` (`STOP_QUEUE`, vacía = `default`). En producción la atiende el servicio `queue-stop` (`STOP_WORKERS`, 2 réplicas; los jobs son idempotentes, así que varias son seguras) y, de respaldo y en primer lugar, el worker general; los de dev/hybrid ya atienden `stop`. Así un atraso de otros jobs (p. ej. Bingo) no retrasa el cierre de las rondas ni se serializa con ellas. Tras desplegar: `docker compose up -d queue queue-stop`. La salud (`stop:health`) mide solo esa cola.
 - Límite conocido: si el despacho del siguiente job falla *después* de cerrar la ronda, el reintento ve la ronda ya cerrada y no lo repite; `stop:sweep` (cada minuto, tras 15 s de holgura) lo recupera.
 
 ## Tope de palabras pendientes

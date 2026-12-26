@@ -13,6 +13,8 @@ Ya incluido:
 
 El ciclo de Trivia va por defecto a su propia cola `trivia`, atendida por el servicio `queue-trivia` (`TRIVIA_WORKERS`, 2 réplicas por defecto) y, de respaldo, por el worker general. Tras desplegar, recrea los workers (`docker compose up -d queue queue-trivia`).
 
+Lo mismo con Stop: el cierre y el avance de sus rondas van a la cola `stop` (`STOP_QUEUE`), atendida por `queue-stop` (`STOP_WORKERS`, 2 réplicas por defecto) y, de respaldo, por el worker general. Sin ese servicio levantado, los jobs de Stop esperarían a que el general los tome (más lento): `docker compose up -d queue queue-stop`.
+
 ## 2. PostgreSQL de Trivia
 
 El compose de producción no tenía PostgreSQL: la conexión `pgsql_trivia` no tenía a dónde apuntar. Ahora existe el servicio `postgres` (volumen `postgres_data`) y `deploy.sh` espera a que esté sano **antes** de migrar. **(tú)** Definir `DB_TRIVIA_DATABASE`, `DB_TRIVIA_USERNAME` y `DB_TRIVIA_PASSWORD` (32+ caracteres).
