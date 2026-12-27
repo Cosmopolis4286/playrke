@@ -132,7 +132,9 @@ class StopRematchTest extends TestCase
 
         $newId = $this->actingAs($this->host)->postJson(route('stop.games.rematch', $game->id))->json('game_id');
         $this->actingAs($this->guest)->getJson(route('stop.games.show', $game->id))->assertJsonPath('game.rematch_game_id', $newId);
-        $this->actingAs($this->outsider)->getJson(route('stop.games.show', $game->id))->assertNotFound();
+        // Sala pública recién terminada: el ajeno la mira (sin poder unirse a la revancha: eso exige ser jugador).
+        $this->actingAs($this->outsider)->getJson(route('stop.games.show', $game->id))->assertOk()->assertJsonPath('viewer', 'spectator');
+        $this->actingAs($this->outsider)->postJson(route('stop.games.rematch.join', $game->id))->assertJsonPath('success', false);
 
         StopGame::findOrFail($newId)->update(['status' => 'cancelled']);
         $this->actingAs($this->guest)->getJson(route('stop.games.show', $game->id))->assertJsonPath('game.rematch_game_id', null);
