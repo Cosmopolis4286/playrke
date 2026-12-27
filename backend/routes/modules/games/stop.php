@@ -25,6 +25,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
 
     // Crear sala: solo admin/superadmin, como en Trivia.
     Route::post('/games', [StopGameController::class, 'store'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.store');
+    // Práctica en solitario contra bots: cualquier jugador (no cuenta para el ranking).
+    Route::post('/practice', [StopGameController::class, 'practice'])->middleware('throttle:stop-join')->name('practice');
     Route::post('/join', [StopGameController::class, 'join'])->middleware('throttle:stop-join')->name('games.join');
     Route::get('/lobby', [StopGameController::class, 'lobby'])->middleware('throttle:stop-lobby')->name('lobby');
     Route::post('/games/{gameId}/join', [StopGameController::class, 'joinPublic'])->middleware('throttle:stop-join')->name('games.join-public');

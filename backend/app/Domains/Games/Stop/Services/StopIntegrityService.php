@@ -30,7 +30,7 @@ final class StopIntegrityService
 
     public function analyze(string $gameId) : void
     {
-        if (! config('stop.integrity.enabled')) {
+        if (! config('stop.integrity.enabled') || app(StopPracticeService::class)->isPractice($gameId)) {
             return;
         }
 

@@ -58,7 +58,7 @@ export interface StopReveal {
   answers: StopRevealAnswer[]
 }
 
-export interface StopRoomInfo { title: string; locale: string; visibility: 'public' | 'private'; is_host: boolean; code: string | null }
+export interface StopRoomInfo { title: string; locale: string; visibility: 'public' | 'private'; practice?: boolean; is_host: boolean; code: string | null }
 
 export type StopViewer = 'host' | 'player' | 'spectator'
 

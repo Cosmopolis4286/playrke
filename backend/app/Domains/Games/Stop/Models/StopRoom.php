@@ -10,6 +10,7 @@ class StopRoom extends BaseModel
 {
     protected $casts = [
         'hard_letters' => 'boolean',
+        'is_practice' => 'boolean',
         'scoring' => 'array',
         'max_players' => 'integer',
         'rounds_count' => 'integer',

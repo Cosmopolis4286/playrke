@@ -13,6 +13,7 @@ use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopHealth;
 use App\Domains\Games\Stop\Services\StopLobby;
+use App\Domains\Games\Stop\Services\StopPracticeService;
 use App\Domains\Games\Stop\Services\StopRematchService;
 use App\Domains\Games\Stop\Services\StopRoomCode;
 use App\Domains\Games\Stop\Services\StopSpectating;
@@ -33,6 +34,7 @@ final class StopGameController extends Controller
         private readonly StopLobby $lobby,
         private readonly StopRematchService $rematches,
         private readonly StopSpectating $spectating,
+        private readonly StopPracticeService $practice,
     ) {
     }
 
@@ -124,6 +126,36 @@ final class StopGameController extends Controller
             (int) ($data['page'] ?? 1),
             (int) ($data['per_page'] ?? StopLobby::PER_PAGE),
         ));
+    }
+
+    /** Modo práctica: el jugador juega solo contra bots (no cuenta para el ranking). Si ya tiene una abierta, la reanuda. */
+    public function practice(Request $request) : JsonResponse
+    {
+        if (! config('stop.practice.enabled')) {
+            throw StopException::notInGame();
+        }
+        $cfg = (array) config('stop.rooms');
+        $data = $request->validate([
+            'bots' => ['nullable', 'integer', 'min:1', 'max:' . (int) config('stop.practice.max_bots')],
+            'level' => ['nullable', 'in:' . implode(',', array_keys((array) config('stop.practice.levels')))],
+            'rounds_count' => ['nullable', 'integer', 'min:' . $cfg['rounds']['min'], 'max:' . $cfg['rounds']['max']],
+            'categories_per_round' => ['nullable', 'integer', 'min:' . $cfg['categories_per_round']['min'], 'max:' . $cfg['categories_per_round']['max']],
+            'round_seconds' => ['nullable', 'integer', 'min:' . $cfg['round_seconds']['min'], 'max:' . $cfg['round_seconds']['max']],
+            'hard_letters' => ['nullable', 'boolean'],
+            'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
+        ]);
+
+        $game = $this->practice->start((string) Auth::id(), [
+            'bots' => (int) ($data['bots'] ?? 2),
+            'level' => $data['level'] ?? 'normal',
+            'rounds_count' => (int) ($data['rounds_count'] ?? 3),
+            'categories_per_round' => (int) ($data['categories_per_round'] ?? 5),
+            'round_seconds' => (int) ($data['round_seconds'] ?? $cfg['round_seconds']['default']),
+            'locale' => $data['locale'] ?? config('stop.default_locale'),
+            'hard_letters' => (bool) ($data['hard_letters'] ?? false),
+        ]);
+
+        return response()->json(['success' => true, 'game_id' => (string) $game->id], 201);
     }
 
     /** El anfitrión de una partida terminada crea la revancha (mismos ajustes, sala nueva). Misma restricción de rol que crear sala. */
