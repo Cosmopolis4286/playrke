@@ -174,8 +174,11 @@ class InventoryServiceTest extends TestCase
 
         $this->service->unlock($locked);
 
-        $this->assertSame(1, PlayerAsset::where('owner_id', $user->id)->count());
-        $this->assertSame(5, PlayerAsset::where('owner_id', $user->id)->first()->quantity);
+        // El fragmento no se borra (el escrow lo referencia): queda en cantidad 0 y la cantidad vuelve al stock.
+        $available = PlayerAsset::where('owner_id', $user->id)->where('status', PlayerAsset::STATUS_AVAILABLE)->get();
+        $this->assertCount(1, $available);
+        $this->assertSame(5, $available->first()->quantity);
+        $this->assertSame(0, PlayerAsset::find($locked->id)->quantity);
     }
 
     private function makeNonStackableDefinition() : AssetDefinition

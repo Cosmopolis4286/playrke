@@ -30,11 +30,13 @@ class EscrowReconciliationCommand extends Command
 
         try {
             $staleEscrows = Escrow::whereIn('status', [
+                Escrow::STATUS_CREATED,
                 Escrow::STATUS_FUNDED,
                 Escrow::STATUS_ASSET_LOCKED,
                 Escrow::STATUS_READY_TO_SETTLE,
             ])
-                ->where('expires_at', '<=', now())
+                // Margen sobre marketplace:expire (cada 5 min): solo se alerta lo que el expirador no resolvió.
+                ->where('expires_at', '<=', now()->subMinutes(15))
                 ->get(['id', 'status', 'expires_at', 'buyer_id', 'seller_id']);
 
             if ($staleEscrows->isEmpty()) {

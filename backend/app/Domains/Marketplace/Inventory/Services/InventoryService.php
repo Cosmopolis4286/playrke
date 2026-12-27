@@ -8,6 +8,7 @@ use App\Domains\Marketplace\Inventory\Exceptions\AssetNotAvailableException;
 use App\Domains\Marketplace\Inventory\Exceptions\InsufficientAssetQuantityException;
 use App\Domains\Marketplace\Inventory\Models\AssetDefinition;
 use App\Domains\Marketplace\Inventory\Models\PlayerAsset;
+use App\Domains\Marketplace\Models\Listing;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -51,6 +52,15 @@ final class InventoryService
 
             if ($locked->quantity < $quantity) {
                 throw new InsufficientAssetQuantityException('No hay suficiente cantidad para consumir.');
+            }
+
+            // Lo publicado en el marketplace está comprometido con un comprador potencial: consumirlo
+            // dejaría un listing que no se puede cumplir.
+            $listed = (int) Listing::where('player_asset_id', $locked->id)
+                ->whereIn('status', [Listing::STATUS_ACTIVE, Listing::STATUS_RESERVED])
+                ->sum('quantity');
+            if ($locked->quantity - $listed < $quantity) {
+                throw new InsufficientAssetQuantityException('Esa cantidad está publicada en el marketplace. Cancela la publicación primero.');
             }
 
             if ($locked->quantity === $quantity) {
@@ -121,17 +131,21 @@ final class InventoryService
      * original se reduce y se crea una fila LOCKED nueva por la porción
      * reservada — así el resto sigue disponible para otras operaciones.
      */
-    public function lock(PlayerAsset $asset, string $escrowId, int $quantity) : PlayerAsset
+    public function lock(PlayerAsset $asset, string $escrowId, int $quantity, ?string $expectedOwnerId = null) : PlayerAsset
     {
         if ($quantity < 1) {
             throw new InvalidArgumentException('quantity debe ser mayor a 0.');
         }
 
-        return DB::transaction(function() use ($asset, $escrowId, $quantity) {
+        return DB::transaction(function() use ($asset, $escrowId, $quantity, $expectedOwnerId) {
             $locked = PlayerAsset::where('id', $asset->id)->lockForUpdate()->first();
 
             if (! $locked || ! $locked->isAvailable()) {
                 throw new AssetNotAvailableException('El activo ya no está disponible para bloquear.');
+            }
+            // El activo debe seguir siendo del vendedor: si cambió de dueño, vender sería entregar lo ajeno.
+            if ($expectedOwnerId !== null && (string) $locked->owner_id !== $expectedOwnerId) {
+                throw new AssetNotAvailableException('El activo ya no pertenece al vendedor.');
             }
 
             if ($locked->quantity < $quantity) {
@@ -270,7 +284,12 @@ final class InventoryService
 
                 if ($sibling) {
                     $sibling->increment('quantity', $locked->quantity);
-                    $locked->delete();
+                    // No se borra: el escrow (FK restrictOnDelete) sigue apuntando a este fragmento.
+                    PlayerAsset::where('id', $locked->id)->update([
+                        'status' => PlayerAsset::STATUS_TRANSFERRED,
+                        'quantity' => 0,
+                        'locked_by_escrow_id' => null,
+                    ]);
 
                     return;
                 }

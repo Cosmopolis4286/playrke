@@ -87,6 +87,12 @@ onMounted(reload)
                 </p>
               </div>
             </div>
+            <p class="small mb-2">
+              <strong>Salud operativa</strong> (lo que <code>marketplace:expire</code> debería haber resuelto):
+              <span class="badge ms-1" :class="marketplace.health.overdue_escrows ? 'bg-danger' : 'bg-success'">Escrows vencidos: {{ marketplace.health.overdue_escrows }}</span>
+              <span class="badge ms-1" :class="marketplace.health.stale_orders ? 'bg-danger' : 'bg-success'">Órdenes abandonadas: {{ marketplace.health.stale_orders }}</span>
+              <span class="badge ms-1" :class="marketplace.health.expired_still_active ? 'bg-danger' : 'bg-success'">Listings vencidos activos: {{ marketplace.health.expired_still_active }}</span>
+            </p>
             <p class="small mb-1">
               <strong>Publicaciones:</strong>
               <span v-for="[k, v] in entries(marketplace.listings.by_status)" :key="k" class="badge bg-secondary ms-1">{{ k }}: {{ v }}</span>

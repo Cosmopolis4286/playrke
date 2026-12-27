@@ -44,7 +44,7 @@ class ReconciliationCommandsTest extends TestCase
             'order_id' => $order->id, 'buyer_id' => $buyer->id, 'seller_id' => $seller->id,
             'player_asset_id' => $asset->id, 'quantity' => 1, 'amount' => 50, 'fee_amount' => 0,
             'seller_amount' => 50, 'currency_id' => $this->currency->id,
-            'status' => Escrow::STATUS_READY_TO_SETTLE, 'expires_at' => now()->subMinutes(5),
+            'status' => Escrow::STATUS_READY_TO_SETTLE, 'expires_at' => now()->subMinutes(20),
         ]);
 
         $this->artisan('marketplace:reconcile-escrows')->assertExitCode(0);

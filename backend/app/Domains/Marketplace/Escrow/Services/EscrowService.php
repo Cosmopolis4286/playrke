@@ -206,11 +206,18 @@ final class EscrowService
             $locked = $this->lockEscrow($escrow, Escrow::STATUS_FUNDED);
 
             $asset = $locked->playerAsset;
-            $this->inventoryService->lock($asset, $locked->id, $locked->quantity);
+            $lockedAsset = $this->inventoryService->lock($asset, $locked->id, $locked->quantity, (string) $locked->seller_id);
+
+            // En compras parciales el stock se divide: el escrow pasa a apuntar al fragmento bloqueado, que
+            // es lo que se transfiere al liberar (o se devuelve al reembolsar).
+            $changes = ['status' => Escrow::STATUS_READY_TO_SETTLE];
+            if ((string) $lockedAsset->id !== (string) $locked->player_asset_id) {
+                $changes['player_asset_id'] = $lockedAsset->id;
+            }
 
             $affected = Escrow::where('id', $locked->id)
                 ->where('status', Escrow::STATUS_FUNDED)
-                ->update(['status' => Escrow::STATUS_READY_TO_SETTLE]);
+                ->update($changes);
 
             if ($affected === 0) {
                 throw new InvalidEscrowStateException('El escrow cambió de estado durante el bloqueo del activo.');
@@ -325,7 +332,16 @@ final class EscrowService
 
             Escrow::where('id', $locked->id)->update(['status' => Escrow::STATUS_RELEASED]);
             Order::where('id', $locked->order_id)->update(['status' => Order::STATUS_COMPLETED]);
-            Listing::where('id', $locked->order->listing_id)->update(['status' => Listing::STATUS_SOLD]);
+            // Venta parcial: el listing sigue activo con lo que queda; solo pasa a SOLD si se agotó.
+            $listing = Listing::where('id', $locked->order->listing_id)->lockForUpdate()->first();
+            if ($listing) {
+                $remaining = $listing->quantity - $locked->quantity;
+                if ($remaining > 0) {
+                    $listing->update(['quantity' => $remaining, 'status' => Listing::STATUS_ACTIVE]);
+                } else {
+                    $listing->update(['status' => Listing::STATUS_SOLD]);
+                }
+            }
 
             Log::info('[EscrowService] Escrow liberado — settlement completo', [
                 'escrow_id' => $locked->id,

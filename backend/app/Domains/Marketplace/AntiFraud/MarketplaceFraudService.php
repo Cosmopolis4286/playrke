@@ -44,11 +44,10 @@ final class MarketplaceFraudService
     {
         $key = "marketplace_fraud:ds:{$buyerId}:{$listingId}";
 
-        if (Cache::has($key)) {
+        // add() es atómico: dos peticiones simultáneas no pasan las dos (has()+put() sí lo permitía).
+        if (! Cache::add($key, true, self::DOUBLE_SUBMIT_WINDOW_SECONDS)) {
             throw new DomainException('Solicitud duplicada. Espera unos segundos antes de reintentar.');
         }
-
-        Cache::put($key, true, self::DOUBLE_SUBMIT_WINDOW_SECONDS);
     }
 
     /**
@@ -58,15 +57,12 @@ final class MarketplaceFraudService
      */
     public function checkListingVelocity(string $sellerId) : void
     {
-        $cacheKey = "marketplace_fraud:listings:{$sellerId}:" . now()->format('Y-m-d');
-        $ttl = Carbon::now()->secondsUntilEndOfDay() + 1;
-
-        $count = (int) Cache::remember($cacheKey, $ttl, function() use ($sellerId) {
-            return DB::table('marketplace_listings')
-                ->where('seller_id', $sellerId)
-                ->where('created_at', '>=', Carbon::today())
-                ->count();
-        });
+        // Contador real (índice seller_id+created_at): antes se cacheaba el conteo del día una sola vez y
+        // nunca se incrementaba, así que el límite no se aplicaba.
+        $count = DB::table('marketplace_listings')
+            ->where('seller_id', $sellerId)
+            ->where('created_at', '>=', Carbon::today())
+            ->count();
 
         if ($count >= self::MAX_LISTINGS_PER_DAY) {
             throw new DomainException('Has alcanzado el límite de publicaciones por hoy. Inténtalo mañana.');

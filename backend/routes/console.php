@@ -89,6 +89,7 @@ schedule_dynamic('wallet:notify-stale-movements', fn (Event $e) => $e->everyFift
 schedule_dynamic('wallet:send-movements-summary', fn (Event $e) => $e->weeklyOn(1, '08:00'));
 schedule_dynamic('wallet:reconcile-balances', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('notifications:prune', fn (Event $e) => $e->daily());
+schedule_dynamic('marketplace:expire', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('marketplace:reconcile-escrows', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('marketplace:reconcile', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('marketplace:reconcile-crypto-deposits', fn (Event $e) => $e->everyFifteenMinutes());

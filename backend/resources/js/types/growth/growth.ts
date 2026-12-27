@@ -237,6 +237,7 @@ export interface MarketplaceOutcomes {
     avg_hours_to_sell: number | null
   }
   orders: { total: number; by_status: Record<string, number> }
+  health: { overdue_escrows: number; stale_orders: number; expired_still_active: number }
   trades: { currency: string; trades: number; volume: number; fees: number }[]
   escrows: {
     total: number
