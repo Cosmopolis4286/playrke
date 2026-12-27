@@ -41,6 +41,8 @@ export interface StopRevealAnswer {
   translation_es: string | null
   word_id: string | null
   status: 'valid' | 'invalid' | 'pending_review' | 'pending'
+  /** Por qué no sumó (o por qué está en revisión): empty | wrong_letter | blocked_word | rejected_word | unknown_word… */
+  reason?: string | null
   points: number
 }
 
