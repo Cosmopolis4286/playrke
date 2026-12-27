@@ -236,5 +236,9 @@ final class StopGameService
 
         $game->update(['status' => StopGameStatus::FINISHED->value, 'finished_at' => $now ?? now()]);
         $room->update(['status' => StopGameStatus::FINISHED->value]);
+
+        // Tras confirmar la transacción: un fallo al guardar estadísticas no puede deshacer ni envenenar el cierre de la partida.
+        $gameId = (string) $game->id;
+        DB::afterCommit(fn () => app(StopPlayerStatsService::class)->recordFinishedGame($gameId));
     }
 }

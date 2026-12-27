@@ -105,3 +105,21 @@ export interface StopHealthSnapshot {
 }
 
 export interface StopMetricsPayload { days: number; report: StopBalanceReport; health: StopHealthSnapshot; generated_at: string }
+
+/** Estadísticas acumuladas del jugador (`GET /stop/stats`). `rank` es null hasta jugar el mínimo de partidas. */
+export interface StopMyStats {
+  games_played: number
+  games_won: number
+  win_rate: number
+  total_points: number
+  best_game_score: number
+  answers_total: number
+  answers_valid: number
+  valid_rate: number
+  stops_pressed: number
+  rank: number | null
+}
+
+export interface StopLeaderboardEntry { rank: number; user_id: string; name: string; games_played: number; games_won: number; total_points: number }
+
+export interface StopStatsPayload { me: StopMyStats; leaderboard: StopLeaderboardEntry[]; me_id: string; min_games: number }

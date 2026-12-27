@@ -14,6 +14,7 @@ use App\Http\Controllers\Games\Stop\StopMetricsController;
 use App\Http\Controllers\Games\Stop\StopPageController;
 use App\Http\Controllers\Games\Stop\StopReportController;
 use App\Http\Controllers\Games\Stop\StopRoundController;
+use App\Http\Controllers\Games\Stop\StopStatsController;
 use App\Http\Controllers\Games\Stop\StopWordController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +34,9 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::post('/games/{gameId}/rematch', [StopGameController::class, 'rematch'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.rematch');
     Route::post('/games/{gameId}/rematch/join', [StopGameController::class, 'joinRematch'])->middleware('throttle:stop-join')->name('games.rematch.join');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
+
+    // Estadísticas propias y ranking.
+    Route::get('/stats', [StopStatsController::class, 'show'])->middleware('throttle:stop-lobby')->name('stats');
 
     // Invitaciones directas: el anfitrión invita por usuario; el invitado acepta (entra aunque sea privada) o rechaza.
     Route::get('/invitations', [StopInvitationController::class, 'index'])->middleware('throttle:stop-lobby')->name('invitations.index');
