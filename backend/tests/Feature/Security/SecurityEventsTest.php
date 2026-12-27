@@ -15,13 +15,28 @@ class SecurityEventsTest extends TestCase
 {
     use DatabaseTransactions;
 
-    private function admin() : User
+    public function test_admin_overview_user_events_and_own_activity() : void
     {
-        Permission::firstOrCreate(['name' => 'users.view', 'guard_name' => 'web']);
-        $admin = User::factory()->create();
-        $admin->givePermissionTo('users.view');
+        $user = User::factory()->create(['status' => 'ACTIVE']);
+        // El limitador de login es por usuario+IP: 5 fallos desde IPs distintas no lo disparan.
+        foreach (range(1, 5) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.1.0.{$i}"])->postJson('/login', ['login' => $user->username, 'password' => 'mala'])->assertStatus(422);
+        }
+        $this->postJson('/login', ['login' => $user->username, 'password' => 'password'])->assertOk();
 
-        return $admin;
+        $admin = $this->admin();
+        $overview = $this->actingAs($admin)->getJson('/admin/security/overview')->assertOk();
+        $overview->assertJsonPath('logins.failed', 5)->assertJsonPath('logins.ok', 1)
+            ->assertJsonPath('failed_by_account.0.username', $user->username)
+            ->assertJsonPath('failed_by_account.0.suspicious', true);
+        $this->assertCount(5, $overview->json('failed_by_ip'));
+
+        $this->actingAs($admin)->getJson("/admin/security/users/{$user->getRouteKey()}/events")
+            ->assertOk()->assertJsonPath('user.username', $user->username)->assertJsonCount(6, 'events');
+
+        // El usuario ve su propia actividad; otro usuario sin permiso no ve la administración.
+        $this->actingAs($user)->getJson('/profile/security-activity')->assertOk()->assertJsonCount(6, 'events');
+        $this->actingAs($user)->getJson('/admin/security/overview')->assertStatus(403);
     }
 
     public function test_login_events_are_recorded_and_flag_new_ips() : void
@@ -56,13 +71,13 @@ class SecurityEventsTest extends TestCase
 
         $this->actingAs($user)->patchJson('/profile/password', [
             'current_password' => 'password',
-            'new_password' => 'new-password-123',
-            'new_password_confirmation' => 'new-password-123',
+            'new_password' => 'new-password-123x',
+            'new_password_confirmation' => 'new-password-123x',
         ])->assertOk();
 
         $event = UserSecurityEvent::where('user_id', $user->id)->where('event', 'password_changed')->first();
         $this->assertNotNull($event);
-        $this->assertStringNotContainsString('new-password-123', json_encode($event->toArray()));
+        $this->assertStringNotContainsString('new-password-123x', json_encode($event->toArray()));
     }
 
     public function test_tos_acceptance_keeps_every_version_as_history() : void
@@ -81,27 +96,12 @@ class SecurityEventsTest extends TestCase
         $this->assertSame('9.2', $user->fresh()->tos_accepted_version);
     }
 
-    public function test_admin_overview_user_events_and_own_activity() : void
+    private function admin() : User
     {
-        $user = User::factory()->create(['status' => 'ACTIVE']);
-        // El limitador de login es por usuario+IP: 5 fallos desde IPs distintas no lo disparan.
-        foreach (range(1, 5) as $i) {
-            $this->withServerVariables(['REMOTE_ADDR' => "10.1.0.{$i}"])->postJson('/login', ['login' => $user->username, 'password' => 'mala'])->assertStatus(422);
-        }
-        $this->postJson('/login', ['login' => $user->username, 'password' => 'password'])->assertOk();
+        Permission::firstOrCreate(['name' => 'users.view', 'guard_name' => 'web']);
+        $admin = User::factory()->create();
+        $admin->givePermissionTo('users.view');
 
-        $admin = $this->admin();
-        $overview = $this->actingAs($admin)->getJson('/admin/security/overview')->assertOk();
-        $overview->assertJsonPath('logins.failed', 5)->assertJsonPath('logins.ok', 1)
-            ->assertJsonPath('failed_by_account.0.username', $user->username)
-            ->assertJsonPath('failed_by_account.0.suspicious', true);
-        $this->assertCount(5, $overview->json('failed_by_ip'));
-
-        $this->actingAs($admin)->getJson("/admin/security/users/{$user->getRouteKey()}/events")
-            ->assertOk()->assertJsonPath('user.username', $user->username)->assertJsonCount(6, 'events');
-
-        // El usuario ve su propia actividad; otro usuario sin permiso no ve la administración.
-        $this->actingAs($user)->getJson('/profile/security-activity')->assertOk()->assertJsonCount(6, 'events');
-        $this->actingAs($user)->getJson('/admin/security/overview')->assertStatus(403);
+        return $admin;
     }
 }

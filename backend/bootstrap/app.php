@@ -66,6 +66,8 @@ return Application::configure(
         /* Habiltar Middleware de Inetia */
         $middleware->web(append: [
             \App\Http\Middleware\EnforceImpersonationTimeout::class,
+            \App\Http\Middleware\EnforceTwoFactorForStaff::class,
+            \App\Http\Middleware\TrackUserSession::class,
             \App\Http\Middleware\HandleInertiaRequests::class,
             \App\Http\Middleware\ShareNotifications::class,
             \App\Http\Middleware\SetUserTimezone::class,

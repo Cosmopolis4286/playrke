@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 /**
  * AppServiceProvider
@@ -92,6 +93,10 @@ class AppServiceProvider extends ServiceProvider
         }
 
         GameStatus::observe(GameStatusObserver::class);
+
+        // Política única de contraseñas (registro, restablecimiento, cambio desde el perfil y alta de administradores).
+        // Antes Password::defaults() no estaba configurado y solo exigía 8 caracteres.
+        Password::defaults(fn () => Password::min((int) config('auth.password_min_length', 8))->letters()->numbers());
 
         // Rate-limit: compra de cartones de jugador — 5 intentos por minuto por (usuario + sala).
         RateLimiter::for('bingo-player-buy', function(Request $request) {

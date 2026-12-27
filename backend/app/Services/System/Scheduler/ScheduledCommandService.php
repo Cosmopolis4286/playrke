@@ -55,6 +55,7 @@ final class ScheduledCommandService
         'kyc:notify-pending' => '0 8 * * *',
         'wallet:notify-stale-movements' => '*/15 * * * *',
         'notifications:prune' => '0 0 * * *',
+        'sessions:prune' => '0 * * * *',
     ];
 
     /**

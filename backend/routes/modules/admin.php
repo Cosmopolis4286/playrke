@@ -243,6 +243,7 @@ Route::middleware('auth')->group(function() {
         'delete' => ['method' => 'put',    'uri' => '{user}/delete',  'action' => 'delete', 'middleware' => 'multiPermission:users.delete'],
         'destroy' => ['method' => 'delete', 'uri' => '{user}',              'action' => 'destroy', 'middleware' => 'multiPermission:users.delete'],
         'resetPassword' => ['method' => 'put',    'uri' => '{user}/reset-password', 'action' => 'resetPassword', 'middleware' => 'multiPermission:users.edit'],
+        'resetTwoFactor' => ['method' => 'put',    'uri' => '{user}/reset-two-factor', 'action' => 'resetTwoFactor', 'middleware' => ['throttle:admin-users-bulk', 'multiPermission:users.edit']],
         'loadWalletBalance' => ['method' => 'put', 'uri' => '{user}/load-wallet-balance', 'action' => 'loadWalletBalance', 'middleware' => 'multiPermission:users.edit'],
         'getWalletBalance' => ['method' => 'get', 'uri' => '{user}/wallet-balance', 'action' => 'getWalletBalance', 'middleware' => 'multiPermission:users.view'],
         'grantXp' => ['method' => 'put',    'uri' => '{user}/grant-xp', 'action' => 'grantXp', 'middleware' => ['throttle:admin-grant-xp', 'multiPermission:users.edit']],

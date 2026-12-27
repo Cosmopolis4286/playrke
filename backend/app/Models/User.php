@@ -86,6 +86,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'demo_password',
         'withdrawal_pin_hash',
         'remember_token',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
     ];
 
     /**
@@ -104,6 +106,9 @@ class User extends Authenticatable implements MustVerifyEmail
         'best_login_streak_days' => 'integer',
         'is_email_notifications_enabled' => 'boolean',
         'is_two_factor_enabled' => 'boolean',
+        'two_factor_secret' => 'encrypted',
+        'two_factor_recovery_codes' => 'encrypted:array',
+        'two_factor_confirmed_at' => 'datetime',
         'user_preferences' => 'array',
         'specific_permissions' => 'array',
         'tos_accepted_at' => 'datetime',
@@ -165,6 +170,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'password',
         'withdrawal_pin_hash',
         'remember_token',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
     ];
 
     /**
@@ -555,7 +562,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function hasTwoFactorEnabled() : bool
     {
-        return $this->is_two_factor_enabled;
+        return (bool) $this->is_two_factor_enabled;
     }
 
     /**

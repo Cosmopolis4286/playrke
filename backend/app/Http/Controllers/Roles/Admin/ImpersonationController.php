@@ -99,15 +99,20 @@ final class ImpersonationController extends Controller
             ->latest('created_at')
             ->paginate($perPage, ['*'], 'page', $page);
 
-        $rows = $starts->getCollection()->map(function(Audit $start) {
-            $targetId = is_array($start->auditable_id) ? ($start->auditable_id[0] ?? null) : $start->auditable_id;
+        // Los cierres de toda la página en UNA consulta (antes una por fila: 20 consultas con JSON_UNQUOTE por página).
+        $pageItems = $starts->getCollection();
+        $ends = $pageItems->isEmpty() ? collect() : Audit::ofEvent('impersonation_ended')
+            ->whereIn('user_id', $pageItems->pluck('user_id')->unique()->all())
+            ->where('created_at', '>=', $pageItems->min('created_at'))
+            ->orderBy('created_at')
+            ->get(['user_id', 'auditable_id', 'created_at']);
 
-            $end = Audit::ofEvent('impersonation_ended')
-                ->where('user_id', $start->user_id)
-                ->whereRaw('JSON_UNQUOTE(auditable_id) = ?', [(string) $targetId])
-                ->where('created_at', '>=', $start->created_at)
-                ->orderBy('created_at')
-                ->first();
+        $targetOf = fn (Audit $a) => (string) (is_array($a->auditable_id) ? ($a->auditable_id[0] ?? '') : $a->auditable_id);
+
+        $rows = $pageItems->map(function(Audit $start) use ($ends, $targetOf) {
+            $end = $ends->first(fn (Audit $e) => $e->user_id === $start->user_id
+                && $targetOf($e) === $targetOf($start)
+                && $e->created_at >= $start->created_at);
 
             return [
                 'id' => (string) $start->id,

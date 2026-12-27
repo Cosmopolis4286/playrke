@@ -13,7 +13,6 @@ use App\Traits\Users\UserTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -41,7 +40,7 @@ class ProfileController extends Controller
     {
         $request->validate([
             'current_password' => ['required', 'current_password'],
-            'new_password' => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+            'new_password' => ['required', 'string', \Illuminate\Validation\Rules\Password::defaults(), 'confirmed', 'different:current_password'],
         ], [
             'current_password.current_password' => 'La contraseña actual es incorrecta.',
             'new_password.different' => 'La nueva contraseña debe ser diferente a la actual.',
@@ -49,6 +48,7 @@ class ProfileController extends Controller
         ]);
 
         $this->profileService->changePassword($this->authUser()->id, $request->new_password);
+        app(\App\Services\Security\SessionRevoker::class)->revoke($this->authUser()->id, $request->session()->getId());
         app(\App\Services\Security\SecurityEventRecorder::class)->record($this->authUser(), \App\Models\UserSecurityEvent::PASSWORD_CHANGED, $request);
 
         return response()->json(['success' => true, 'message' => 'Contraseña actualizada correctamente.']);
@@ -101,11 +101,8 @@ class ProfileController extends Controller
     {
         $currentId = $request->session()->getId();
 
-        $rows = DB::table('sessions')
-            ->where('user_id', Auth::id())
-            ->orderByDesc('last_activity')
-            ->limit(10)
-            ->get();
+        // Con Redis (producción) la lista sale del índice por usuario; con database, de la tabla sessions.
+        $rows = collect(app(\App\Services\Security\SessionRevoker::class)->sessionsFor(Auth::id()));
 
         $sessions = $rows->map(fn ($row) => [
             'id' => $row->id,
@@ -162,10 +159,7 @@ class ProfileController extends Controller
 
     public function revokeAllSessions(Request $request) : JsonResponse
     {
-        DB::table('sessions')
-            ->where('user_id', Auth::id())
-            ->where('id', '!=', $request->session()->getId())
-            ->delete();
+        app(\App\Services\Security\SessionRevoker::class)->revoke(Auth::id(), $request->session()->getId());
 
         return response()->json(['success' => true, 'message' => 'Todas las otras sesiones han sido cerradas.']);
     }
@@ -176,7 +170,7 @@ class ProfileController extends Controller
             return response()->json(['success' => false, 'message' => 'No puedes cerrar la sesión actual.'], 422);
         }
 
-        DB::table('sessions')->where('id', $id)->where('user_id', Auth::id())->delete();
+        app(\App\Services\Security\SessionRevoker::class)->revokeOne(Auth::id(), $id);
 
         return response()->json(['success' => true, 'message' => 'Sesión cerrada.']);
     }

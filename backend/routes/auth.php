@@ -42,6 +42,9 @@ Route::middleware('guest')->group(function() {
     // Olvidé mi contraseña. throttle:5,1 — antes sin límite: permitía
     // enumerar emails registrados (respuesta distinta según exista o no) y
     // bombardear de correos de reset a un email ajeno.
+    // Segundo paso del login con 2FA (código TOTP o de recuperación). Además del límite por usuario (5 fallos / 5 min).
+    Route::post('two-factor-challenge', [AuthenticatedSessionController::class, 'twoFactorChallenge'])->middleware('throttle:10,1')->name('two-factor.challenge');
+
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])->name('password.request')->defaults('inertiaOnly', true);
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email')->middleware('throttle:5,1');
 

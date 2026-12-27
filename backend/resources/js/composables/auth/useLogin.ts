@@ -24,6 +24,10 @@ export function useLogin() {
   // vista reacciona mostrando el widget para el siguiente intento.
   const requiresTurnstile = ref(false)
 
+  // 2FA: credenciales correctas pero la cuenta pide el segundo factor (código de la app o de recuperación).
+  const twoFactorRequired = ref(false)
+  const twoFactorCode = ref('')
+
   const submit = async (turnstileToken?: string): Promise<void> => {
     submitted.value = true
     if (isBusy.value) return
@@ -42,13 +46,18 @@ export function useLogin() {
 
     try {
       await getCsrfCookie()
-      await backendClient.post('login', {
+      const response = await backendClient.post('login', {
         login: form.login,
         password: form.password,
         remember: form.remember,
-        ...(turnstileToken ? { 'cf-turnstile-response': turnstileToken } : {}),
+        ...(turnstileToken ? { 'cf-turnstile-response': turnstileToken } : {})
       })
       rememberedLogin.set(form.login)
+      if (response?.data?.two_factor_required) {
+        twoFactorRequired.value = true
+        toast.info('Introduce el código de tu app de autenticación.')
+        return
+      }
       toast.success('¡Bienvenido! Redirigiendo...')
       window.location.replace('/dashboard')
     } catch (error: any) {
@@ -63,5 +72,26 @@ export function useLogin() {
     }
   }
 
-  return { form, errors, touched, submitted, markTouched, fieldError, loading, isBusy, requiresTurnstile, submit }
+  const submitTwoFactor = async (): Promise<void> => {
+    if (isBusy.value || !twoFactorCode.value.trim()) return
+    loading.value = true
+    try {
+      await backendClient.post('two-factor-challenge', { code: twoFactorCode.value.trim() })
+      toast.success('¡Bienvenido! Redirigiendo...')
+      window.location.replace('/dashboard')
+    } catch (error: any) {
+      const data = error?.response?.data
+      // La verificación expiró o hubo demasiados intentos: se vuelve al paso de usuario y contraseña.
+      if (data?.restart) {
+        twoFactorRequired.value = false
+        form.password = ''
+      }
+      toast.error(data?.message ?? 'El código no es válido.')
+    } finally {
+      loading.value = false
+      twoFactorCode.value = ''
+    }
+  }
+
+  return { twoFactorRequired, twoFactorCode, submitTwoFactor, form, errors, touched, submitted, markTouched, fieldError, loading, isBusy, requiresTurnstile, submit }
 }

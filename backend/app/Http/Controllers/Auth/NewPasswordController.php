@@ -58,6 +58,9 @@ class NewPasswordController extends Controller
                     'remember_token' => Str::random(60),
                 ])->save();
 
+                // Quien pide restablecer suele hacerlo porque perdió el control de la cuenta: se cierran TODAS las sesiones.
+                app(\App\Services\Security\SessionRevoker::class)->revoke($user->id);
+
                 event(new PasswordReset($user));
                 app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::PASSWORD_RESET, $request);
             },

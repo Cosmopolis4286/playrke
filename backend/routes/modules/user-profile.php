@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\DailyMissionController;
 use App\Http\Controllers\Api\UserLevelController;
 use App\Http\Controllers\Users\ProfileController;
 use App\Http\Controllers\Users\ReferralController;
+use App\Http\Controllers\Users\TwoFactorController;
 use App\Http\Controllers\Users\UserSearchController;
 use Illuminate\Support\Facades\Route;
 
@@ -24,6 +25,12 @@ Route::middleware(['auth', 'web'])->prefix('profile')->group(function() {
     Route::get('/data', [ProfileController::class, 'getProfileData'])->name('profile.api.data');
     Route::put('/update', [ProfileController::class, 'updateProfile'])->name('profile.api.update')->middleware(['throttle:profile-update', 'block-during-impersonation']);
     Route::patch('/password', [ProfileController::class, 'changePassword'])->name('profile.changePassword')->middleware(['throttle:profile-change-password', 'block-during-impersonation']);
+    // Verificación en dos pasos (TOTP): activar, desactivar y regenerar códigos de recuperación.
+    Route::get('/two-factor', [TwoFactorController::class, 'status'])->name('profile.two-factor.status');
+    Route::post('/two-factor/setup', [TwoFactorController::class, 'setup'])->name('profile.two-factor.setup')->middleware(['throttle:5,1', 'block-during-impersonation']);
+    Route::post('/two-factor/confirm', [TwoFactorController::class, 'confirm'])->name('profile.two-factor.confirm')->middleware(['throttle:10,1', 'block-during-impersonation']);
+    Route::delete('/two-factor', [TwoFactorController::class, 'disable'])->name('profile.two-factor.disable')->middleware(['throttle:5,1', 'block-during-impersonation']);
+    Route::post('/two-factor/recovery-codes', [TwoFactorController::class, 'regenerateRecoveryCodes'])->name('profile.two-factor.recovery-codes')->middleware(['throttle:5,1', 'block-during-impersonation']);
     Route::patch('/withdrawal-pin', [ProfileController::class, 'updateWithdrawalPin'])->name('profile.withdrawalPin')->middleware(['throttle:profile-withdrawal-pin', 'block-during-impersonation']);
     Route::post('/avatar', [ProfileController::class, 'uploadAvatar'])->name('profile.api.upload-avatar')->middleware(['throttle:profile-avatar', 'block-during-impersonation']);
     Route::delete('/avatar', [ProfileController::class, 'deleteAvatar'])->name('profile.api.delete-avatar')->middleware(['throttle:profile-avatar', 'block-during-impersonation']);

@@ -73,6 +73,7 @@ schedule_dynamic('stop:health', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('trivia:auto-finish-stale-games', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:retry-failed-prize-payouts', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('audit:prune', fn (Event $e) => $e->daily());
+schedule_dynamic('sessions:prune', fn (Event $e) => $e->hourly());
 schedule_dynamic('logs:prune', fn (Event $e) => $e->daily());
 schedule_dynamic('logs:alert-threshold', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('permissions:expire-specific-grants', fn (Event $e) => $e->everyFiveMinutes());
