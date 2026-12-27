@@ -7,8 +7,10 @@ namespace App\Domains\Marketplace\Services;
 use App\Domains\Marketplace\AntiFraud\MarketplaceFraudService;
 use App\Domains\Marketplace\Exceptions\InvalidListingException;
 use App\Domains\Marketplace\Exceptions\ListingNoLongerAvailableException;
+use App\Domains\Marketplace\Inventory\Models\PlayerAsset;
 use App\Domains\Marketplace\Models\Listing;
 use App\Domains\Marketplace\Models\Order;
+use App\Domains\Wallet\Services\WalletService;
 use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -30,31 +32,50 @@ final class OrderService
     public function __construct(
         private readonly MarketplaceFeeService $feeService,
         private readonly MarketplaceFraudService $fraudService,
+        private readonly WalletService $walletService,
     ) {
     }
 
     public function buy(Listing $listing, string $buyerId, int $quantity) : Order
     {
+        if ($quantity < 1) {
+            throw new InvalidListingException('La cantidad solicitada excede la publicada.');
+        }
+
         if ($this->fraudService->isSelfTrade($buyerId, (string) $listing->seller_id)) {
             throw new InvalidListingException('No puedes comprar tu propio listing.');
         }
 
         $this->fraudService->checkDoubleSubmit($buyerId, (string) $listing->id);
 
-        if ($quantity < 1 || $quantity > $listing->quantity) {
-            throw new InvalidListingException('La cantidad solicitada excede la publicada.');
-        }
-
         $order = DB::transaction(function() use ($listing, $buyerId, $quantity) {
-            $affected = Listing::where('id', $listing->id)
-                ->where('status', Listing::STATUS_ACTIVE)
-                ->update(['status' => Listing::STATUS_RESERVED]);
+            // Fila del listing bloqueada: la reserva y las comprobaciones son una sola decisión atómica.
+            $fresh = Listing::where('id', $listing->id)->lockForUpdate()->first();
 
-            if ($affected === 0) {
+            if (! $fresh || $fresh->status !== Listing::STATUS_ACTIVE
+                || ($fresh->expires_at !== null && $fresh->expires_at->isPast())) {
                 throw new ListingNoLongerAvailableException('Este listing ya no está disponible.');
             }
 
-            $fresh = $listing->fresh();
+            if ($quantity > $fresh->quantity) {
+                throw new InvalidListingException('La cantidad solicitada excede la publicada.');
+            }
+
+            // Fallar antes de reservar: sin billetera del vendedor la liquidación no podría completarse.
+            if (! $this->walletService->findActiveWallet((string) $fresh->seller_id, (string) $fresh->currency_id)) {
+                throw new ListingNoLongerAvailableException('El vendedor no puede recibir pagos ahora mismo.');
+            }
+
+            $asset = PlayerAsset::where('id', $fresh->player_asset_id)->first();
+            if (! $asset || ! $asset->isAvailable()
+                || (string) $asset->owner_id !== (string) $fresh->seller_id
+                || $asset->quantity < $quantity) {
+                throw new ListingNoLongerAvailableException('El activo ya no está disponible.');
+            }
+
+            $fresh->status = Listing::STATUS_RESERVED;
+            $fresh->save();
+
             $totalAmount = round($fresh->price * $quantity, 2);
             $feeAmount = $this->feeService->calculate($fresh, $totalAmount);
 

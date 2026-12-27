@@ -47,6 +47,7 @@ class MarketplaceFraudServiceTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        \App\Domains\Wallet\Models\Wallet::firstOrCreate(['user_id' => $seller->id, 'currency_id' => $this->currency->id], ['balance' => 0, 'status' => 'ACTIVE']);
 
         // MAX_LISTINGS_PER_DAY es privado y alto (50) — en vez de crear 50
         // listings reales, se inserta el conteo directamente vía DB para
@@ -76,7 +77,9 @@ class MarketplaceFraudServiceTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $userA = User::factory()->create();
+        \App\Domains\Wallet\Models\Wallet::firstOrCreate(['user_id' => $userA->id, 'currency_id' => $this->currency->id], ['balance' => 0, 'status' => 'ACTIVE']);
         $userB = User::factory()->create();
+        \App\Domains\Wallet\Models\Wallet::firstOrCreate(['user_id' => $userB->id, 'currency_id' => $this->currency->id], ['balance' => 0, 'status' => 'ACTIVE']);
 
         // A vende a B
         $assetA = $this->inventory->grant($definition, (string) $userA->id, 1, 'ADMIN_GRANT');
@@ -96,6 +99,7 @@ class MarketplaceFraudServiceTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        \App\Domains\Wallet\Models\Wallet::firstOrCreate(['user_id' => $seller->id, 'currency_id' => $this->currency->id], ['balance' => 0, 'status' => 'ACTIVE']);
         $buyer = User::factory()->create();
 
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');

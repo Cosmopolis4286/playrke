@@ -74,6 +74,7 @@ class EscrowServiceTest extends TestCase
         $seller = User::factory()->create();
         $buyer = User::factory()->create();
         Wallet::create(['user_id' => $buyer->id, 'currency_id' => $this->currency->id, 'balance' => 500, 'status' => 'ACTIVE']);
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
 
         $definition = $this->tradableDefinition();
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');
@@ -168,6 +169,7 @@ class EscrowServiceTest extends TestCase
         $seller = User::factory()->create();
         $buyer = User::factory()->create();
         Wallet::create(['user_id' => $buyer->id, 'currency_id' => $this->currency->id, 'balance' => 500, 'status' => 'ACTIVE']);
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
 
         $definition = $this->tradableDefinition();
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');

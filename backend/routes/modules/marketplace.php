@@ -37,9 +37,11 @@ Route::middleware(['auth', 'verified', 'multiPermission:marketplace.listings.vie
 // wildcard del mismo prefijo.
 Route::middleware(['auth', 'verified', 'multiPermission:marketplace.orders.view'])->group(function() {
     Route::get('marketplace/orders/mine', [MarketplaceController::class, 'myOrders'])->name('marketplace.orders.mine');
+    Route::get('marketplace/sales/mine', [MarketplaceController::class, 'mySales'])->name('marketplace.sales.mine');
 });
 
 Route::middleware(['auth', 'verified', 'multiPermission:marketplace.listings.view'])->group(function() {
+    Route::get('marketplace/listings/mine', [MarketplaceController::class, 'myListings'])->name('marketplace.listings.mine');
     Route::get('marketplace/{listing}', [MarketplaceController::class, 'show'])->name('marketplace.show');
 });
 

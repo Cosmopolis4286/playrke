@@ -49,3 +49,26 @@ export interface Paginated<T> {
   current_page: number
   last_page: number
 }
+
+export interface MyListing {
+  id: string
+  quantity: number
+  price: number
+  status: string
+  currency: MarketplaceCurrency
+  asset: { code: string; name: string }
+  expires_at: string | null
+  created_at: string
+}
+
+export interface MySale {
+  id: string
+  asset: string | null
+  quantity: number
+  amount: number
+  fee_amount: number
+  seller_amount: number
+  currency: string | null
+  buyer: string | null
+  created_at: string
+}

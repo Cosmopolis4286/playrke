@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers\Marketplace;
 
-use App\Domains\Marketplace\Escrow\Services\EscrowService;
+use App\Domains\Marketplace\Escrow\Models\Escrow;
 use App\Domains\Marketplace\Inventory\Models\PlayerAsset;
 use App\Domains\Marketplace\Models\Listing;
 use App\Domains\Marketplace\Models\Order;
 use App\Domains\Marketplace\Services\ListingService;
-use App\Domains\Marketplace\Services\OrderService;
+use App\Domains\Marketplace\Services\MarketplacePurchaseService;
 use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Marketplace\BuyListingRequest;
@@ -26,8 +26,7 @@ class MarketplaceController extends Controller
 {
     public function __construct(
         private readonly ListingService $listingService,
-        private readonly OrderService $orderService,
-        private readonly EscrowService $escrowService,
+        private readonly MarketplacePurchaseService $purchaseService,
     ) {
     }
 
@@ -45,11 +44,8 @@ class MarketplaceController extends Controller
     public function buy(BuyListingRequest $request, Listing $listing) : JsonResponse
     {
         try {
-            $order = $this->orderService->buy($listing, (string) Auth::id(), (int) $request->input('quantity'));
-            $escrow = $this->escrowService->create($order);
-            $escrow = $this->escrowService->fund($escrow);
-            $escrow = $this->escrowService->lockAsset($escrow);
-            $escrow = $this->escrowService->release($escrow);
+            $escrow = $this->purchaseService->purchase($listing, (string) Auth::id(), (int) $request->input('quantity'));
+            $order = $escrow->order;
 
             return response()->json([
                 'success' => true,
@@ -117,6 +113,31 @@ class MarketplaceController extends Controller
     }
 
     /**
+     * GET /marketplace/{listing}
+     */
+    /** Mis publicaciones (todas las del vendedor, cualquier estado), paginadas. */
+    public function myListings(Request $request) : JsonResponse
+    {
+        $paginator = Listing::where('seller_id', (string) Auth::id())
+            ->with(['playerAsset.assetDefinition', 'currency'])
+            ->orderByDesc('created_at')
+            ->paginate(min((int) $request->query('per_page', 20), 100));
+
+        $paginator->getCollection()->transform(fn (Listing $l) => [
+            'id' => (string) $l->id,
+            'quantity' => $l->quantity,
+            'price' => (float) $l->price,
+            'status' => $l->status,
+            'currency' => ['id' => (string) $l->currency->id, 'symbol' => $l->currency->symbol, 'code' => $l->currency->iso_code],
+            'asset' => ['code' => $l->playerAsset->assetDefinition->code, 'name' => $l->playerAsset->assetDefinition->name],
+            'expires_at' => $l->expires_at?->toIso8601String(),
+            'created_at' => $l->created_at->toIso8601String(),
+        ]);
+
+        return response()->json($paginator);
+    }
+
+    /**
      * GET /marketplace/orders/mine
      */
     public function myOrders() : JsonResponse
@@ -129,9 +150,30 @@ class MarketplaceController extends Controller
         return response()->json($orders);
     }
 
-    /**
-     * GET /marketplace/{listing}
-     */
+    /** Mis ventas liquidadas: lo cobrado, la comisión y el comprador (solo username). */
+    public function mySales(Request $request) : JsonResponse
+    {
+        $paginator = Escrow::where('seller_id', (string) Auth::id())
+            ->where('status', Escrow::STATUS_RELEASED)
+            ->with(['buyer:id,username', 'currency', 'playerAsset.assetDefinition'])
+            ->orderByDesc('created_at')
+            ->paginate(min((int) $request->query('per_page', 20), 100));
+
+        $paginator->getCollection()->transform(fn (Escrow $e) => [
+            'id' => (string) $e->id,
+            'asset' => $e->playerAsset?->assetDefinition?->name,
+            'quantity' => $e->quantity,
+            'amount' => (float) $e->amount,
+            'fee_amount' => (float) $e->fee_amount,
+            'seller_amount' => (float) $e->seller_amount,
+            'currency' => $e->currency?->iso_code,
+            'buyer' => $e->buyer?->username,
+            'created_at' => $e->created_at->toIso8601String(),
+        ]);
+
+        return response()->json($paginator);
+    }
+
     public function show(Listing $listing) : JsonResponse
     {
         $listing->load(['seller', 'playerAsset.assetDefinition', 'currency']);
@@ -182,7 +224,8 @@ class MarketplaceController extends Controller
         return [
             'id' => (string) $listing->id,
             'seller_id' => (string) $listing->seller_id,
-            'seller_name' => trim(($listing->seller->first_name ?? '') . ' ' . ($listing->seller->last_name ?? '')) ?: $listing->seller->username ?? 'Vendedor',
+            // Solo el username: el nombre real del vendedor no se expone a otros jugadores.
+            'seller_name' => $listing->seller->username ?? 'Vendedor',
             'quantity' => $listing->quantity,
             'price' => (float) $listing->price,
             'status' => $listing->status,

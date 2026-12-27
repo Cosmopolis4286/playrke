@@ -9,6 +9,8 @@ use App\Domains\Marketplace\Exceptions\InvalidListingException;
 use App\Domains\Marketplace\Exceptions\ListingNoLongerAvailableException;
 use App\Domains\Marketplace\Inventory\Models\PlayerAsset;
 use App\Domains\Marketplace\Models\Listing;
+use App\Domains\Wallet\Services\WalletService;
+use App\Models\Currency;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +24,7 @@ final class ListingService
 {
     public function __construct(
         private readonly MarketplaceFraudService $fraudService,
+        private readonly WalletService $walletService,
     ) {
     }
 
@@ -52,36 +55,59 @@ final class ListingService
     {
         $this->fraudService->checkListingVelocity($sellerId);
 
-        if ((string) $asset->owner_id !== (string) $sellerId) {
-            throw new InvalidListingException('Solo el dueño del activo puede publicarlo.');
-        }
-
-        if (! $asset->isAvailable()) {
-            throw new InvalidListingException('El activo no está disponible para publicar.');
-        }
-
-        $definition = $asset->assetDefinition;
-        if (! $definition->canBeListedOnMarketplace()) {
-            throw new InvalidListingException('Este tipo de activo no puede publicarse en el marketplace.');
-        }
-
-        if ($quantity < 1 || $quantity > $asset->quantity) {
-            throw new InvalidListingException('La cantidad a publicar excede la disponible.');
-        }
-
         if ($price <= 0) {
             throw new InvalidListingException('El precio debe ser mayor a 0.');
         }
 
-        return Listing::create([
-            'seller_id' => $sellerId,
-            'player_asset_id' => $asset->id,
-            'quantity' => $quantity,
-            'price' => $price,
-            'currency_id' => $currencyId,
-            'status' => Listing::STATUS_ACTIVE,
-            'expires_at' => $expiresAt,
-        ]);
+        if ($quantity < 1) {
+            throw new InvalidListingException('La cantidad a publicar excede la disponible.');
+        }
+
+        $currency = Currency::find($currencyId);
+        if (! $currency || $currency->status !== 'ACTIVE') {
+            throw new InvalidListingException('La moneda seleccionada no está disponible.');
+        }
+
+        // Quien cobra necesita una billetera activa en esa moneda: si no, la venta fallaría al liquidar.
+        if (! $this->walletService->findActiveWallet($sellerId, $currencyId)) {
+            throw new InvalidListingException('Necesitas una billetera activa en esa moneda para vender.');
+        }
+
+        return DB::transaction(function() use ($asset, $sellerId, $quantity, $price, $currencyId, $expiresAt) {
+            // Bloqueo del activo: dos publicaciones simultáneas del mismo stock se serializan aquí.
+            $locked = PlayerAsset::where('id', $asset->id)->lockForUpdate()->first();
+
+            if (! $locked || (string) $locked->owner_id !== $sellerId) {
+                throw new InvalidListingException('Solo el dueño del activo puede publicarlo.');
+            }
+
+            if (! $locked->isAvailable()) {
+                throw new InvalidListingException('El activo no está disponible para publicar.');
+            }
+
+            if (! $locked->assetDefinition->canBeListedOnMarketplace()) {
+                throw new InvalidListingException('Este tipo de activo no puede publicarse en el marketplace.');
+            }
+
+            // Lo ya publicado (activo o en compra) está comprometido: no se puede publicar dos veces el mismo stock.
+            $alreadyListed = (int) Listing::where('player_asset_id', $locked->id)
+                ->whereIn('status', [Listing::STATUS_ACTIVE, Listing::STATUS_RESERVED])
+                ->sum('quantity');
+
+            if ($quantity > $locked->quantity - $alreadyListed) {
+                throw new InvalidListingException('La cantidad a publicar excede la disponible (parte ya está publicada).');
+            }
+
+            return Listing::create([
+                'seller_id' => $sellerId,
+                'player_asset_id' => $locked->id,
+                'quantity' => $quantity,
+                'price' => $price,
+                'currency_id' => $currencyId,
+                'status' => Listing::STATUS_ACTIVE,
+                'expires_at' => $expiresAt,
+            ]);
+        });
     }
 
     /**

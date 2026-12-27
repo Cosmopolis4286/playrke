@@ -13,11 +13,6 @@ use Inertia\Response;
 /** Marketplace: de la publicación a la venta, disputas y comisiones cobradas. */
 final class MarketplaceOutcomesController extends Controller
 {
-    public function page() : Response
-    {
-        return Inertia::render('Growth/MarketplaceOutcomes', ['title' => 'Marketplace y anti-trampa']);
-    }
-
     /** GET /admin/marketplace/outcomes?from=&to= */
     public function overview(Request $request) : JsonResponse
     {
@@ -57,6 +52,16 @@ final class MarketplaceOutcomesController extends Controller
                 'avg_hours_to_sell' => $avgSell !== null ? round((float) $avgSell / 60, 1) : null,
             ],
             'orders' => ['total' => (int) $orders->sum(), 'by_status' => $orders->map(fn ($v) => (int) $v)->all()],
+            // Salud operativa (en vivo, no depende del rango): lo que marketplace:expire debería haber resuelto.
+            'health' => [
+                'overdue_escrows' => DB::table('escrows')
+                    ->whereIn('status', ['CREATED', 'FUNDED', 'ASSET_LOCKED', 'READY_TO_SETTLE'])
+                    ->where('expires_at', '<=', now()->subMinutes(15))->count(),
+                'stale_orders' => DB::table('marketplace_orders')
+                    ->where('status', 'PENDING')->where('created_at', '<=', now()->subMinutes(45))->count(),
+                'expired_still_active' => DB::table('marketplace_listings')
+                    ->where('status', 'ACTIVE')->whereNotNull('expires_at')->where('expires_at', '<=', now()->subMinutes(15))->count(),
+            ],
             'trades' => $volume,
             'escrows' => [
                 'total' => $escrowTotal, 'by_status' => $escrows->map(fn ($v) => (int) $v)->all(),
@@ -66,5 +71,10 @@ final class MarketplaceOutcomesController extends Controller
                 'avg_hours_to_resolve' => $avgDispute !== null ? round((float) $avgDispute / 60, 1) : null,
             ],
         ]);
+    }
+
+    public function page() : Response
+    {
+        return Inertia::render('Growth/MarketplaceOutcomes', ['title' => 'Marketplace y anti-trampa']);
     }
 }

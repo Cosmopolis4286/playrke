@@ -10,6 +10,7 @@ use App\Domains\Marketplace\Models\Listing;
 use App\Domains\Marketplace\Models\Order;
 use App\Domains\Marketplace\Services\ListingService;
 use App\Domains\Marketplace\Services\OrderService;
+use App\Domains\Wallet\Models\Wallet;
 use App\Models\Currency;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,6 +38,7 @@ class ListingOrderTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');
         $listing = $this->listingService->create($asset, (string) $seller->id, 1, 100.0, $this->currency->id);
 
@@ -49,6 +51,7 @@ class ListingOrderTest extends TestCase
         config(['marketplace.default_fee_percent' => 5.0]);
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
         $buyer = User::factory()->create();
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');
         $listing = $this->listingService->create($asset, (string) $seller->id, 1, 100.0, $this->currency->id);
@@ -64,6 +67,7 @@ class ListingOrderTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
         $buyer = User::factory()->create();
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');
         $listing = $this->listingService->create($asset, (string) $seller->id, 1, 100.0, $this->currency->id);
@@ -115,6 +119,7 @@ class ListingOrderTest extends TestCase
     {
         $definition = $this->tradableDefinition();
         $seller = User::factory()->create();
+        Wallet::create(['user_id' => $seller->id, 'currency_id' => $this->currency->id, 'balance' => 0, 'status' => 'ACTIVE']);
         $buyerA = User::factory()->create();
         $buyerB = User::factory()->create();
         $asset = $this->inventory->grant($definition, (string) $seller->id, 1, 'ADMIN_GRANT');
