@@ -14,6 +14,13 @@ return [
     |
     */
 
+    /*
+    | Vigilante de órdenes (payments:watch-orders, cada minuto): consulta TronGrid una vez por orden activa, en secuencia.
+    | Para no pasarse del minuto (y chocar con el candado anti-solape) corta tras este presupuesto de segundos y la
+    | siguiente ejecución sigue donde quedó. 0 = sin tope.
+    */
+    'watch_budget_seconds' => (int) env('PAYMENTS_WATCH_BUDGET_SECONDS', 50),
+
     'tron' => [
         'network' => env('PAYMENTS_TRON_NETWORK', 'mainnet'),
         'provider' => env('PAYMENTS_TRON_PROVIDER', 'tron_grid'),

@@ -129,6 +129,65 @@ class BlockchainWatcherServiceTest extends TestCase
         $this->assertSame(0, Purchase::where('payment_order_id', $order->id)->count());
     }
 
+    public function test_the_time_budget_cuts_the_pass_and_the_next_one_resumes_after_the_last_order() : void
+    {
+        \Illuminate\Support\Facades\Cache::forget(BlockchainWatcherService::WATCH_CURSOR_KEY);
+        $user = User::factory()->create();
+        $first = $this->pendingOrder($user, address: 'TADDR1');
+        $second = $this->pendingOrder($user, address: 'TADDR2');
+        $this->blockchain->pushTransaction($this->incoming('tx-1', 'TADDR1', 10.0, 20));
+        $this->blockchain->pushTransaction($this->incoming('tx-2', 'TADDR2', 10.0, 20));
+
+        // Presupuesto agotado desde el inicio: no revisa ninguna y no avanza el cursor.
+        config(['payments.watch_budget_seconds' => 1]);
+        $slow = new class($this->blockchain) implements BlockchainProviderInterface
+        {
+            public function __construct(private MockBlockchainProvider $inner)
+            {
+            }
+
+            public function deriveAddress(int $i) : string
+            {
+                return $this->inner->deriveAddress($i);
+            }
+
+            public function getConfirmations(string $h) : ?int
+            {
+                return $this->inner->getConfirmations($h);
+            }
+
+            public function getIncomingTransactions(string $a, ?int $s = null) : array
+            {
+                usleep(1_200_000);
+
+                return $this->inner->getIncomingTransactions($a, $s);
+            }
+
+            public function network() : string
+            {
+                return $this->inner->network();
+            }
+
+            public function tokenContract() : string
+            {
+                return $this->inner->tokenContract();
+            }
+        };
+        $this->app->instance(BlockchainProviderInterface::class, $slow);
+        $watcher = app(BlockchainWatcherService::class);
+
+        $watcher->watchAll();
+        // Pasada 1: revisó solo la primera orden (la llamada lenta agotó el presupuesto) y dejó el cursor.
+        $this->assertSame(PaymentOrder::STATUS_CREDITED, $first->fresh()->status);
+        $this->assertSame(PaymentOrder::STATUS_PENDING, $second->fresh()->status);
+        $this->assertSame((string) $first->id, \Illuminate\Support\Facades\Cache::get(BlockchainWatcherService::WATCH_CURSOR_KEY));
+
+        // Pasada 2: sigue por la segunda y, al terminar, limpia el cursor.
+        $watcher->watchAll();
+        $this->assertSame(PaymentOrder::STATUS_CREDITED, $second->fresh()->status);
+        $this->assertNull(\Illuminate\Support\Facades\Cache::get(BlockchainWatcherService::WATCH_CURSOR_KEY));
+    }
+
     public function test_tx_hash_already_linked_to_another_order_is_rejected() : void
     {
         $user = User::factory()->create();

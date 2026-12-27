@@ -8,6 +8,7 @@ use App\Domains\Wallet\Models\Wallet;
 use App\Domains\Wallet\Models\WalletMovement;
 use App\Models\User;
 use App\Services\NotificationService;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -46,8 +47,23 @@ final class WalletBalanceReconciliationService
     /**
      * @return Collection<int, array{wallet_id: string, user_id: string, wallet_balance: float, expected_balance: float, last_movement_id: string, last_movement_at: string}>
      */
-    public function findDrifted() : Collection
+    public function findDrifted(?CarbonInterface $since = null) : Collection
     {
+        // Revisión incremental: solo las wallets que se movieron desde $since (movimiento nuevo o saldo tocado). El barrido
+        // completo recorre todo el libro con una función de ventana y crece con él (400 000 movimientos: ~1,1 s).
+        $candidateIds = null;
+        if ($since !== null) {
+            $candidateIds = WalletMovement::where('created_at', '>=', $since)->distinct()->pluck('wallet_id')
+                ->merge(Wallet::where('updated_at', '>=', $since)->pluck('id'))
+                ->map(fn ($id) => (string) $id)
+                ->unique()
+                ->values();
+
+            if ($candidateIds->isEmpty()) {
+                return collect();
+            }
+        }
+
         // Movimiento cuyo balance_after se escribió último, por wallet. No es
         // siempre el de mayor id: aprobar un depósito (o un movimiento
         // genérico) reescribe balance_after del movimiento PENDING original en
@@ -60,6 +76,7 @@ final class WalletBalanceReconciliationService
         $snapshotAt = "CASE WHEN status = 'COMPLETED' AND type <> '" . WalletMovement::TYPE_WITHDRAWAL . "' AND processed_at IS NOT NULL AND processed_at > created_at THEN processed_at ELSE created_at END";
 
         $ranked = WalletMovement::query()
+            ->when($candidateIds !== null, fn ($q) => $q->whereIn('wallet_id', $candidateIds->all()))
             ->selectRaw("id, ROW_NUMBER() OVER (PARTITION BY wallet_id ORDER BY {$snapshotAt} DESC, id DESC) AS rn");
 
         $latestMovementIds = DB::query()
@@ -113,9 +130,9 @@ final class WalletBalanceReconciliationService
      *
      * @return int cantidad de wallets con drift detectado
      */
-    public function reconcileAndAlert() : int
+    public function reconcileAndAlert(?CarbonInterface $since = null) : int
     {
-        $drifted = $this->findDrifted();
+        $drifted = $this->findDrifted($since);
 
         if ($drifted->isEmpty()) {
             return 0;

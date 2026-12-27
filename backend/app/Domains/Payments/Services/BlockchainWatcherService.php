@@ -10,6 +10,7 @@ use App\Domains\Payments\Events\PaymentOrderUpdated;
 use App\Domains\Payments\Models\PaymentAttempt;
 use App\Domains\Payments\Models\PaymentOrder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -29,6 +30,11 @@ use Throwable;
  */
 final class BlockchainWatcherService
 {
+    /** Última orden revisada cuando el presupuesto de tiempo cortó la pasada (ver watchAll). */
+    public const WATCH_CURSOR_KEY = 'payments:watch-orders:cursor';
+
+    private ?string $lastWatchedId = null;
+
     public function __construct(
         private readonly BlockchainProviderInterface $blockchain,
         private readonly PurchaseService $purchaseService,
@@ -90,18 +96,42 @@ final class BlockchainWatcherService
     {
         $this->expireOverdueOrders();
 
-        PaymentOrder::active()->chunkById(100, function($orders) {
-            foreach ($orders as $order) {
-                try {
-                    $this->evaluate($order);
-                } catch (Throwable $e) {
-                    Log::channel('slack')->error('payments.watcher.evaluate_failed', [
-                        'payment_order_id' => $order->id,
-                        'error' => $e->getMessage(),
-                    ]);
+        // Una llamada a TronGrid por orden activa, en secuencia (cada una puede tardar hasta ~45 s con sus reintentos):
+        // con muchas órdenes la ejecución pasaría del minuto y el candado anti-solape se saltaría las siguientes.
+        // Con presupuesto de tiempo se corta a tiempo y la siguiente ejecución sigue después de la última orden revisada
+        // (ids crecientes), de modo que ninguna orden queda sin revisar por quedar al final de la cola.
+        $budget = (int) config('payments.watch_budget_seconds', 50);
+        $deadline = $budget > 0 ? microtime(true) + $budget : null;
+        $cursor = $budget > 0 ? (string) Cache::get(self::WATCH_CURSOR_KEY, '') : '';
+        $finished = true;
+
+        PaymentOrder::active()
+            ->when($cursor !== '', fn ($q) => $q->where('id', '>', $cursor))
+            ->chunkById(100, function($orders) use ($deadline, &$finished) {
+                foreach ($orders as $order) {
+                    if ($deadline !== null && microtime(true) >= $deadline) {
+                        $finished = false;
+
+                        return false;
+                    }
+
+                    try {
+                        $this->evaluate($order);
+                    } catch (Throwable $e) {
+                        Log::channel('slack')->error('payments.watcher.evaluate_failed', [
+                            'payment_order_id' => $order->id,
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
+                    $this->lastWatchedId = (string) $order->id;
                 }
-            }
-        });
+            });
+
+        if ($finished || $this->lastWatchedId === null) {
+            Cache::forget(self::WATCH_CURSOR_KEY);
+        } else {
+            Cache::put(self::WATCH_CURSOR_KEY, $this->lastWatchedId, now()->addHour());
+        }
     }
 
     private function broadcastUpdate(PaymentOrder $order) : void
