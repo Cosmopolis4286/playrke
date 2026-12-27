@@ -7,6 +7,7 @@ use App\Http\Controllers\Growth\AntiCheatOutcomesController;
 use App\Http\Controllers\Growth\DepositFunnelController;
 use App\Http\Controllers\Growth\MarketplaceOutcomesController;
 use App\Http\Controllers\Growth\NotificationDeliveryController;
+use App\Http\Controllers\Growth\ReferralAwardController;
 use App\Http\Controllers\Growth\ReferralConversionController;
 use App\Http\Controllers\Growth\RetentionController;
 use App\Http\Controllers\Growth\ReviewSlaController;
@@ -619,6 +620,14 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/retention', [RetentionController::class, 'overview'])->name('admin.retention');
         Route::get('admin/referrals-page', [ReferralConversionController::class, 'page'])->name('admin.referrals.page');
         Route::get('admin/referrals/overview', [ReferralConversionController::class, 'overview'])->name('admin.referrals.overview');
+        Route::get('admin/referrals/awards', [ReferralAwardController::class, 'index'])->name('admin.referrals.awards');
+    });
+
+    // Aprobar / rechazar / revertir premios de referido (decisión sobre XP de un jugador): users.manage.
+    Route::middleware(['multiPermission:users.manage', 'throttle:30,1'])->group(function() {
+        Route::post('admin/referrals/awards/{award}/approve', [ReferralAwardController::class, 'approve'])->name('admin.referrals.awards.approve');
+        Route::post('admin/referrals/awards/{award}/reject', [ReferralAwardController::class, 'reject'])->name('admin.referrals.awards.reject');
+        Route::post('admin/referrals/awards/{award}/revoke', [ReferralAwardController::class, 'revoke'])->name('admin.referrals.awards.revoke');
     });
 
     /*

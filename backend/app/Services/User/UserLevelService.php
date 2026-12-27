@@ -253,6 +253,25 @@ class UserLevelService
         }
     }
 
+    /** Resta XP con motivo (reversión de premios). Lanza si falla para que lo llame dentro de una transacción. */
+    public function revertXp(User $user, int $amount, string $reason) : array
+    {
+        $userLevel = $user->getOrCreateLevel();
+        $previousLevel = $userLevel->current_level;
+        $dropped = $userLevel->removeXp($amount);
+
+        Log::info('XP revertido: ' . $reason, [
+            'user_id' => $user->id,
+            'causer_id' => Auth::id(),
+            'xp_amount' => -$amount,
+            'previous_level' => $previousLevel,
+            'new_level' => $userLevel->current_level,
+            'total_xp' => $userLevel->total_xp,
+        ]);
+
+        return ['dropped_level' => $dropped, 'new_level' => $userLevel->current_level, 'total_xp' => $userLevel->total_xp];
+    }
+
     private function logXpTransaction(User $user, UserLevel $userLevel, int $amount, string $reason, bool $leveledUp) : void
     {
         // spatie/laravel-activitylog no está instalado: activity() no existe y

@@ -30,6 +30,7 @@ final class UserSecurityEvent extends Model
         self::PIN_CHANGED => 'PIN de retiro cambiado',
         self::PIN_FAILED => 'PIN de retiro incorrecto',
         self::IMPERSONATION_STARTED => 'Un administrador accedió a la cuenta',
+        self::REFERRAL_AWARD_REVOKED => 'Premio de referido revertido',
         self::KYC_APPROVED => 'Verificación de identidad aprobada',
         self::KYC_REJECTED => 'Verificación de identidad rechazada',
         self::TWO_FACTOR_ENABLED => 'Verificación en dos pasos activada',
@@ -46,6 +47,7 @@ final class UserSecurityEvent extends Model
     public const PIN_CHANGED = 'withdrawal_pin_changed';
     public const PIN_FAILED = 'withdrawal_pin_failed';
     public const PIN_SET = 'withdrawal_pin_set';
+    public const REFERRAL_AWARD_REVOKED = 'referral_award_revoked';
     public const TWO_FACTOR_DISABLED = 'two_factor_disabled';
     public const TWO_FACTOR_ENABLED = 'two_factor_enabled';
     public const TWO_FACTOR_FAILED = 'two_factor_failed';
