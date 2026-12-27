@@ -835,8 +835,16 @@ final class NotificationService
 
     private function isMuted(string $userId, string $type) : bool
     {
-        return $userId !== '' && in_array($type, (array) config('notifications.mutable_types', []), true)
-            && in_array($type, $this->mutedTypes($userId), true);
+        if ($userId === '' || ! in_array($type, (array) config('notifications.mutable_types', []), true)) {
+            return false;
+        }
+
+        try {
+            return in_array($type, $this->mutedTypes($userId), true);
+        } catch (Throwable $e) {
+            // Sin poder leer las preferencias se entrega (nunca se pierde un aviso por esto).
+            return false;
+        }
     }
 
     /**

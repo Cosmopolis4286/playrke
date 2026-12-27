@@ -26,7 +26,6 @@ return [
         'LEVEL_UP',
         'ACHIEVEMENT_UNLOCKED',
         'MISSION_COMPLETED',
-        'GAME_ALERT',
         'STOP_INVITATION',
         'STOP_INVITATION_DECLINED',
     ],

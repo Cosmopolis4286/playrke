@@ -5,7 +5,7 @@
 ## Superficie del jugador
 - **Campana** (navbar Blade): últimas 25, contador, «Limpiar todo», enlace «Ver todas y preferencias». Abrir el panel marca todas como leídas. Los textos se escapan y los enlaces solo pueden ser rutas internas (`/algo`).
 - **Centro** `GET /notifications/center` (`Pages/Notifications/Index.vue`): historial paginado (`GET /notifications?page=&limit=&type=&is_read=` → `{data, has_more, page, unread_count}`), filtro por tipo / solo no leídas, marcar una o todas, borrar y preferencias.
-- **Preferencias** `GET|PUT /notifications/preferences` (`{muted_types: []}`): solo se pueden silenciar los tipos de `config('notifications.mutable_types')` (promociones, tasa de cambio, nivel/logros/misiones, alertas de juego, invitaciones a Stop). Dinero, sistema e inscripciones siempre se entregan. Un tipo silenciado no se guarda ni se envía (tabla `notification_muted_types`).
+- **Preferencias** `GET|PUT /notifications/preferences` (`{muted_types: []}`): solo se pueden silenciar los tipos de `config('notifications.mutable_types')` (promociones, tasa de cambio, nivel/logros/misiones, invitaciones a Stop (las alertas de juego son operativas y no se silencian)). Dinero, sistema e inscripciones siempre se entregan. Un tipo silenciado no se guarda ni se envía (tabla `notification_muted_types`).
 
 ## Fiabilidad
 - El broadcast va **en cola** (`notifications`, atendida por el worker general; `NOTIFICATIONS_BROADCAST_QUEUED=false` vuelve al envío síncrono). Además `create()` captura cualquier fallo al publicar: con Reverb caído la notificación se guarda y el flujo que la creó (p. ej. aprobar un retiro) no falla; un job reintentado ya no duplica filas.
