@@ -4,13 +4,19 @@ namespace App\Models;
 
 use App\Traits\Auditable;
 use App\Traits\SnowflakeId;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class Achievement extends Model
 {
     use Auditable;
     use SnowflakeId;
+
+    public const CACHE_KEY = 'achievements:active-definitions';
 
     public $incrementing = false;
 
@@ -47,6 +53,20 @@ class Achievement extends Model
     protected $primaryKey = 'id';
 
     protected $table = 'achievements';
+
+    /** Logros activos ordenados, cacheados 10 min (cambian muy rara vez). */
+    public static function activeCached() : Collection
+    {
+        return Cache::remember(self::CACHE_KEY, 600, fn () => static::active()->orderByOrder()->get());
+    }
+
+    protected static function booted() : void
+    {
+        // Las definiciones se cachean: cualquier cambio (o borrado) las invalida.
+        $forget = static fn () => Cache::forget(self::CACHE_KEY);
+        static::saved($forget);
+        static::deleted($forget);
+    }
 
     public function calculateProgress(User $user, array $progressData = []) : array
     {
@@ -93,7 +113,7 @@ class Achievement extends Model
         return [
             'current' => $current,
             'total' => $target,
-            'percentage' => min(100, ($current / $target) * 100),
+            'percentage' => min(100, ($current / max(1, $target)) * 100),
         ];
     }
 
@@ -187,22 +207,31 @@ class Achievement extends Model
         return $query->where('is_hidden', false);
     }
 
-    public function unlockForUser(User $user) : UserAchievement
+    /**
+     * Desbloquea el logro para el usuario de forma atómica: la fila y el XP van juntos y, si otra petición
+     * ya lo desbloqueó (índice único user_id+achievement_id), devuelve null sin dar XP dos veces.
+     */
+    public function unlockForUser(User $user) : ?UserAchievement
     {
-        $userAchievement = UserAchievement::create([
-            'user_id' => $user->id,
-            'achievement_id' => $this->id,
-            'unlocked_at' => now(),
-            'progress_data' => [],
-        ]);
+        try {
+            return DB::transaction(function() use ($user) {
+                $userAchievement = UserAchievement::create([
+                    'user_id' => $user->id,
+                    'achievement_id' => $this->id,
+                    'unlocked_at' => now(),
+                    'progress_data' => [],
+                ]);
 
-        // Añadir recompensa de XP al usuario (vía servicio para quedar auditado)
-        if ($this->xp_reward > 0) {
-            app(\App\Services\User\UserLevelService::class)
-                ->addXpToUser($user, $this->xp_reward, "Logro desbloqueado: {$this->name}");
+                if ($this->xp_reward > 0) {
+                    app(\App\Services\User\UserLevelService::class)
+                        ->addXpToUser($user, $this->xp_reward, "Logro desbloqueado: {$this->name}");
+                }
+
+                return $userAchievement;
+            });
+        } catch (UniqueConstraintViolationException) {
+            return null;
         }
-
-        return $userAchievement;
     }
 
     public function userAchievements()

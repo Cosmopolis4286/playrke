@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Audit\AuditController;
 use App\Http\Controllers\Audit\SystemLogController;
+use App\Http\Controllers\Growth\AchievementOutcomesController;
 use App\Http\Controllers\Growth\AcquisitionController;
 use App\Http\Controllers\Growth\AntiCheatOutcomesController;
 use App\Http\Controllers\Growth\DepositFunnelController;
@@ -618,6 +619,8 @@ Route::middleware('auth')->group(function() {
     Route::middleware('multiPermission:users.view')->group(function() {
         Route::get('admin/retention-page', [RetentionController::class, 'page'])->name('admin.retention.page');
         Route::get('admin/retention', [RetentionController::class, 'overview'])->name('admin.retention');
+        Route::get('admin/achievements-page', [AchievementOutcomesController::class, 'page'])->name('admin.achievements.page');
+        Route::get('admin/achievements/overview', [AchievementOutcomesController::class, 'overview'])->name('admin.achievements.overview');
         Route::get('admin/referrals-page', [ReferralConversionController::class, 'page'])->name('admin.referrals.page');
         Route::get('admin/referrals/overview', [ReferralConversionController::class, 'overview'])->name('admin.referrals.overview');
         Route::get('admin/referrals/awards', [ReferralAwardController::class, 'index'])->name('admin.referrals.awards');

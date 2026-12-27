@@ -577,6 +577,12 @@ class SidebarMenuService
                     'route' => 'admin.acquisition',
                     'permission' => 'payments.manage',
                 ],
+                'achievement_outcomes' => [
+                    'title' => 'Logros',
+                    'group' => 'Negocio',
+                    'route' => 'admin.achievements.page',
+                    'permission' => 'users.view',
+                ],
                 'referral_conversion' => [
                     'title' => 'Referidos',
                     'group' => 'Negocio',

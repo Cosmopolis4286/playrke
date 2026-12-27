@@ -16,36 +16,26 @@ class AchievementController extends Controller
     }
 
     /**
-     * Verificar y desbloquear logros automáticamente.
+     * Re-evalúa los logros del usuario contra sus datos reales (partidas, racha, nivel, referidos…).
      *
-     * Sin gate de rol a propósito: todos los requisitos evaluados en
-     * AchievementService::shouldUnlockAchievement() comparan contra columnas/
-     * relaciones reales del usuario (games_played_count, total_winnings,
-     * login_streak_days, getCurrentLevel(), referrals()->count()) — el
-     * $context recibido aquí no puede satisfacer ninguno de los casos
-     * 'custom' (early_bird/night_owl exigen $context['at'] instanceof
-     * Carbon, que un array validado desde HTTP nunca produce; solo llega
-     * así cuando GameCompletionService dispara el chequeo internamente
-     * tras una partida real). Un usuario no-player que llame este endpoint
-     * simplemente no desbloqueará nada — no hay vector de abuso.
+     * El cliente NO aporta contexto: antes se reenviaba `context` tal cual y bastaba enviar
+     * {"won":true,"game":"bingo","lucky_winner_last_call":true} para desbloquear `lucky_winner` (y cobrar su XP)
+     * sin jugar. Los logros 'custom' solo se deciden desde el servidor, al terminar una partida real.
      */
-    public function checkAndUnlock(Request $request) : JsonResponse
+    public function checkAndUnlock() : JsonResponse
     {
-        $request->validate([
-            'context' => 'nullable|array',
-        ]);
-
-        $user = Auth::user();
-        $context = $request->context ?? [];
-
-        $unlockedAchievements = $this->achievementService->checkAndUnlockAchievements($user, $context);
+        $unlockedAchievements = $this->achievementService->checkAndUnlockAchievements(Auth::user(), []);
 
         return response()->json([
             'success' => true,
             'message' => 'Achievements checked',
             'data' => [
                 'unlocked_count' => count($unlockedAchievements),
-                'unlocked_achievements' => $unlockedAchievements,
+                'unlocked_achievements' => array_map(fn (array $u) => [
+                    'code' => $u['achievement']->code,
+                    'name' => $u['achievement']->name,
+                    'xp_reward' => $u['achievement']->xp_reward,
+                ], $unlockedAchievements),
             ],
         ]);
     }
@@ -158,7 +148,7 @@ class AchievementController extends Controller
     {
         $request->validate([
             'achievement_ids' => 'nullable|array',
-            'achievement_ids.*' => 'string|uuid',
+            'achievement_ids.*' => 'string|max:64',
         ]);
 
         $user = Auth::user();

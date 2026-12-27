@@ -53,6 +53,8 @@ Route::middleware(['auth', 'web'])->prefix('profile')->group(function() {
 
     // ── Logros ─────────────────────────────────────────────────────────────
     Route::get('/achievements', [AchievementController::class, 'getUserAchievements'])->name('profile.api.achievements');
+    Route::get('/achievements/all', [AchievementController::class, 'index'])->name('profile.api.achievements.all');
+    Route::get('/achievements/unseen', [AchievementController::class, 'getUnseenAchievements'])->name('profile.api.achievements.unseen');
     Route::get('/achievements/unlocked', [AchievementController::class, 'getUnlockedAchievements'])->name('profile.api.achievements.unlocked');
     Route::post('/achievements/mark-seen', [AchievementController::class, 'markAsSeen'])->name('profile.api.achievements.mark-seen');
     Route::post('/achievements/mark-all-seen', [AchievementController::class, 'markAllAsSeen'])->name('profile.api.achievements.mark-all-seen');
