@@ -22,7 +22,7 @@ class ReferralHardeningTest extends TestCase
         $rules = DB::table('information_schema.referential_constraints')
             ->where('constraint_schema', DB::getDatabaseName())->where('table_name', 'referral_xp_awards')
             ->whereIn('constraint_name', ['referral_xp_awards_referrer_id_foreign', 'referral_xp_awards_referred_user_id_foreign'])
-            ->pluck('delete_rule')->all();
+            ->selectRaw('delete_rule AS rule')->orderBy('constraint_name')->get()->pluck('rule')->all();
 
         $this->assertSame(['SET NULL', 'SET NULL'], $rules);
     }
