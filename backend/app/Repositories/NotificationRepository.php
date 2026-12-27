@@ -81,7 +81,7 @@ class NotificationRepository implements NotificationRepositoryInterface
         }
 
         if (isset($filters['is_read'])) {
-            $query->where('is_read', $filters['is_read']);
+            $query->where('is_read', filter_var($filters['is_read'], FILTER_VALIDATE_BOOLEAN));
         }
 
         return $query->latest()
@@ -89,9 +89,6 @@ class NotificationRepository implements NotificationRepositoryInterface
             ->get();
     }
 
-    /**
-     * {@inheritdoc}
-     */
     public function getUnreadByUser(string $userId, int $limit = 20) : Collection
     {
         return Notification::where('user_id', $userId)
@@ -126,5 +123,24 @@ class NotificationRepository implements NotificationRepositoryInterface
         }
 
         return $notification->markAsRead();
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public function pageByUser(string $userId, array $filters, int $page, int $take) : Collection
+    {
+        $query = Notification::where('user_id', $userId);
+        if (! empty($filters['type'])) {
+            $query->byType((string) $filters['type']);
+        }
+        if (isset($filters['is_read']) && $filters['is_read'] !== '') {
+            $query->where('is_read', filter_var($filters['is_read'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        // take = por página + 1 (para saber si hay más); el desplazamiento usa la página real.
+        $perPage = $take - 1;
+
+        return $query->latest()->latest('id')->offset(($page - 1) * $perPage)->limit($take)->get();
     }
 }

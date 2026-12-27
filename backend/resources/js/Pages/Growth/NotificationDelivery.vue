@@ -52,6 +52,26 @@ onMounted(reload)
       {{ error }}
     </div>
     <template v-else-if="data">
+      <div v-if="data.backlog" class="card mb-3">
+        <div class="card-body row text-center">
+          <div class="col-6 col-md-3">
+            <h4>{{ data.backlog.unread_total }}</h4><p class="mb-0 small">
+              No leídas acumuladas
+            </p>
+          </div>
+          <div class="col-6 col-md-3">
+            <h4>{{ data.backlog.unread_older_30d }}</h4><p class="mb-0 small">
+              No leídas &gt; 30 días
+            </p>
+          </div>
+          <div class="col-12 col-md-6 small text-start">
+            <b>Silenciadas por jugadores:</b>
+            <span v-if="data.backlog.muted_by_type.length === 0" class="text-muted"> ninguna</span>
+            <span v-for="m in data.backlog.muted_by_type" :key="m.type" class="badge bg-secondary ms-1">{{ m.type }} · {{ m.users }}</span>
+          </div>
+        </div>
+      </div>
+
       <div class="card mb-3">
         <div class="card-body row text-center">
           <div class="col-6 col-md-3">

@@ -140,6 +140,7 @@
                         <span>Sin notificaciones nuevas</span>
                     </li>
                 </ul>
+                <a href="/notifications/center" class="d-block text-center py-2 small border-top">Ver todas y preferencias</a>
             </div>
         </div>
 
@@ -399,6 +400,17 @@
         setPendingCount(cur + 1);
     }
 
+    // Los textos de las notificaciones pueden traer datos de otros jugadores (nombre, título de sala): nunca como HTML.
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    // Solo rutas internas ("/algo", no "//host" ni "javascript:").
+    function safeUrl(u) {
+        return (typeof u === 'string' && u.charAt(0) === '/' && u.charAt(1) !== '/' && u.indexOf('\\') === -1) ? u : null;
+    }
+
     // ── Construir <li> ────────────────────────────────────────
     function buildListItem(meta, bodyHtml, createdAt, url, notifId, variant, isRead) {
         if (notifId && $list.querySelector('[data-notification-id="' + notifId + '"]')) return null;
@@ -417,7 +429,7 @@
             (isRead  ? ' read' : '');
         if (notifId) li.setAttribute('data-notification-id', notifId);
         li.innerHTML = url
-            ? '<a href="' + url + '" class="d-flex align-items-start px-3 py-2 text-decoration-none notif-entry-link" style="gap:10px">' + inner + '</a>'
+            ? '<a href="' + esc(url) + '" class="d-flex align-items-start px-3 py-2 text-decoration-none notif-entry-link" style="gap:10px">' + inner + '</a>'
             : '<div class="d-flex align-items-start px-3 py-2" style="gap:10px">' + inner + '</div>';
 
         $list.insertBefore(li, $list.firstChild);
@@ -443,24 +455,24 @@
         if ($empty) $empty.style.display = 'none';
 
         var r    = resolveMeta(notification);
-        var url  = (notification.data && notification.data.url) || (r.isResult ? '/wallet' : null);
+        var url  = safeUrl((notification.data && notification.data.url) || (r.isResult ? '/wallet' : null));
         var data = notification.data || {};
 
         var amountChip = '';
         if (data.amount != null && data.currency_symbol && r.meta.sign) {
             amountChip =
                 '<span class="flex-shrink-0 font-weight-bold" style="font-size:12px;color:' + r.meta.color + '">' +
-                    r.meta.sign + fmt(data.currency_symbol, data.amount) +
+                    r.meta.sign + esc(fmt(data.currency_symbol, data.amount)) +
                 '</span>';
         }
 
         var li = buildListItem(
             r.meta,
             '<div class="d-flex align-items-start justify-content-between" style="gap:8px">' +
-                '<p class="mb-0 font-weight-semibold notif-entry-title" style="font-size:12px;line-height:1.4">' + (notification.title || r.meta.label) + '</p>' +
+                '<p class="mb-0 font-weight-semibold notif-entry-title" style="font-size:12px;line-height:1.4">' + esc(notification.title || r.meta.label) + '</p>' +
                 amountChip +
             '</div>' +
-            '<p class="mb-0 notif-entry-message" style="font-size:11px">' + notification.message + '</p>',
+            '<p class="mb-0 notif-entry-message" style="font-size:11px">' + esc(notification.message) + '</p>',
             notification.created_at,
             url,
             notification.id,

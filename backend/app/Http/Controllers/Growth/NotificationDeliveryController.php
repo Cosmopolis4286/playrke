@@ -59,9 +59,19 @@ final class NotificationDeliveryController extends Controller
                 ->map(fn ($r) => ['type' => $r->type, 'sent' => (int) $r->s, 'failed' => (int) $r->f, 'blocked' => (int) $r->b])->all(),
         ];
 
+        // Estado actual de la tabla (no depende del rango): no leídas acumuladas y silenciadas por tipo.
+        $backlog = [
+            'unread_total' => (int) DB::table('notifications')->where('is_read', false)->count(),
+            'unread_older_30d' => (int) DB::table('notifications')->where('is_read', false)->where('created_at', '<', now()->subDays(30))->count(),
+            'muted_by_type' => DB::table('notification_muted_types')->groupBy('type')->orderByDesc(DB::raw('COUNT(*)'))
+                ->get(['type', DB::raw('COUNT(*) as users')])
+                ->map(fn ($r) => ['type' => $r->type, 'users' => (int) $r->users])->all(),
+        ];
+
         return response()->json([
             'range' => ['from' => $range[0], 'to' => $range[1]],
             'telegram' => $telegram,
+            'backlog' => $backlog,
             'totals' => $shape($t->sent, $t->r, $t->m),
             'by_type' => $byType,
             'by_day' => $byDay,

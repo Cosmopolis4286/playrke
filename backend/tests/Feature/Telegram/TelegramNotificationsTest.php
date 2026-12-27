@@ -142,11 +142,11 @@ class TelegramNotificationsTest extends TestCase
         $this->link($user);
 
         app(NotificationService::class)->create((string) $user->id, 'WALLET_UPDATED', 'Saldo', 'Tu saldo cambió');
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(SendTelegramNotificationJob::class);
 
         TelegramLink::first()->update(['enabled' => false]);
         app(NotificationService::class)->createTriviaStartingSoonNotification((string) $user->id, 'Sala', 'ABC123', 5);
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(SendTelegramNotificationJob::class);
     }
 
     #[Test]

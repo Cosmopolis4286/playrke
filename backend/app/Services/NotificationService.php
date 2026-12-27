@@ -12,6 +12,7 @@ use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
@@ -27,6 +28,9 @@ final class NotificationService
     private const CACHE_TTL = 300; // 5 minutos
     private const DEFAULT_LIMIT = 20;
     private const MAX_LIMIT = 100;
+
+    /** @var array<string, array<int, string>> */
+    private array $mutedCache = [];
 
     public function __construct(
         private readonly NotificationRepositoryInterface $notificationRepository,
@@ -83,6 +87,14 @@ final class NotificationService
     ) : Notification {
         $this->validateNotificationData($userId, $type, $title, $message);
 
+        // El jugador silenció este tipo (solo los de config('notifications.mutable_types')): no se guarda ni se envía.
+        // Se devuelve una instancia sin persistir para no romper a quien usa el valor de retorno.
+        if ($this->isMuted($userId, $type)) {
+            return new Notification([
+                'user_id' => $userId, 'type' => $type, 'title' => $title, 'message' => $message, 'data' => $data, 'is_read' => true,
+            ]);
+        }
+
         $notification = $this->notificationRepository->create([
             'user_id' => $userId,
             'type' => $type,
@@ -94,7 +106,13 @@ final class NotificationService
 
         $this->clearUserNotificationCache($userId);
 
-        broadcast(new NotificationCreated($notification));
+        // La notificación ya está guardada: un fallo al publicar en vivo (cola o Reverb caídos) no debe romper al
+        // llamador ni, en un job reintentado, duplicar la fila.
+        try {
+            broadcast(new NotificationCreated($notification));
+        } catch (Throwable $e) {
+            Log::warning('[Notifications] No se pudo publicar la notificación en vivo', ['notification_id' => $notification->id, 'error' => $e->getMessage()]);
+        }
         $this->forwardToTelegram($notification);
 
         Log::info('Notification created', [
@@ -191,7 +209,7 @@ final class NotificationService
 
         $notifications = collect();
 
-        foreach ($userIds as $userId) {
+        foreach (array_values(array_unique(array_map('strval', $userIds))) as $userId) {
             try {
                 $notification = $this->create($userId, $type, $title, $message, $data);
                 $notifications->push($notification);
@@ -652,7 +670,10 @@ final class NotificationService
     }
 
     /**
-     * Obtener notificaciones no leídas del usuario autenticado
+     * Obtener notificaciones no leídas del usuario autenticado.
+     *
+     * Sin caché: la clave era fija por usuario (ignoraba límite y filtros) y la consulta ya cuesta ~0,5 ms con el índice
+     * (user_id, is_read, created_at). El contador sí se cachea (se pide en cada página).
      */
     public function getUnreadNotifications(int $limit = self::DEFAULT_LIMIT) : Collection
     {
@@ -661,17 +682,12 @@ final class NotificationService
             return collect([]);
         }
 
-        $limit = min($limit, self::MAX_LIMIT);
-        // Cache key fija para poder invalidarla correctamente
-        $cacheKey = "unread_notifications_{$userId}";
-
-        return Cache::remember($cacheKey, self::CACHE_TTL, function() use ($userId, $limit) {
-            return $this->notificationRepository->getUnreadByUser($userId, $limit);
-        });
+        return $this->notificationRepository->getUnreadByUser($userId, min(max($limit, 1), self::MAX_LIMIT));
     }
 
     /**
-     * Obtener notificaciones del usuario autenticado
+     * Obtener notificaciones del usuario autenticado (sin caché, ver getUnreadNotifications). Con el navbar, que pide las
+     * 25 últimas en cada página, el resultado se memoriza dentro de la petición.
      */
     public function getUserNotifications(array $filters = [], int $limit = self::DEFAULT_LIMIT) : Collection
     {
@@ -680,13 +696,7 @@ final class NotificationService
             return collect([]);
         }
 
-        $limit = min($limit, self::MAX_LIMIT);
-        // Cache key fija (sin hash de parámetros) para poder invalidarla correctamente
-        $cacheKey = "user_notifications_{$userId}";
-
-        return Cache::remember($cacheKey, self::CACHE_TTL, function() use ($userId, $filters, $limit) {
-            return $this->notificationRepository->getByUser($userId, $filters, $limit);
-        });
+        return $this->notificationRepository->getByUser($userId, $filters, min(max($limit, 1), self::MAX_LIMIT));
     }
 
     /**
@@ -740,13 +750,58 @@ final class NotificationService
         return $result;
     }
 
+    /** Tipos silenciados por el jugador (memorizados por petición; los de config no silenciables se ignoran). */
+    public function mutedTypes(string $userId) : array
+    {
+        return $this->mutedCache[$userId] ??= DB::table('notification_muted_types')->where('user_id', $userId)->pluck('type')->all();
+    }
+
+    /**
+     * Página de notificaciones (centro de notificaciones): {data, has_more}. Pide uno extra para saber si hay más sin
+     * un COUNT.
+     *
+     * @return array{data: array, has_more: bool}
+     */
+    public function pageForUser(array $filters, int $page, int $perPage) : array
+    {
+        $userId = $this->getCurrentUserId();
+        if (! $userId) {
+            return ['data' => [], 'has_more' => false];
+        }
+
+        $perPage = min(max($perPage, 1), self::MAX_LIMIT);
+        $rows = $this->notificationRepository->pageByUser($userId, $filters, max($page, 1), $perPage + 1);
+
+        return [
+            'data' => $this->formatNotifications($rows->take($perPage)),
+            'has_more' => $rows->count() > $perPage,
+        ];
+    }
+
+    /** Reemplaza los tipos silenciados; solo se aceptan los de config('notifications.mutable_types'). */
+    public function setMutedTypes(string $userId, array $types) : array
+    {
+        $allowed = (array) config('notifications.mutable_types', []);
+        $types = array_values(array_unique(array_intersect($types, $allowed)));
+
+        DB::transaction(function() use ($userId, $types) {
+            DB::table('notification_muted_types')->where('user_id', $userId)->whereNotIn('type', $types ?: [''])->delete();
+            $existing = DB::table('notification_muted_types')->where('user_id', $userId)->pluck('type')->all();
+            $new = array_diff($types, $existing);
+            if ($new !== []) {
+                DB::table('notification_muted_types')->insert(array_map(fn ($t) => ['user_id' => $userId, 'type' => $t, 'created_at' => now()], array_values($new)));
+            }
+        });
+        unset($this->mutedCache[$userId]);
+
+        return $types;
+    }
+
     /**
      * Limpiar cache de notificaciones de usuario
      */
     private function clearUserNotificationCache(string $userId) : void
     {
-        Cache::forget("user_notifications_{$userId}");
-        Cache::forget("unread_notifications_{$userId}");
         Cache::forget("unread_count_{$userId}");
     }
 
@@ -776,6 +831,20 @@ final class NotificationService
         $userId = Auth::id();
 
         return $userId ? (string) $userId : null;
+    }
+
+    private function isMuted(string $userId, string $type) : bool
+    {
+        if ($userId === '' || ! in_array($type, (array) config('notifications.mutable_types', []), true)) {
+            return false;
+        }
+
+        try {
+            return in_array($type, $this->mutedTypes($userId), true);
+        } catch (Throwable $e) {
+            // Sin poder leer las preferencias se entrega (nunca se pierde un aviso por esto).
+            return false;
+        }
     }
 
     /**

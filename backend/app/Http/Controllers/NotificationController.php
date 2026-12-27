@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Notification;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Controlador para gestión de notificaciones de usuario
@@ -14,6 +17,17 @@ final class NotificationController extends Controller
     public function __construct(
         private readonly NotificationService $notificationService,
     ) {
+    }
+
+    /** Centro de notificaciones (página completa con filtros, paginación y preferencias). */
+    public function center() : \Inertia\Response
+    {
+        return \Inertia\Inertia::render('Notifications/Index', [
+            'title' => 'Notificaciones',
+            'types' => Notification::TYPES,
+            'mutableTypes' => (array) config('notifications.mutable_types', []),
+            'mutedTypes' => $this->notificationService->mutedTypes((string) Auth::id()),
+        ]);
     }
 
     /**
@@ -54,21 +68,25 @@ final class NotificationController extends Controller
      */
     public function index(Request $request) : JsonResponse
     {
-        $filters = $request->only(['type', 'is_read']);
-        $limit = min($request->get('limit', 20), 50); // máximo 50
+        $filters = $request->validate([
+            'type' => 'sometimes|nullable|string|max:50',
+            'is_read' => 'sometimes|nullable|in:0,1,true,false',
+            'page' => 'sometimes|integer|min:1|max:1000',
+            'limit' => 'sometimes|integer|min:1|max:50',
+        ]);
+        $page = (int) ($filters['page'] ?? 1);
+        $limit = (int) ($filters['limit'] ?? config('notifications.page_size', 20));
 
-        $notifications = $this->notificationService->getUserNotifications($filters, $limit);
-        $formatted = $this->notificationService->formatNotifications($notifications);
+        $result = $this->notificationService->pageForUser(Arr::only($filters, ['type', 'is_read']), $page, $limit);
 
         return response()->json([
-            'data' => $formatted,
+            'data' => $result['data'],
+            'has_more' => $result['has_more'],
+            'page' => $page,
             'unread_count' => $this->notificationService->getUnreadCount(),
         ]);
     }
 
-    /**
-     * Marcar todas las notificaciones como leídas
-     */
     public function markAllAsRead() : JsonResponse
     {
         $markedCount = $this->notificationService->markAllAsRead();
@@ -99,6 +117,15 @@ final class NotificationController extends Controller
         ]);
     }
 
+    /** GET notifications/preferences */
+    public function preferences() : JsonResponse
+    {
+        return response()->json([
+            'mutable_types' => (array) config('notifications.mutable_types', []),
+            'muted_types' => $this->notificationService->mutedTypes((string) Auth::id()),
+        ]);
+    }
+
     /**
      * Obtener notificaciones no leídas
      */
@@ -122,6 +149,16 @@ final class NotificationController extends Controller
     {
         return response()->json([
             'unread_count' => $this->notificationService->getUnreadCount(),
+        ]);
+    }
+
+    /** PUT notifications/preferences — {muted_types: string[]} reemplaza la lista (solo tipos silenciables). */
+    public function updatePreferences(Request $request) : JsonResponse
+    {
+        $data = $request->validate(['muted_types' => 'present|array|max:20', 'muted_types.*' => 'string|max:50']);
+
+        return response()->json([
+            'muted_types' => $this->notificationService->setMutedTypes((string) Auth::id(), $data['muted_types']),
         ]);
     }
 }

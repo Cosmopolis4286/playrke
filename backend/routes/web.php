@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Route;
 // ====================================
 require __DIR__ . '/auth.php';                    // Autenticación (Laravel Breeze)
 require __DIR__ . '/modules/public.php';          // Landing, información pública
-require __DIR__ . '/modules/notifications.php';   // Notificaciones
 
 // ====================================
 // RUTAS PROTEGIDAS (requieren login)

@@ -191,7 +191,14 @@ export interface TelegramDelivery {
   by_type: { type: string; sent: number; failed: number; blocked: number }[]
 }
 
+export interface NotificationBacklog {
+  unread_total: number
+  unread_older_30d: number
+  muted_by_type: { type: string; users: number }[]
+}
+
 export interface NotificationOverview {
+  backlog?: NotificationBacklog
   range: { from: string; to: string }
   telegram: TelegramDelivery
   totals: NotificationStats
