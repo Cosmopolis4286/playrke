@@ -35,13 +35,7 @@ final class WalletMovementController extends Controller
     private const CRITICAL_PENDING_HOURS = 24;
 
     private const DEFAULT_PER_PAGE = 20;
-
-    // ── Auditoría (D.4) ──────────────────────────────────────────────────────
-    // Mismo patrón que AdminUserService::getUserAuditHistory()/mapAuditRow():
-    // Audit::ofAuditable() + mapeo simple actor/evento/fecha, con "cargar más"
-    // paginado propio en vez de forzar al admin a saltar a /audit.
-
-    private const RECENT_AUDITS_LIMIT = 10;
+    private const PAYOUT_REFERENCE_RULES = ['required', 'string', 'min:3', 'max:120'];
 
     /**
      * Motivo obligatorio al rechazar: el jugador recibe player_message en la
@@ -52,7 +46,13 @@ final class WalletMovementController extends Controller
 
     /** Código de motivo opcional (ver WalletMovement::REJECTION_CODES); sin él se guarda 'other'. */
     private const REASON_CODE_RULES = ['nullable', 'string', 'max:30'];
-    private const PAYOUT_REFERENCE_RULES = ['required', 'string', 'min:3', 'max:120'];
+
+    // ── Auditoría (D.4) ──────────────────────────────────────────────────────
+    // Mismo patrón que AdminUserService::getUserAuditHistory()/mapAuditRow():
+    // Audit::ofAuditable() + mapeo simple actor/evento/fecha, con "cargar más"
+    // paginado propio en vez de forzar al admin a saltar a /audit.
+
+    private const RECENT_AUDITS_LIMIT = 10;
 
     public function __construct(
         private readonly WalletService $walletService,
@@ -406,7 +406,7 @@ final class WalletMovementController extends Controller
 
             $todayProcessed = (clone $query)
                 ->whereIn('status', [WalletMovement::STATUS_COMPLETED, WalletMovement::STATUS_REJECTED])
-                ->whereDate('processed_at', now()->toDateString());
+                ->whereOnDay('processed_at', now()->toDateString());
 
             $approvedToday = (clone $todayProcessed)->where('status', WalletMovement::STATUS_COMPLETED)->count();
             $rejectedToday = (clone $todayProcessed)->where('status', WalletMovement::STATUS_REJECTED)->count();

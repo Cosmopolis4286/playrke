@@ -216,7 +216,7 @@ class BingoRoomAutomaticRepository extends BaseRepository implements BingoRoomAu
      */
     public function getByDate(string $date) : Collection
     {
-        return $this->model->whereDate('date', $date)->get();
+        return $this->model->whereOnDay('date', $date)->get();
     }
 
     /**

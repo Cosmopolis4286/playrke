@@ -98,7 +98,7 @@ final class CashClosingService
             ->get();
 
         $closings = BingoCashClosing::query()
-            ->whereDate('closing_date', $date->toDateString())
+            ->whereOnDay('closing_date', $date->toDateString())
             ->get()
             ->keyBy(fn ($c) => $c->seller_user_id . '|' . $c->currency_id);
 

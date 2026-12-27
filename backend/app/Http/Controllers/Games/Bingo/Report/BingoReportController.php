@@ -552,7 +552,7 @@ final class BingoReportController extends Controller
         }
 
         if ($dateFilter) {
-            $query->whereDate('created_at', $dateFilter);
+            $query->whereOnDay('created_at', $dateFilter);
         }
 
         return $query;
@@ -1013,7 +1013,7 @@ final class BingoReportController extends Controller
         $this->applyRoomScope($query);
 
         if ($dateFilter) {
-            $query->whereDate('created_at', $dateFilter);
+            $query->whereOnDay('created_at', $dateFilter);
         }
 
         return $query;
@@ -1035,7 +1035,7 @@ final class BingoReportController extends Controller
         $this->applyRoomScope($query);
 
         if ($dateFilter) {
-            $query->whereDate('created_at', $dateFilter);
+            $query->whereOnDay('created_at', $dateFilter);
         }
 
         $totalsByCurrency = [];
@@ -1134,7 +1134,7 @@ final class BingoReportController extends Controller
         return BingoCardLot::query()
             ->where('seller_user_id', (string) Auth::id())
             ->where('status', '!=', 'REFUNDED')
-            ->when($dateFilter, fn ($q) => $q->whereDate('created_at', $dateFilter))
+            ->when($dateFilter, fn ($q) => $q->whereOnDay('created_at', $dateFilter))
             ->when($currency, fn ($q) => $q->where('currency_id', $currency));
     }
 
@@ -1229,7 +1229,7 @@ final class BingoReportController extends Controller
         }
 
         if ($dateFilter) {
-            $query->whereDate('created_at', $dateFilter);
+            $query->whereOnDay('created_at', $dateFilter);
         }
 
         return $query;

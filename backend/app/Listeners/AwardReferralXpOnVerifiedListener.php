@@ -50,7 +50,7 @@ class AwardReferralXpOnVerifiedListener
 
         $todayCount = User::where('referred_by_user_id', $referrer->id)
             ->whereNotNull('email_verified_at')
-            ->whereDate('email_verified_at', today())
+            ->whereOnDay('email_verified_at', today())
             ->count();
 
         if ($todayCount >= self::MAX_DAILY_REFERRAL_XP) {

@@ -82,11 +82,11 @@ final class TriviaGamesController extends Controller
         }
 
         if ($dateFrom !== '') {
-            $query->whereDate('g.started_at', '>=', $dateFrom);
+            $query->whereFromDay('g.started_at', $dateFrom);
         }
 
         if ($dateTo !== '') {
-            $query->whereDate('g.started_at', '<=', $dateTo);
+            $query->whereUntilDay('g.started_at', $dateTo);
         }
 
         $games = $query->orderByDesc('g.created_at')->paginate($perPage)->withQueryString();

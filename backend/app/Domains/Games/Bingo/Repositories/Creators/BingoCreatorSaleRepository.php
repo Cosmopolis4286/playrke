@@ -142,7 +142,7 @@ class BingoCreatorSaleRepository extends BaseRepository implements BingoCreatorS
      */
     public function getDailySummary(string $date) : array
     {
-        $summary = $this->model->whereDate('created_at', $date)
+        $summary = $this->model->whereOnDay('created_at', $date)
             ->selectRaw('
                 SUM(sale_amount) as total_sales,
                 COUNT(*) as total_transactions,
@@ -172,8 +172,7 @@ class BingoCreatorSaleRepository extends BaseRepository implements BingoCreatorS
      */
     public function getMonthlySummary(int $year, int $month) : array
     {
-        $monthlySummary = $this->model->whereYear('created_at', $year)
-            ->whereMonth('created_at', $month)
+        $monthlySummary = $this->model->whereInMonth('created_at', $year, $month)
             ->selectRaw('
                 SUM(sale_amount) as total_sales,
                 COUNT(*) as total_transactions,
@@ -182,8 +181,7 @@ class BingoCreatorSaleRepository extends BaseRepository implements BingoCreatorS
             ')
             ->first();
 
-        $dailyBreakdown = $this->model->whereYear('created_at', $year)
-            ->whereMonth('created_at', $month)
+        $dailyBreakdown = $this->model->whereInMonth('created_at', $year, $month)
             ->selectRaw('
                 DATE(created_at) as date,
                 SUM(sale_amount) as daily_sales,

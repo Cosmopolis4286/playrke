@@ -297,11 +297,11 @@ class SystemLogService
         }
 
         if (! empty($filters['date_from'])) {
-            $query->whereDate('system_logs.last_seen_at', '>=', $filters['date_from']);
+            $query->whereFromDay('system_logs.last_seen_at', $filters['date_from']);
         }
 
         if (! empty($filters['date_to'])) {
-            $query->whereDate('system_logs.last_seen_at', '<=', $filters['date_to']);
+            $query->whereUntilDay('system_logs.last_seen_at', $filters['date_to']);
         }
 
         // 'mine' filtra por el admin autenticado — atajo de "assigned_to_user_id"

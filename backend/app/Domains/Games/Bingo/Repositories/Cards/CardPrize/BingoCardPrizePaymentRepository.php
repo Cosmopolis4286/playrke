@@ -172,7 +172,7 @@ class BingoCardPrizePaymentRepository extends BaseRepository implements BingoCar
     public function getFailedPaymentsForRetry(int $limit = 50) : Collection
     {
         return $this->model->where('payment_status', 'failed')
-            ->whereDate('created_at', '>=', Carbon::now()->subDays(7)) // Solo últimos 7 días
+            ->whereFromDay('created_at', Carbon::now()->subDays(7)) // Solo últimos 7 días
             ->with(['cardPrize', 'room', 'creatorUser', 'seller', 'user', 'currency'])
             ->orderBy('created_at', 'asc')
             ->limit($limit)
