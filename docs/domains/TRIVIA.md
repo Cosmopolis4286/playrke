@@ -317,3 +317,9 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Vuelta atrás sin redesplegar código:** `TRIVIA_BROADCAST_QUEUED=false` los vuelve síncronos como antes.
 - **Qué NO cambia:** los avisos de lobby (`TriviaJoinBroadcaster`), los de batalla (`TriviaBattle*`), entrada comprada, jugador que sale, el ranking en vivo y los de otros juegos.
 - El cliente ya se resincroniza con el estado HTTP si pierde un aviso, así que un reintento tardío no deja la partida colgada.
+
+## Auditoría de consultas (rendimiento)
+
+- **Estadísticas globales (`/trivia/stats`):** de ~22 consultas a 9; cada tabla se recorre una vez con agregados `FILTER` (con 200 000 participantes, las cinco cifras de participantes pasaron de 140 ms a 91 ms). Sigue cacheado `TRIVIA_REPORTS_CACHE_SECONDS` (60 s).
+- **«Tengo un código»:** `upper(code) = ?` no podía usar el índice de `code` y recorría toda la tabla de salas en cada intento (100 000 salas: 15,8 ms → 0,4 ms). Migración `2027_01_06_000001_add_trivia_rooms_code_upper_index` con un índice sobre `upper(code)`. Tras desplegar: `php artisan migrate --database=pgsql_trivia --path=database/migrations/trivia`.
+- Sin N+1 ni consultas repetidas relevantes en las rutas de partida (`answer`, `join`, `state`).
