@@ -31,6 +31,9 @@ final class UsdtDepositWatcher
 {
     public const CURSOR_KEY = 'usdt-deposits:cursor-ms';
 
+    /** Candado de 1 h del aviso de transferencias sin dueño (ver alertStaleUnmatched). */
+    public const STALE_ALERT_KEY = 'usdt-deposits:stale-alert-lock';
+
     /** Un pago no puede ser de una orden creada después (tolerancia de reloj). */
     private const CLOCK_SKEW_SECONDS = 120;
 
@@ -86,6 +89,12 @@ final class UsdtDepositWatcher
      */
     private function alertStaleUnmatched() : void
     {
+        // El vigilante corre cada minuto y el aviso no cambia en minutos: una vez por hora basta (cada pasada
+        // consultaba hasta 100 transferencias y buscaba cada alerta de nuevo).
+        if (! Cache::add(self::STALE_ALERT_KEY, 1, now()->addHour())) {
+            return;
+        }
+
         UsdtInboundTransfer::where('status', UsdtInboundTransfer::STATUS_UNMATCHED)
             ->where('block_time', '<', now()->subDay())
             ->limit(100)

@@ -257,10 +257,13 @@ final class WalletMovementController extends Controller
         $filters = $this->filtersFromRequest($request);
         $query = $this->movementRepository->queryForAdminPanel($filters);
 
+        $counts = (clone $query)->reorder()
+            ->selectRaw('COALESCE(SUM(status = ?), 0) AS approved, COALESCE(SUM(status = ?), 0) AS rejected, COALESCE(SUM(status = ?), 0) AS pending', [WalletMovement::STATUS_COMPLETED, WalletMovement::STATUS_REJECTED, WalletMovement::STATUS_PENDING])
+            ->toBase()->first();
         $totals = [
-            'approved' => (clone $query)->where('status', WalletMovement::STATUS_COMPLETED)->count(),
-            'rejected' => (clone $query)->where('status', WalletMovement::STATUS_REJECTED)->count(),
-            'pending' => (clone $query)->where('status', WalletMovement::STATUS_PENDING)->count(),
+            'approved' => (int) $counts->approved,
+            'rejected' => (int) $counts->rejected,
+            'pending' => (int) $counts->pending,
         ];
         $totals['rejection_rate'] = ($totals['approved'] + $totals['rejected']) > 0
             ? round($totals['rejected'] / ($totals['approved'] + $totals['rejected']) * 100, 1)
@@ -393,32 +396,33 @@ final class WalletMovementController extends Controller
             $filters = $this->filtersFromRequest($request);
             $query = $this->movementRepository->queryForAdminPanel($filters);
 
-            $pendingQuery = (clone $query)->where('status', WalletMovement::STATUS_PENDING);
-            $pendingCount = (clone $pendingQuery)->count();
+            // Cola pendiente en una sola pasada: cuántos hay, el más antiguo (SLA) y cuántos ya pasaron el umbral crítico
+            // — sin esto el admin solo ve "N pendientes", no si alguno está a punto de escalar.
+            $pending = (clone $query)->reorder()
+                ->where('status', WalletMovement::STATUS_PENDING)
+                ->selectRaw('COUNT(*) AS total, MIN(created_at) AS oldest, COALESCE(SUM(created_at <= ?), 0) AS critical', [now()->subHours(self::CRITICAL_PENDING_HOURS)])
+                ->toBase()->first();
+            $pendingCount = (int) $pending->total;
+            $oldestPendingAt = $pending->oldest;
+            $criticalPendingCount = (int) $pending->critical;
 
-            // SLA de la cola: cuánto lleva esperando el pendiente más antiguo y
-            // cuántos ya pasaron el umbral crítico — sin esto el admin solo ve
-            // "N pendientes", no si alguno está a punto de escalar.
-            $oldestPendingAt = (clone $pendingQuery)->reorder()->min('created_at');
-            $criticalPendingCount = (clone $pendingQuery)
-                ->where('created_at', '<=', now()->subHours(self::CRITICAL_PENDING_HOURS))
-                ->count();
-
-            $todayProcessed = (clone $query)
+            // Lo resuelto hoy, también en una pasada. Rango de fechas (no DATE(processed_at) = ?): así puede usar el índice
+            // (status, processed_at) en vez de recorrer toda la tabla.
+            $today = (clone $query)->reorder()
                 ->whereIn('status', [WalletMovement::STATUS_COMPLETED, WalletMovement::STATUS_REJECTED])
-                ->whereOnDay('processed_at', now()->toDateString());
-
-            $approvedToday = (clone $todayProcessed)->where('status', WalletMovement::STATUS_COMPLETED)->count();
-            $rejectedToday = (clone $todayProcessed)->where('status', WalletMovement::STATUS_REJECTED)->count();
+                ->whereBetween('processed_at', [now()->startOfDay(), now()->endOfDay()])
+                ->selectRaw(
+                    'COALESCE(SUM(status = ?), 0) AS approved, COALESCE(SUM(status = ?), 0) AS rejected, '
+                    . 'AVG(TIMESTAMPDIFF(MINUTE, created_at, processed_at)) AS avg_minutes, '
+                    . 'COALESCE(SUM(CASE WHEN status = ? THEN amount ELSE 0 END), 0) AS approved_volume',
+                    [WalletMovement::STATUS_COMPLETED, WalletMovement::STATUS_REJECTED, WalletMovement::STATUS_COMPLETED],
+                )
+                ->toBase()->first();
+            $approvedToday = (int) $today->approved;
+            $rejectedToday = (int) $today->rejected;
             $totalToday = $approvedToday + $rejectedToday;
-
-            $avgResolutionMinutes = (clone $todayProcessed)
-                ->whereNotNull('processed_at')
-                ->avg(DB::raw('TIMESTAMPDIFF(MINUTE, created_at, processed_at)'));
-
-            $approvedVolumeToday = (clone $todayProcessed)
-                ->where('status', WalletMovement::STATUS_COMPLETED)
-                ->sum('amount');
+            $avgResolutionMinutes = $today->avg_minutes;
+            $approvedVolumeToday = $today->approved_volume;
 
             return [
                 'data' => [

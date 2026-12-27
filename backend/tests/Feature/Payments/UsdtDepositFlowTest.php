@@ -285,6 +285,27 @@ class UsdtDepositFlowTest extends TestCase
         $this->actingAs($player)->get(route('usdt-deposits.review'))->assertRedirect();
     }
 
+    public function test_the_stale_unmatched_alert_runs_at_most_once_an_hour() : void
+    {
+        $this->pay('3.000000', block: 900);
+        app(UsdtDepositWatcher::class)->run();
+        $this->travel(25)->hours();
+        app(UsdtDepositWatcher::class)->run();
+        $this->assertSame(1, \App\Models\Platform\FinancialReconciliationItem::count());
+
+        // Otra transferencia vieja sin dueño: dentro de la hora no se vuelve a revisar...
+        $this->pay('4.000000', block: 901, txHash: str_repeat('cd', 32));
+        app(UsdtDepositWatcher::class)->run(); // la ingiere; aún es reciente y el aviso está bloqueado
+        \App\Domains\Payments\Models\UsdtInboundTransfer::query()->update(['block_time' => now()->subDays(2)]);
+        app(UsdtDepositWatcher::class)->run();
+        $this->assertSame(1, \App\Models\Platform\FinancialReconciliationItem::count());
+
+        // ...y pasada la hora, sí.
+        $this->travel(61)->minutes();
+        app(UsdtDepositWatcher::class)->run();
+        $this->assertSame(2, \App\Models\Platform\FinancialReconciliationItem::count());
+    }
+
     public function test_treasury_badge_counts_pending_items_and_stale_unmatched_transfers_raise_an_alert() : void
     {
         $this->pay('3.000000', block: 900);
