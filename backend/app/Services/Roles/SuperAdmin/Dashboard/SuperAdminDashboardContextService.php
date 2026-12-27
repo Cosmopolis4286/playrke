@@ -296,9 +296,8 @@ final class SuperAdminDashboardContextService
             $issues[] = ['code' => 'command_failed', 'label' => 'Comandos programados con última ejecución fallida', 'count' => $failedCommandsCount];
         }
 
-        $activeSessionsCount = DB::table('sessions')
-            ->where('last_activity', '>', Carbon::now()->subMinutes(15)->timestamp)
-            ->count();
+        // Con Redis (producción) no hay tabla sessions: el contador usa el latido de TrackUserSession.
+        $activeSessionsCount = app(\App\Services\Security\ActiveSessionsCounter::class)->count(15);
 
         $totalIssues = array_sum(array_column($issues, 'count'));
 
