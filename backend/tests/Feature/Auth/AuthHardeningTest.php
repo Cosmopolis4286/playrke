@@ -7,6 +7,7 @@ use App\Models\UserSecurityEvent;
 use App\Services\TosService;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -122,6 +123,30 @@ class AuthHardeningTest extends TestCase
         $this->assertDatabaseMissing('sessions', ['id' => 'old-2']);
     }
 
+    public function test_the_active_sessions_counter_works_with_both_drivers() : void
+    {
+        $counter = app(\App\Services\Security\ActiveSessionsCounter::class);
+        $user = User::factory()->create();
+
+        // database: cuenta la tabla sessions por last_activity.
+        config(['session.driver' => 'database']);
+        DB::table('sessions')->insert([
+            ['id' => 'a', 'user_id' => $user->id, 'payload' => 'p', 'last_activity' => time() - 60],
+            ['id' => 'b', 'user_id' => $user->id, 'payload' => 'p', 'last_activity' => time() - 3600],
+        ]);
+        $this->assertSame(1, $counter->count(15));
+
+        // Redis/array: latidos de TrackUserSession.
+        config(['session.driver' => 'array']);
+        Cache::flush();
+        $counter->touch('s1');
+        $counter->touch('s2');
+        $this->assertSame(2, $counter->count(15));
+        $this->travel(20)->minutes();
+        $counter->touch('s2');
+        $this->assertSame(1, $counter->count(15));
+    }
+
     public function test_the_classic_password_update_closes_sessions_and_records_the_event() : void
     {
         $user = User::factory()->create();
@@ -133,6 +158,16 @@ class AuthHardeningTest extends TestCase
 
         $this->assertDatabaseMissing('sessions', ['id' => 'old-device-1']);
         $this->assertTrue(UserSecurityEvent::where('user_id', $user->id)->where('event', UserSecurityEvent::PASSWORD_CHANGED)->exists());
+    }
+
+    public function test_the_middleware_pings_once_a_minute_per_session() : void
+    {
+        config(['session.driver' => 'array']);
+        Cache::flush();
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/profile/two-factor')->assertOk();
+        $this->assertSame(1, app(\App\Services\Security\ActiveSessionsCounter::class)->count(15));
     }
 
     public function test_the_tos_version_is_cached_across_calls() : void
