@@ -6,6 +6,7 @@ namespace App\Domains\Games\Stop\Services;
 
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Events\Games\Stop\StopGameEvent;
 use App\Events\Games\Stop\StopGameFinished;
@@ -14,6 +15,7 @@ use App\Events\Games\Stop\StopRoundStarted;
 use App\Events\Games\Stop\StopStopPressed;
 use App\Jobs\Games\Stop\AdvanceStopGame;
 use App\Jobs\Games\Stop\CloseStopRound;
+use App\Jobs\Games\Stop\PlayStopBot;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -94,6 +96,7 @@ final class StopGameRunner
     {
         $this->broadcast(new StopRoundStarted((string) $round->game_id, ['round' => $this->presenter->round($round)]));
         CloseStopRound::dispatch((string) $round->id)->delay($round->ends_at->copy()->addSecond());
+        $this->dispatchBots($round);
     }
 
     /** Un fallo del tiempo real nunca debe romper el juego: los clientes se resincronizan por HTTP. */
@@ -103,6 +106,23 @@ final class StopGameRunner
             broadcast($event);
         } catch (Throwable $e) {
             Log::warning('[Stop] broadcast falló: ' . $e->getMessage(), ['event' => $event::name()]);
+        }
+    }
+
+    /** Modo práctica: cada bot responde su ronda pasado un tiempo «de pensar» según el nivel. */
+    private function dispatchBots(StopRound $round) : void
+    {
+        $room = StopRoom::query()->whereIn('id', StopGame::query()->where('id', $round->game_id)->select('room_id'))->first(['host_id', 'is_practice', 'bot_level', 'round_seconds']);
+        if (! $room || ! $room->is_practice) {
+            return;
+        }
+
+        $bots = app(StopBots::class);
+        [$min, $max] = $bots->level($room->bot_level)['think'];
+        $max = max($min, min($max, (int) floor($room->round_seconds * 0.8)));
+        $botIds = StopPlayer::query()->where('game_id', $round->game_id)->where('user_id', '!=', (string) $room->host_id)->pluck('user_id');
+        foreach ($botIds as $botId) {
+            PlayStopBot::dispatch((string) $round->id, (string) $botId)->delay($round->started_at->copy()->addSeconds(random_int($min, $max)));
         }
     }
 }

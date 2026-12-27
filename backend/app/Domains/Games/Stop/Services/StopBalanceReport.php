@@ -9,6 +9,7 @@ use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Models\StopCategory;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use Carbon\CarbonInterface;
@@ -28,12 +29,14 @@ final class StopBalanceReport
     public function generate(?CarbonInterface $since = null) : array
     {
         $games = StopGame::query()->where('status', StopGameStatus::FINISHED->value)
+            ->whereIn('room_id', StopRoom::query()->where('is_practice', false)->select('id')) // la práctica contra bots no es juego real
             ->when($since, fn ($q) => $q->where('finished_at', '>=', $since));
         $gameIds = (clone $games)->pluck('id')->all();
 
         $report = [
             'games' => count($gameIds),
             'cancelled_games' => StopGame::query()->where('status', StopGameStatus::CANCELLED->value)
+                ->whereIn('room_id', StopRoom::query()->where('is_practice', false)->select('id'))
                 ->when($since, fn ($q) => $q->where('created_at', '>=', $since))->count(),
             'players' => 0, 'avg_players_per_game' => 0.0,
             // Partidas terminadas cuyo anfitrión abrió revancha (indica si el juego engancha); solo recuentos.

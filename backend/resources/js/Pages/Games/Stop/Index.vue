@@ -122,6 +122,20 @@ async function join(): Promise<void> {
   else error.value = res.data.message ?? t('lobby.joinFailed')
 }
 
+const practiceBots = ref(2)
+const practiceLevel = ref<'easy' | 'normal' | 'hard'>('normal')
+
+async function practice(): Promise<void> {
+  busy.value = true
+  error.value = null
+  const res = await stopApi.practice({ bots: practiceBots.value, level: practiceLevel.value, locale: locale.value })
+  if (res.ok && res.data.game_id) router.visit(`/stop/play/${res.data.game_id}`)
+  else {
+    busy.value = false
+    error.value = res.data.message ?? t('practice.failed')
+  }
+}
+
 async function create(): Promise<void> {
   busy.value = true
   error.value = null
@@ -273,6 +287,30 @@ async function create(): Promise<void> {
         >
         <button class="rounded-xl bg-amber-400 p-3 text-lg font-black text-[#1f1030] disabled:opacity-50" :disabled="busy || !code.trim()">
           {{ t('lobby.enter') }}
+        </button>
+      </form>
+    </StopPanel>
+
+    <StopPanel>
+      <form class="flex flex-col gap-2" @submit.prevent="practice">
+        <h2 class="text-lg font-bold">
+          {{ t('practice.title') }}
+        </h2>
+        <p class="text-sm text-amber-100/80">
+          {{ t('practice.intro') }}
+        </p>
+        <div class="flex flex-wrap gap-3">
+          <label class="flex flex-1 flex-col gap-1">{{ t('practice.bots') }}
+            <select v-model.number="practiceBots" :class="INPUT"><option v-for="n in 4" :key="n" :value="n">{{ n }}</option></select>
+          </label>
+          <label class="flex flex-1 flex-col gap-1">{{ t('practice.level') }}
+            <select v-model="practiceLevel" :class="INPUT">
+              <option v-for="l in ['easy', 'normal', 'hard']" :key="l" :value="l">{{ t(`practice.${l}`) }}</option>
+            </select>
+          </label>
+        </div>
+        <button class="rounded-xl bg-amber-400 p-3 text-lg font-black text-[#1f1030] disabled:opacity-50" :disabled="busy">
+          {{ t('practice.start') }}
         </button>
       </form>
     </StopPanel>

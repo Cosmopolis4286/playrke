@@ -71,6 +71,9 @@ final class StopPlayerStatsService
     public function recordFinishedGame(string $gameId) : void
     {
         try {
+            if (app(StopPracticeService::class)->isPractice($gameId)) {
+                return; // la práctica contra bots no cuenta para el ranking
+            }
             $this->record($gameId);
             Cache::forget(self::LEADERBOARD_CACHE_KEY);
         } catch (Throwable $e) {

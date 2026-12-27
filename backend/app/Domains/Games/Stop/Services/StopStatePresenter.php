@@ -121,7 +121,7 @@ final class StopStatePresenter
 
         $snapshot = [
             // El código solo lo ve el anfitrión: es lo que comparte para invitar a una sala privada.
-            'room' => $room ? ['title' => $room->title, 'locale' => $room->locale, 'visibility' => $room->visibility, 'is_host' => $isHost, 'code' => $isHost ? $room->code : null] : null,
+            'room' => $room ? ['title' => $room->title, 'locale' => $room->locale, 'visibility' => $room->visibility, 'practice' => (bool) $room->is_practice, 'is_host' => $isHost, 'code' => $isHost ? $room->code : null] : null,
             'game' => ['id' => (string) $game->id, 'status' => $game->status, 'current_round' => $game->current_round, 'rematch_game_id' => $game->status === StopGameStatus::FINISHED->value ? $game->openRematchId() : null],
             'standings' => $standings,
             'server_now_ms' => $this->ms($now),

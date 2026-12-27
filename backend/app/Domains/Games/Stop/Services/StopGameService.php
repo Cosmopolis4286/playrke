@@ -136,6 +136,12 @@ final class StopGameService
             if ($game->status === StopGameStatus::PLAYING->value) {
                 StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->whereNull('left_at')->update(['left_at' => now()]);
 
+                // Práctica: si el único humano se va, los bots no juegan solos.
+                $room = StopRoom::query()->findOrFail($game->room_id);
+                if ($room->is_practice && (string) $room->host_id === $userId) {
+                    $this->cancelPlaying($game, $room);
+                }
+
                 return 'left';
             }
 

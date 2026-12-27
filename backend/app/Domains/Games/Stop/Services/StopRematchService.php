@@ -35,8 +35,8 @@ final class StopRematchService
                 throw StopException::notHostFor($old->hasPlayer($hostId));
             }
 
-            if ($old->status !== StopGameStatus::FINISHED->value) {
-                throw StopException::rematchNotAvailable();
+            if ($old->status !== StopGameStatus::FINISHED->value || $room->is_practice) {
+                throw StopException::rematchNotAvailable(); // la práctica se repite desde la entrada de Stop
             }
 
             $existing = $old->rematch_game_id ? StopGame::query()->find($old->rematch_game_id) : null;

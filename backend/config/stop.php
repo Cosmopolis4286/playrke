@@ -151,6 +151,20 @@ return [
         'listed' => (int) env('STOP_SPECTATE_LISTED', 12),
     ],
 
+    // Modo práctica: un humano contra bots. No cuenta para estadísticas, ranking ni señales anti-trampa.
+    'practice' => [
+        'enabled' => filter_var(env('STOP_PRACTICE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'max_bots' => (int) env('STOP_PRACTICE_MAX_BOTS', 4),
+        // Cada nivel: probabilidad de que el bot conozca una palabra de la categoría, segundos que tarda en responder
+        // desde el inicio de la ronda y probabilidad de que pulse ¡STOP! al terminar (si le sale una palabra por casilla).
+        'levels' => [
+            'easy' => ['know' => 0.5, 'think' => [22, 45], 'stop' => 0.0],
+            'normal' => ['know' => 0.75, 'think' => [12, 30], 'stop' => 0.35],
+            'hard' => ['know' => 0.92, 'think' => [6, 16], 'stop' => 0.8],
+        ],
+        'bot_names' => ['Bot Ana', 'Bot Luis', 'Bot Mía', 'Bot Leo', 'Bot Sol'],
+    ],
+
     // Señales de posible trampa (StopIntegrityService): indicios para revisar con `stop:signals`; nunca sancionan.
     'integrity' => [
         'enabled' => filter_var(env('STOP_INTEGRITY_ENABLED', true), FILTER_VALIDATE_BOOLEAN),

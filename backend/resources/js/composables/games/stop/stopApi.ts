@@ -37,6 +37,7 @@ export const stopApi = {
   acceptInvitation: (id: string) => call<Msg & { game_id?: string }>('POST', `/stop/invitations/${id}/accept`),
   declineInvitation: (id: string) => call<Msg>('POST', `/stop/invitations/${id}/decline`),
   joinGame: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/join`),
+  practice: (payload: Record<string, unknown>) => call<Msg & { game_id?: string }>('POST', '/stop/practice', payload),
   join: (code: string) => call<Msg & { game_id?: string }>('POST', '/stop/join', { code }),
   rematch: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/rematch`),
   joinRematch: (gameId: string) => call<Msg & { game_id?: string }>('POST', `/stop/games/${gameId}/rematch/join`),

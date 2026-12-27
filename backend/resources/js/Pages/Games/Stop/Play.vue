@@ -117,6 +117,9 @@ function medal(position: number | null): string {
     <p v-if="!g.connected.value" role="status" class="rounded-lg border-2 border-amber-400 bg-amber-500/20 p-3 text-center text-amber-100">
       {{ t('play.offline') }}
     </p>
+    <p v-if="g.room.value?.practice" role="status" class="rounded-lg border border-amber-300/40 bg-amber-400/10 px-3 py-1 text-center text-sm font-bold text-amber-200">
+      {{ t('practice.badge') }}
+    </p>
     <p v-if="g.spectating.value" role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-sky-400/60 bg-sky-500/15 p-3 text-sky-100">
       <span><strong class="mr-2 rounded-full bg-sky-400 px-2 py-0.5 text-xs font-black uppercase text-[#06202e]">{{ t('spectate.badge') }}</strong>{{ t('spectate.notice') }}</span>
       <a href="/stop" class="rounded-lg border border-sky-300/60 px-3 py-1 text-sm font-bold">{{ t('spectate.leave') }}</a>
@@ -202,13 +205,13 @@ function medal(position: number | null): string {
           <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ t('play.pts', { n: s.total_score }) }}</strong>
         </li>
       </ol>
-      <button v-if="g.rematchGameId.value && !iLeft && !g.spectating.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
+      <button v-if="g.rematchGameId.value && !iLeft && !g.spectating.value && !g.room.value?.practice" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
         {{ t('play.joinRematch') }}
       </button>
-      <button v-else-if="g.room.value?.is_host && !g.rematchGameId.value && !g.spectating.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.startRematch">
+      <button v-else-if="g.room.value?.is_host && !g.rematchGameId.value && !g.spectating.value && !g.room.value?.practice" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.startRematch">
         {{ t('play.rematch') }}
       </button>
-      <p v-else-if="!iLeft && !g.rematchGameId.value && !g.spectating.value" class="mt-4 text-center text-sm text-amber-100/80" role="status">
+      <p v-else-if="!iLeft && !g.rematchGameId.value && !g.spectating.value && !g.room.value?.practice" class="mt-4 text-center text-sm text-amber-100/80" role="status">
         {{ t('play.rematchWaiting') }}
       </p>
       <a href="/stop" class="mt-3 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
