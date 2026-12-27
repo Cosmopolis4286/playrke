@@ -239,6 +239,9 @@ final class StopGameService
 
         // Tras confirmar la transacción: un fallo al guardar estadísticas no puede deshacer ni envenenar el cierre de la partida.
         $gameId = (string) $game->id;
-        DB::afterCommit(fn () => app(StopPlayerStatsService::class)->recordFinishedGame($gameId));
+        DB::afterCommit(function() use ($gameId) : void {
+            app(StopPlayerStatsService::class)->recordFinishedGame($gameId);
+            app(StopIntegrityService::class)->analyze($gameId);
+        });
     }
 }
