@@ -12,7 +12,7 @@ use Throwable;
  * Índices candidatos a sobrar: sin uso desde el último arranque del servidor, o redundantes (otro índice los cubre).
  *
  * Es solo un informe. Un índice «sin uso» puede serlo porque el servidor se reinició hace poco o porque solo lo usa un
- * proceso mensual: revisa con un servidor que lleve semanas arriba antes de borrar nada, y nunca borres uno que sea
+ * proceso mensual: revisa con un servidor que lleve al menos 30 días arriba antes de borrar nada (criterio en docs/operations/BASE_DE_DATOS.md), y nunca borres uno que sea
  * clave única (garantiza datos, no velocidad).
  */
 final class DbIndexReportCommand extends Command
@@ -58,7 +58,7 @@ final class DbIndexReportCommand extends Command
         $unused = $db->select('SELECT object_name AS tabla, index_name AS indice FROM sys.schema_unused_indexes WHERE object_schema = ? ORDER BY object_name, index_name', [$schema]);
         $redundant = $db->select('SELECT table_name AS tabla, redundant_index_name AS indice, dominant_index_name AS cubierto_por FROM sys.schema_redundant_indexes WHERE table_schema = ? ORDER BY table_name', [$schema]);
 
-        $this->info("Servidor en marcha hace {$uptimeDays} días" . ($uptimeDays < 7 ? ' (poco: espera a tener al menos una semana antes de decidir).' : '.'));
+        $this->info("Servidor en marcha hace {$uptimeDays} días" . ($uptimeDays < 30 ? ' (poco: espera a tener al menos 30 días antes de decidir; ver docs/operations/BASE_DE_DATOS.md).' : '.'));
         $this->section('Índices sin uso', $unused, ['tabla', 'indice']);
         $this->section('Índices redundantes', $redundant, ['tabla', 'indice', 'cubierto_por']);
 

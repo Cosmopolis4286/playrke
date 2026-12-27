@@ -46,9 +46,25 @@ php artisan db:index-report --connection=pgsql_trivia    # PostgreSQL
 ```
 
 - **Redundantes** (MySQL): otro índice ya cubre al primero. Es un hecho de la estructura, no depende del uso.
-- **Sin uso**: depende del tiempo que lleve el servidor encendido; el comando avisa si lleva menos de 7 días. No borres nada con menos de una semana de tráfico real, ni claves únicas.
+- **Sin uso**: depende del tiempo que lleve el servidor encendido (las estadísticas se reinician con cada reinicio). El comando avisa si lleva menos de 30 días.
 
 Es solo un informe: borrar un índice se hace en una migración revisada aparte.
+
+### Criterio para borrar un índice «sin uso»
+
+Un índice «sin uso» puede servir a un proceso poco frecuente (cierre mensual, reporte trimestral, consulta de soporte). Si se borra y ese proceso corre sin él, una consulta de milisegundos puede tardar minutos, y se descubre justo cuando importa. Por eso, **solo se borra si se cumplen todas**:
+
+1. El servidor lleva **al menos 30 días** encendido sin reinicios (comprueba la línea «en marcha hace N días» del informe). Una o dos semanas no cubren los ciclos mensuales.
+2. El índice aparece sin uso en **producción**, no en local ni en pruebas.
+3. **No** es clave única, clave primaria ni el único índice de una clave foránea: esos garantizan datos o integridad aunque ninguna lectura los use.
+4. Ninguna consulta del código lo nombra (`grep` del nombre; no debe haber `forceIndex`/`useIndex`) y no lo necesita un proceso que corra con menos frecuencia que la ventana medida (revisa `ScheduledCommandSeeder` y los reportes mensuales).
+5. Se borran **de pocos en pocos**, empezando por los más grandes en tablas con muchas escrituras (`audits`, `wallet_movements`, `bingo_cards`: son los que más ahorran), en una migración con `down()` que los recrea, y se vigila `mysqldumpslow` / `[db] Consulta lenta` los días siguientes.
+
+Recrear un índice en una tabla grande tarda y consume I/O: borrar es barato; deshacerlo, no.
+
+### Decisión pendiente: búsqueda de texto en auditoría
+
+La búsqueda de texto de `/audit` hace `LIKE '%…%'` también sobre `old_values`/`new_values` (JSON) de una tabla que solo crece. Exigir un rango de fechas por defecto la acotaría, pero quita la búsqueda histórica sin pedirla. No se cambia mientras `[db] Consulta lenta` no la señale; si aparece, la opción preferida es un rango por defecto **visible y ampliable** («buscando en los últimos 30 días»), no una obligación.
 
 ## 5. Filtros por fecha que usan índice
 
