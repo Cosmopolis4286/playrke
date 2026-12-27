@@ -7,7 +7,7 @@ import { useStopLobby, type LobbyView } from '@js/composables/games/stop/useStop
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 import StopStatsPanel from '@js/Components/games/Stop/StopStatsPanel.vue'
-import type { StopInvitation, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
+import type { StopInvitation, StopLiveRoom, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
   canCreate: boolean
@@ -15,6 +15,7 @@ const props = defineProps<{
   locales: string[]
   rooms: StopLobbyRoom[]
   lobbyMeta: StopLobbyMeta
+  liveRooms: StopLiveRoom[]
   invitations: StopInvitation[]
   limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
 }>()
@@ -30,6 +31,7 @@ const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'e
 const visibility = ref<'public' | 'private'>('public')
 const view = ref<LobbyView>({ rooms: [...props.rooms], meta: { ...props.lobbyMeta } })
 const invitations = ref<StopInvitation[]>([...props.invitations])
+const live = ref<StopLiveRoom[]>([...props.liveRooms])
 const search = ref('')
 const filterLocale = ref('')
 const page = ref(props.lobbyMeta.page)
@@ -48,6 +50,7 @@ async function loadRooms(): Promise<void> {
   if (res.ok && res.data.rooms && res.data.meta) {
     view.value = { rooms: res.data.rooms, meta: res.data.meta }
     page.value = res.data.meta.page
+    if (res.data.live) live.value = res.data.live
   }
 }
 
@@ -234,6 +237,26 @@ async function create(): Promise<void> {
           {{ t('lobby.next') }}
         </button>
       </nav>
+    </StopPanel>
+
+    <StopPanel v-if="live.length">
+      <h2 class="mb-2 text-lg font-bold">
+        {{ t('spectate.live') }}
+      </h2>
+      <ul class="flex flex-col gap-2">
+        <li v-for="r in live" :key="r.game_id" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/5 p-3">
+          <div>
+            <strong>{{ r.title }}</strong>
+            <span class="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-xs uppercase">{{ localeLabel(r.locale) }}</span>
+            <div class="text-sm text-amber-100/70">
+              {{ t('spectate.meta', { host: r.host, players: r.players, round: r.round, rounds: r.rounds }) }}
+            </div>
+          </div>
+          <a :href="`/stop/play/${r.game_id}`" class="rounded-lg px-4 py-2 font-black" :class="r.mine ? 'bg-amber-400 text-[#1f1030]' : 'border-2 border-sky-300/60 text-sky-100'">
+            {{ r.mine ? t('lobby.return') : t('spectate.watch') }}
+          </a>
+        </li>
+      </ul>
     </StopPanel>
 
     <StopPanel>

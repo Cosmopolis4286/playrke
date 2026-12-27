@@ -485,4 +485,25 @@ describe('useStopGame', () => {
     await vi.advanceTimersByTimeAsync(9_000)
     expect(api.show).toHaveBeenCalledTimes(1)
   })
+
+  it('un espectador se identifica por el snapshot y sigue recibiendo los avisos de la ronda', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ viewer: 'spectator', my_answers: {} }) })
+    const g = await mountGame()
+
+    expect(g.spectating.value).toBe(true)
+    expect(g.viewer.value).toBe('spectator')
+    expect(g.answers.value).toEqual({})
+
+    // La ronda siguiente le llega por el mismo canal.
+    handlers['.stop.round.started']({ round: round({ id: 'r2', number: 2, letter: 'B' }), server_timestamp: NOW + 70_000 })
+    expect(g.round.value?.letter).toBe('B')
+    expect(g.spectating.value).toBe(true)
+  })
+
+  it('sin `viewer` en el snapshot (servidor anterior) se trata como jugador', async () => {
+    const g = await mountGame()
+
+    expect(g.viewer.value).toBe('player')
+    expect(g.spectating.value).toBe(false)
+  })
 })

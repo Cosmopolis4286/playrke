@@ -141,6 +141,16 @@ return [
         'queue_backlog' => (int) env('STOP_HEALTH_QUEUE_BACKLOG', 50),
     ],
 
+    // Modo espectador: cualquiera con sesión puede mirar (solo mirar) una partida de una sala PÚBLICA en curso. Ve lo mismo que
+    // un jugador: nunca las respuestas de una ronda abierta. Una sala privada no se puede mirar.
+    'spectate' => [
+        'enabled' => filter_var(env('STOP_SPECTATE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        // Tras terminar, la partida sigue siendo visible este tiempo (para ver el resultado final) y luego deja de serlo.
+        'finished_minutes' => (int) env('STOP_SPECTATE_FINISHED_MINUTES', 15),
+        // Partidas en curso que ofrece el lobby.
+        'listed' => (int) env('STOP_SPECTATE_LISTED', 12),
+    ],
+
     // Estadísticas y ranking por jugador (tabla stop_player_stats, se conserva aunque la retención borre las partidas).
     'stats' => [
         // Partidas jugadas mínimas para aparecer en el ranking: evita que quien jugó una sola vez y ganó quede primero.
