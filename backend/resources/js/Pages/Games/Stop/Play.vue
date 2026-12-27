@@ -92,6 +92,10 @@ function medal(position: number | null): string {
     <p v-if="!g.connected.value" role="status" class="rounded-lg border-2 border-amber-400 bg-amber-500/20 p-3 text-center text-amber-100">
       {{ t('play.offline') }}
     </p>
+    <p v-if="g.spectating.value" role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-sky-400/60 bg-sky-500/15 p-3 text-sky-100">
+      <span><strong class="mr-2 rounded-full bg-sky-400 px-2 py-0.5 text-xs font-black uppercase text-[#06202e]">{{ t('spectate.badge') }}</strong>{{ t('spectate.notice') }}</span>
+      <a href="/stop" class="rounded-lg border border-sky-300/60 px-3 py-1 text-sm font-bold">{{ t('spectate.leave') }}</a>
+    </p>
     <p v-if="g.loading.value" class="text-center text-lg">
       {{ t('play.loading') }}
     </p>
@@ -173,13 +177,13 @@ function medal(position: number | null): string {
           <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ t('play.pts', { n: s.total_score }) }}</strong>
         </li>
       </ol>
-      <button v-if="g.rematchGameId.value && !iLeft" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
+      <button v-if="g.rematchGameId.value && !iLeft && !g.spectating.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
         {{ t('play.joinRematch') }}
       </button>
-      <button v-else-if="g.room.value?.is_host && !g.rematchGameId.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.startRematch">
+      <button v-else-if="g.room.value?.is_host && !g.rematchGameId.value && !g.spectating.value" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.startRematch">
         {{ t('play.rematch') }}
       </button>
-      <p v-else-if="!iLeft && !g.rematchGameId.value" class="mt-4 text-center text-sm text-amber-100/80" role="status">
+      <p v-else-if="!iLeft && !g.rematchGameId.value && !g.spectating.value" class="mt-4 text-center text-sm text-amber-100/80" role="status">
         {{ t('play.rematchWaiting') }}
       </p>
       <a href="/stop" class="mt-3 block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
@@ -217,7 +221,15 @@ function medal(position: number | null): string {
         </p>
       </StopPanel>
 
-      <StopPanel v-if="g.round.value.status !== 'closed'">
+      <StopPanel v-if="g.round.value.status !== 'closed' && g.spectating.value">
+        <ul class="flex flex-wrap gap-2">
+          <li v-for="c in g.round.value.categories" :key="c.id" class="rounded-full bg-white/10 px-3 py-1 font-bold">
+            {{ c.name }}<small v-if="showSpanishHelp && c.name_es && c.name_es !== c.name" class="ml-1 font-normal text-amber-100/70">({{ c.name_es }})</small>
+          </li>
+        </ul>
+      </StopPanel>
+
+      <StopPanel v-else-if="g.round.value.status !== 'closed'">
         <p v-if="iLeft" class="mb-3 text-center font-bold text-amber-300" role="status">
           {{ t('play.youLeft') }}
         </p>
@@ -286,7 +298,7 @@ function medal(position: number | null): string {
               </span>
               <span class="flex items-center gap-2">
                 <span
-                  v-if="a.word_id && a.user_id !== userId"
+                  v-if="a.word_id && a.user_id !== userId && !g.spectating.value"
                   class="inline-flex gap-1"
                   role="group"
                   :aria-label="t('play.voteGroup')"
@@ -304,7 +316,7 @@ function medal(position: number | null): string {
                     @click="g.vote(a.word_id, 'reject')"
                   >{{ t('play.voteNo') }}</button>
                 </span>
-                <span v-if="a.user_id !== userId && a.text !== '•••'" class="inline-flex items-center gap-1">
+                <span v-if="a.user_id !== userId && a.text !== '•••' && !g.spectating.value" class="inline-flex items-center gap-1">
                   <small v-if="g.reported.value[a.id]" class="text-amber-100/70" role="status">{{ t('play.reported') }}</small>
                   <button
                     v-else-if="reportingId !== a.id"

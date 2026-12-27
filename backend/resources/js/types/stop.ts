@@ -10,6 +10,9 @@ export interface StopLobbyRoom {
   mine: boolean
 }
 
+/** Partida pública en curso que se puede mirar (modo espectador). */
+export interface StopLiveRoom { game_id: string; title: string; locale: string; host: string; players: number; round: number; rounds: number; mine: boolean }
+
 /** Invitación directa recibida: la sala puede ser privada, así que no lleva código. */
 export interface StopInvitation extends Omit<StopLobbyRoom, 'mine'> { id: string }
 
@@ -55,7 +58,11 @@ export interface StopReveal {
 
 export interface StopRoomInfo { title: string; locale: string; visibility: 'public' | 'private'; is_host: boolean; code: string | null }
 
+export type StopViewer = 'host' | 'player' | 'spectator'
+
 export interface StopSnapshot {
+  /** Quién mira: el anfitrión, un jugador o un espectador (solo mira: no responde, ni pulsa STOP, ni vota, ni reporta). */
+  viewer?: StopViewer
   room: StopRoomInfo | null
   game: { id: string; status: 'waiting' | 'playing' | 'finished' | 'cancelled'; current_round: number; rematch_game_id?: string | null }
   standings: StopStanding[]

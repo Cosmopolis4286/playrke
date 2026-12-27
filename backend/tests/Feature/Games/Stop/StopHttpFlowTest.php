@@ -159,7 +159,8 @@ class StopHttpFlowTest extends TestCase
         $this->travelTo($round->started_at->addSeconds(5));
         $outsider = User::factory()->create();
 
-        $this->actingAs($outsider)->getJson(route('stop.games.show', $this->gameId))->assertNotFound();
+        // Sala pública en curso: el ajeno puede MIRAR (StopSpectatorTest cubre las salas privadas, que siguen dando 404), pero no jugar.
+        $this->actingAs($outsider)->getJson(route('stop.games.show', $this->gameId))->assertOk()->assertJsonPath('viewer', 'spectator');
         $this->actingAs($outsider)->putJson(route('stop.rounds.answer', $round->id), ['category_id' => $round->category_ids[0], 'text' => 'x'])
             ->assertStatus(404)->assertJson(['success' => false]);
         $this->actingAs($outsider)->postJson(route('stop.games.join'), ['code' => 'NOEXISTE'])->assertNotFound();

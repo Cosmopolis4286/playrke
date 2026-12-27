@@ -24,6 +24,50 @@ final class StopLobby
     private const SEARCH_MAX = 40;
 
     /**
+     * Partidas públicas en curso que se pueden mirar (modo espectador), las más nuevas primero. Una privada nunca sale.
+     * Se comparte unos segundos en caché; `mine` (estar jugando) se resuelve aparte para no romperla.
+     *
+     * @return list<array{game_id: string, title: string, locale: string, host: string, players: int, round: int, rounds: int, mine: bool}>
+     */
+    public function liveRooms(string $userId) : array
+    {
+        if (! config('stop.spectate.enabled')) {
+            return [];
+        }
+
+        $rows = ShortCache::remember('stop:lobby:live', (int) config('stop.lobby.cache_seconds'), function() : array {
+            $games = StopGame::query()
+                ->join('stop_rooms', 'stop_rooms.id', '=', 'stop_games.room_id')
+                ->where('stop_games.status', StopGameStatus::PLAYING->value)->where('stop_rooms.visibility', 'public')
+                ->orderByDesc('stop_games.id')->limit((int) config('stop.spectate.listed'))
+                ->get(['stop_games.id', 'stop_games.room_id', 'stop_games.current_round']);
+            if ($games->isEmpty()) {
+                return [];
+            }
+
+            $rooms = StopRoom::query()->whereIn('id', $games->pluck('room_id'))->get()->keyBy('id');
+            $counts = StopPlayer::query()->whereIn('game_id', $games->pluck('id'))->whereNull('left_at')->selectRaw('game_id, COUNT(*) as n')->groupBy('game_id')->pluck('n', 'game_id');
+            $hosts = User::query()->whereIn('id', $rooms->pluck('host_id')->unique())->get()->mapWithKeys(fn (User $u) => [
+                (string) $u->id => StopDisplayName::for($u, self::HOST_FALLBACK),
+            ]);
+
+            return $games->map(fn (StopGame $g) => [
+                'game_id' => (string) $g->id,
+                'title' => $rooms[$g->room_id]->title,
+                'locale' => $rooms[$g->room_id]->locale,
+                'host' => $hosts[(string) $rooms[$g->room_id]->host_id] ?? self::HOST_FALLBACK,
+                'players' => (int) ($counts[$g->id] ?? 0),
+                'round' => (int) $g->current_round,
+                'rounds' => (int) $rooms[$g->room_id]->rounds_count,
+            ])->all();
+        });
+
+        $mine = $rows === [] ? [] : StopPlayer::query()->where('user_id', $userId)->whereIn('game_id', array_column($rows, 'game_id'))->pluck('game_id')->map(fn ($id) => (string) $id)->all();
+
+        return array_map(fn (array $row) => $row + ['mine' => in_array($row['game_id'], $mine, true)], $rows);
+    }
+
+    /**
      * Salas públicas abiertas, paginadas en la base de datos. La búsqueda mira el título de la sala y el nombre de
      * usuario del anfitrión; solo recorre salas públicas en espera, así que una privada nunca sale aunque coincida.
      *

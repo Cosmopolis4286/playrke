@@ -15,6 +15,7 @@ use App\Domains\Games\Stop\Services\StopHealth;
 use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopRematchService;
 use App\Domains\Games\Stop\Services\StopRoomCode;
+use App\Domains\Games\Stop\Services\StopSpectating;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -31,6 +32,7 @@ final class StopGameController extends Controller
         private readonly StopStatePresenter $presenter,
         private readonly StopLobby $lobby,
         private readonly StopRematchService $rematches,
+        private readonly StopSpectating $spectating,
     ) {
     }
 
@@ -115,7 +117,7 @@ final class StopGameController extends Controller
         $locale = $request->query('locale');
         $locale = is_string($locale) && in_array($locale, (array) config('stop.locales'), true) ? $locale : null;
 
-        return response()->json(['success' => true] + $this->lobby->openRooms(
+        return response()->json(['success' => true, 'live' => $this->lobby->liveRooms((string) Auth::id())] + $this->lobby->openRooms(
             $locale,
             (string) Auth::id(),
             $data['q'] ?? null,
@@ -132,18 +134,24 @@ final class StopGameController extends Controller
         return response()->json(['success' => true, 'game_id' => (string) $new->id], 201);
     }
 
-    /** Estado para pintar o re-sincronizar al reconectar. Solo jugadores y anfitrión. */
+    /**
+     * Estado para pintar o re-sincronizar al reconectar. Jugadores y anfitrión; además, quien mire una partida pública en
+     * curso (modo espectador: `viewer` = spectator, sin nada propio ni el código de la sala).
+     */
     public function show(string $gameId) : JsonResponse
     {
         $game = StopGame::query()->findOrFail($gameId);
         $userId = (string) Auth::id();
         $isHost = StopRoom::query()->whereKey($game->room_id)->where('host_id', $userId)->exists();
+        $isPlayer = StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->exists();
 
-        if (! $isHost && ! StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->exists()) {
+        if (! $isHost && ! $isPlayer && ! $this->spectating->canWatch($game)) {
             throw StopException::notInGame();
         }
 
-        return response()->json(['success' => true] + $this->presenter->snapshot($game, $userId, now()));
+        $viewer = $isHost ? 'host' : ($isPlayer ? 'player' : 'spectator');
+
+        return response()->json(['success' => true, 'viewer' => $viewer] + $this->presenter->snapshot($game, $userId, now()));
     }
 
     public function start(string $gameId) : JsonResponse

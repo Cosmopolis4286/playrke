@@ -78,13 +78,14 @@ Broadcast::channel('trivia.game.{gameId}', function($user, $gameId) {
 // (el aviso solo trae lo que ya muestra GET /stop/lobby; las salas privadas nunca se emiten).
 Broadcast::channel('stop.lobby', fn () => (bool) config('stop.enabled'));
 
-// Stop en vivo: solo los jugadores de la partida y su anfitrión (las respuestas
-// de todos viajan por aquí al cerrar cada ronda).
+// Stop en vivo: los jugadores de la partida, su anfitrión y, si la sala es pública y está en juego, quien la mire
+// (StopSpectating). Los avisos son livianos y no traen respuestas: cada cliente pide su estado por HTTP.
 Broadcast::channel('stop.game.{gameId}', function($user, $gameId) {
     return \App\Domains\Games\Stop\Models\StopPlayer::query()->where(['game_id' => $gameId, 'user_id' => $user->id])->exists()
         || \App\Domains\Games\Stop\Models\StopRoom::query()
             ->whereIn('id', \App\Domains\Games\Stop\Models\StopGame::query()->where('id', $gameId)->select('room_id'))
-            ->where('host_id', $user->id)->exists();
+            ->where('host_id', $user->id)->exists()
+        || app(\App\Domains\Games\Stop\Services\StopSpectating::class)->canWatchId((string) $gameId);
 });
 
 // Canal privado de resultados individuales de Trivia (solo el propio jugador)

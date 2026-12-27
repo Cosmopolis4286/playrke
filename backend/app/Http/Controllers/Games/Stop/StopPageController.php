@@ -26,6 +26,7 @@ final class StopPageController extends Controller
             'locales' => array_values((array) config('stop.locales')),
             'rooms' => $open['rooms'],
             'lobbyMeta' => $open['meta'],
+            'liveRooms' => $lobby->liveRooms((string) Auth::id()),
             'invitations' => $invitations->pendingFor((string) Auth::id()),
         ]);
     }

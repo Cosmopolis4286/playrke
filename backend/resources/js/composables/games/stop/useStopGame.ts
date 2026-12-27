@@ -3,7 +3,7 @@ import { getEchoInstance } from '@js/plugins/echo'
 import { useServerClock } from '@js/composables/games/trivia/play/useServerClock'
 import { stopApi } from './stopApi'
 import { stopText, type StopT } from './stopText'
-import type { StopReveal, StopRound, StopSnapshot, StopStanding } from '@js/types/stop'
+import type { StopReveal, StopRound, StopSnapshot, StopStanding, StopViewer } from '@js/types/stop'
 
 /**
  * Estado de una partida de Stop en el cliente. El servidor manda: el cliente
@@ -20,6 +20,9 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const standings = ref<StopStanding[]>([])
   const reveal = ref<StopReveal | null>(null)
   const room = ref<StopSnapshot['room']>(null)
+  /** Quién mira. Un espectador solo ve: la pantalla no le ofrece responder, ¡STOP!, votar ni reportar. */
+  const viewer = ref<StopViewer>('player')
+  const spectating = computed(() => viewer.value === 'spectator')
   const answers = ref<Record<string, string>>({})
   const myVotes = ref<Record<string, 'approve' | 'reject'>>({})
   /** Respuestas de esta revisión que ya reporté. */
@@ -42,6 +45,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   function applySnapshot(s: StopSnapshot): void {
     clock.sync(s.server_now_ms)
     room.value = s.room ?? null
+    viewer.value = s.viewer ?? 'player'
     status.value = s.game.status
     rematchGameId.value = s.game.rematch_game_id ?? null
     standings.value = s.standings
@@ -317,5 +321,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
+  return { room, viewer, spectating, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
 }
