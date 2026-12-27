@@ -68,7 +68,7 @@ Route::middleware(['auth', 'web'])->prefix('profile')->group(function() {
 // visitante sin cuenta debe poder abrir el enlace de invitación antes de
 // registrarse.
 Route::middleware(['auth', 'web'])->get('/profile/referrals', [ReferralController::class, 'summary'])->name('referral.summary');
-Route::middleware('web')->get('/referrals/r/{referralCode}', [ReferralController::class, 'link'])->name('referral.link');
+Route::middleware(['web', 'throttle:60,1'])->get('/referrals/r/{referralCode}', [ReferralController::class, 'link'])->name('referral.link');
 
 // ── Búsqueda de usuarios (selectores async, ej. anfitrión de sala privada) ──
 // throttle:30,1 — antes sin límite, permitía golpear la DB repetidamente

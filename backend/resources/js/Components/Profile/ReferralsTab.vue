@@ -1,18 +1,25 @@
 <template>
   <div class="referrals-layout">
-
     <div class="section-card">
       <div class="section-header">
-        <span class="section-icon link-icon"><i class="fas fa-link"></i></span>
+        <span class="section-icon link-icon"><i class="fas fa-link" /></span>
         <h6>Tu enlace de invitación</h6>
       </div>
 
-      <p class="link-hint">Comparte este enlace — cuando alguien se registre a través de él, ganarás XP.</p>
+      <p class="link-hint">
+        Comparte este enlace — cuando alguien se registre a través de él, ganarás XP.
+      </p>
 
       <div class="link-row">
-        <input class="link-input" type="text" :value="referralLink" readonly @focus="($event.target as HTMLInputElement)?.select()" />
+        <input
+          class="link-input"
+          type="text"
+          :value="referralLink"
+          readonly
+          @focus="($event.target as HTMLInputElement)?.select()"
+        >
         <button class="copy-btn" type="button" @click="copyLink">
-          <i class="fas" :class="copied ? 'fa-check' : 'fa-copy'"></i>
+          <i class="fas" :class="copied ? 'fa-check' : 'fa-copy'" />
           {{ copied ? 'Copiado' : 'Copiar' }}
         </button>
       </div>
@@ -20,69 +27,95 @@
 
     <div class="section-card">
       <div class="section-header">
-        <span class="section-icon people-icon"><i class="fas fa-user-friends"></i></span>
+        <span class="section-icon people-icon"><i class="fas fa-user-friends" /></span>
         <h6>Tus referidos <span class="badge-count">{{ totalReferrals }}</span></h6>
       </div>
 
-      <div v-if="loading" class="referrals-loading">
-        <i class="fas fa-spinner fa-spin"></i> Cargando referidos...
+      <div v-if="summary && summary.total > 0" class="referral-summary">
+        <span><b>{{ summary.verified }}</b> verificaron</span>
+        <span><b>{{ summary.rewarded }}</b> con premio</span>
+        <span v-if="summary.under_review"><b>{{ summary.under_review }}</b> en revisión</span>
+        <span><b>{{ summary.xp }}</b> XP ganados</span>
+      </div>
+
+      <div v-if="loading && !referrals.length" class="referrals-loading">
+        <i class="fas fa-spinner fa-spin" /> Cargando referidos...
       </div>
 
       <ul v-else-if="referrals.length" class="referral-list">
         <li v-for="r in referrals" :key="r.id" class="referral-item">
-          <span class="referral-avatar">{{ (r.full_name || r.username).charAt(0).toUpperCase() }}</span>
+          <span class="referral-avatar">{{ r.username.charAt(0).toUpperCase() }}</span>
           <span class="referral-body">
-            <span class="referral-name">{{ r.full_name || r.username }}</span>
-            <span class="referral-meta">@{{ r.username }} · {{ formatDate(r.joined_at) }}</span>
+            <span class="referral-name">@{{ r.username }}</span>
+            <span class="referral-meta">{{ formatDate(r.joined_at) }}<template v-if="r.xp > 0"> · +{{ r.xp }} XP</template></span>
           </span>
+          <span class="referral-status" :class="`st-${r.status}`">{{ statusLabel[r.status] }}</span>
         </li>
       </ul>
+      <button
+        v-if="hasMore"
+        type="button"
+        class="copy-btn load-more"
+        :disabled="loading"
+        @click="$emit('load-more')"
+      >
+        {{ loading ? 'Cargando…' : 'Ver más' }}
+      </button>
 
       <div v-else class="empty-state">
-        <div class="empty-icon"><i class="fas fa-user-plus"></i></div>
+        <div class="empty-icon">
+          <i class="fas fa-user-plus" />
+        </div>
         <p>Todavía no tienes referidos</p>
         <small>Comparte tu enlace para empezar a ganar XP</small>
       </div>
     </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
 
-export interface ProfileReferral {
-    id: string
-    username: string
-    full_name: string
-    joined_at: string | null
-}
+import type { ProfileReferral, ReferralStatus, ReferralSummary } from '@js/composables/useProfile'
 
 defineProps<{
-    referralLink: string
-    referrals: ProfileReferral[]
-    totalReferrals: number
-    loading?: boolean
+  referralLink: string
+  referrals: ProfileReferral[]
+  totalReferrals: number
+  loading?: boolean
+  summary?: ReferralSummary
+  hasMore?: boolean
 }>()
+
+defineEmits<{ (e: 'load-more'): void }>()
+
+const statusLabel: Record<ReferralStatus, string> = {
+  registered: 'Sin verificar',
+  verified: 'Verificado',
+  rewarded: 'Premiado',
+  under_review: 'En revisión',
+  rejected: 'No premiado',
+  revoked: 'Revertido'
+}
 
 const copied = ref(false)
 
 async function copyLink() {
-    const input = document.querySelector('.link-input') as HTMLInputElement | null
-    if (!input) return
-    try {
-        await navigator.clipboard.writeText(input.value)
-    } catch {
-        input.select()
-        document.execCommand('copy')
-    }
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
+  const input = document.querySelector('.link-input') as HTMLInputElement | null
+  if (!input) return
+  try {
+    await navigator.clipboard.writeText(input.value)
+  } catch {
+    input.select()
+    document.execCommand('copy')
+  }
+  copied.value = true
+  setTimeout(() => (copied.value = false), 2000)
 }
 
 function formatDate(dateString: string | null): string {
-    if (!dateString) return 'Fecha no disponible'
-    return new Date(dateString).toLocaleDateString('es-VE', { year: 'numeric', month: 'short', day: 'numeric' })
+  if (!dateString) return 'Fecha no disponible'
+  return new Date(dateString).toLocaleDateString('es-VE', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 </script>
 
@@ -137,6 +170,13 @@ function formatDate(dateString: string | null): string {
   border-radius: 99px; padding: 1px 7px; margin-left: 4px;
 }
 
+.referral-summary { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .78rem; color: var(--ds-text-2); margin-bottom: .6rem; }
+.referral-item { align-items: center; }
+.referral-status { margin-left: auto; font-size: .7rem; padding: .1rem .5rem; border-radius: 999px; background: var(--ds-surface-2, #eee); color: var(--ds-text-2); white-space: nowrap; }
+.referral-status.st-rewarded { background: #d1fae5; color: #065f46; }
+.referral-status.st-under_review { background: #fef3c7; color: #92400e; }
+.referral-status.st-revoked, .referral-status.st-rejected { background: #fee2e2; color: #991b1b; }
+.load-more { margin-top: .6rem; width: 100%; }
 .referrals-loading { text-align: center; padding: 1.5rem 0; font-size: .82rem; color: var(--ds-text-2); }
 
 .referral-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }

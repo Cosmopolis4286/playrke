@@ -159,15 +159,35 @@ export interface ReferralStats {
   depositors: number
   rewarded: number
   revoked: number
+  under_review: number
   same_ip: number
   xp: number
   verified_pct: number
   deposit_pct: number
 }
 
+export interface ReferralAwardRow {
+  id: string
+  referrer: string | null
+  referred: string | null
+  xp: number
+  status: 'granted' | 'pending_review' | 'rejected' | 'revoked'
+  ip: string | null
+  reason: string | null
+  created_at: string
+}
+
+export interface ReferralAwardPage {
+  data: ReferralAwardRow[]
+  has_more: boolean
+  pending_review: number
+}
+
 export interface ReferralOverview {
   range: { from: string; to: string }
-  totals: ReferralStats & { share_of_registrations_pct: number }
+  pending_review: number
+  by_day: { day: string; referred: number; verified: number }[]
+  totals: ReferralStats & { share_of_registrations_pct: number; avg_verify_minutes: number | null; avg_deposit_hours: number | null }
   referrers: (ReferralStats & { username: string; suspicious: boolean })[]
 }
 

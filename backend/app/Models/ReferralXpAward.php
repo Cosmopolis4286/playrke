@@ -15,6 +15,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ReferralXpAward extends Model
 {
     use SnowflakeId;
+
+    /** Premio dado (XP entregado, salvo que luego se revoque). */
+    public const STATUS_GRANTED = 'granted';
+    /** Misma IP que el referente: sin XP hasta que un admin lo apruebe. */
+    public const STATUS_PENDING_REVIEW = 'pending_review';
+    public const STATUS_REJECTED = 'rejected';
     public $incrementing = false;
 
     protected $casts = [
@@ -24,12 +30,17 @@ class ReferralXpAward extends Model
         'revoked_by' => 'string',
         'xp_amount' => 'integer',
         'revoked_at' => 'datetime',
+        'reviewed_at' => 'datetime',
+        'reviewed_by' => 'string',
     ];
 
     protected $fillable = [
         'referrer_id',
         'referred_user_id',
         'xp_amount',
+        'review_status',
+        'reviewed_by',
+        'reviewed_at',
         'referred_registration_ip',
         'revoked_at',
         'revoked_by',

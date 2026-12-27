@@ -112,6 +112,32 @@ class UserLevel extends Model
         $this->save();
     }
 
+    /**
+     * Resta XP (reversión de un premio): puede bajar de nivel; nunca queda por debajo de 0 XP ni del nivel 1.
+     */
+    public function removeXp(int $amount) : bool
+    {
+        if ($amount <= 0) {
+            return false;
+        }
+
+        $this->total_xp = max(0, $this->total_xp - $amount);
+        $this->current_xp -= $amount;
+
+        $droppedLevel = false;
+        while ($this->current_xp < 0 && $this->current_level > 1) {
+            $this->current_level--;
+            $this->xp_to_next_level = $this->calculateXpForNextLevel();
+            $this->current_xp += $this->xp_to_next_level;
+            $droppedLevel = true;
+        }
+        $this->current_xp = max(0, $this->current_xp);
+
+        $this->save();
+
+        return $droppedLevel;
+    }
+
     public function scopeByLevel($query, int $level)
     {
         return $query->where('current_level', $level);
