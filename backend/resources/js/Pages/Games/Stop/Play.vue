@@ -4,6 +4,7 @@ import { Head } from '@inertiajs/vue3'
 import { useStopGame } from '@js/composables/games/stop/useStopGame'
 import { stopApi } from '@js/composables/games/stop/stopApi'
 import { stopText } from '@js/composables/games/stop/stopText'
+import { useStopSounds } from '@js/composables/games/stop/useStopSounds'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 import StopTimer from '@js/Components/games/Stop/StopTimer.vue'
@@ -11,6 +12,15 @@ import StopTimer from '@js/Components/games/Stop/StopTimer.vue'
 const props = defineProps<{ gameId: string; userId: string; uiLocale: string }>()
 const t = stopText(props.uiLocale)
 const g = useStopGame(props.gameId, t)
+const sounds = useStopSounds()
+
+// Sonidos: arranque de ronda, últimos 5 segundos, ¡STOP! y revisión. Solo suenan cuando el estado cambia en vivo.
+watch(() => g.round.value?.id, (id, old) => { if (id && old && id !== old) sounds.play('start') })
+watch(() => g.round.value?.status, (st, old) => {
+  if (st === 'stopped' && old === 'open') sounds.play('stop')
+  if (st === 'closed' && old && old !== 'closed') sounds.play('reveal')
+})
+watch(() => g.remaining.value, (s) => { if (g.writing.value && s >= 1 && s <= 5) sounds.play('tick') })
 /** Abandonó la partida en curso: ve la ronda pero ya no responde. */
 const iLeft = computed(() => g.standings.value.some((s) => s.user_id === props.userId && s.left === true))
 
@@ -78,6 +88,12 @@ function answersFor(categoryId: string) {
     .filter((a) => a.category_id === categoryId)
     .sort((a, b) => Number(b.user_id === props.userId) - Number(a.user_id === props.userId) || b.points - a.points || a.user_name.localeCompare(b.user_name))
 }
+/** Por qué una respuesta no sumó (o está en revisión), traducido; vacío si es válida o no hay motivo conocido. */
+function reasonText(a: { status: string; reason?: string | null }): string {
+  if (a.status === 'valid' && a.reason !== 'unknown_word_consensus') return ''
+  const key = `reason.${a.reason ?? ''}`
+  return a.reason ? t(key, { letter: g.round.value?.letter ?? '' }) : ''
+}
 function medal(position: number | null): string {
   return position !== null && position >= 1 && position <= 3 ? medals[position - 1] : `${position ?? '·'}.`
 }
@@ -89,6 +105,15 @@ function medal(position: number | null): string {
     <p v-if="g.error.value" role="alert" class="rounded-lg border-2 border-red-400 bg-red-500/20 p-3 text-red-100">
       {{ g.error.value }}
     </p>
+    <button
+      type="button"
+      class="self-end rounded-lg border border-white/20 px-3 py-1 text-sm"
+      :aria-pressed="sounds.enabled.value"
+      :aria-label="sounds.enabled.value ? t('sound.on') : t('sound.off')"
+      @click="sounds.toggle"
+    >
+      {{ sounds.enabled.value ? '🔊' : '🔇' }}
+    </button>
     <p v-if="!g.connected.value" role="status" class="rounded-lg border-2 border-amber-400 bg-amber-500/20 p-3 text-center text-amber-100">
       {{ t('play.offline') }}
     </p>
@@ -201,7 +226,12 @@ function medal(position: number | null): string {
               {{ t('play.letter') }}
             </h1>
           </div>
-          <span class="flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]" role="img" :aria-label="`${t('play.letterOfRound')}: ${g.round.value.letter}`">{{ g.round.value.letter }}</span>
+          <span
+            :key="g.round.value.id"
+            class="stop-pop flex h-20 w-20 items-center justify-center rounded-2xl bg-amber-400 text-5xl font-black text-[#1f1030]"
+            role="img"
+            :aria-label="`${t('play.letterOfRound')}: ${g.round.value.letter}`"
+          >{{ g.round.value.letter }}</span>
         </div>
         <StopTimer
           v-if="g.round.value.status !== 'closed' && g.countdown.value === 0"
@@ -213,7 +243,7 @@ function medal(position: number | null): string {
         <p v-if="g.countdown.value > 0" class="mt-3 text-center text-3xl font-black" role="status">
           {{ t('play.getReady', { n: g.countdown.value }) }}
         </p>
-        <p v-else-if="g.round.value.status === 'stopped' && g.remaining.value > 0" class="mt-3 text-center text-lg font-bold text-red-300" role="status">
+        <p v-else-if="g.round.value.status === 'stopped' && g.remaining.value > 0" class="stop-flash mt-3 text-center text-lg font-bold text-red-300" role="status">
           {{ t('play.stopped') }}
         </p>
         <p v-else-if="g.round.value.status !== 'closed' && g.remaining.value === 0" class="mt-3 text-center text-lg font-bold text-amber-300" role="status">
@@ -252,7 +282,7 @@ function medal(position: number | null): string {
             >
           </label>
           <button
-            class="rounded-xl bg-red-600 p-4 text-2xl font-black tracking-widest text-white disabled:opacity-40"
+            class="sticky bottom-3 rounded-xl bg-red-600 p-4 text-2xl font-black tracking-widest text-white shadow-lg disabled:opacity-40"
             :disabled="iLeft || !g.writing.value || !g.allFilled.value || !g.stopReady.value || g.round.value.status === 'stopped' || g.stopping.value"
             @click="g.pressStop"
           >
@@ -295,6 +325,7 @@ function medal(position: number | null): string {
               <span>
                 <strong>{{ a.user_name }}:</strong> {{ a.text }}<em v-if="showSpanishHelp && a.translation_es && a.translation_es.toLowerCase() !== a.text.toLowerCase()" class="text-amber-100/80"> = {{ a.translation_es }}</em>
                 <small class="ml-1" :class="STATUS_TONE[a.status]">{{ t(`play.status.${a.status}`) }}</small>
+                <small v-if="reasonText(a)" class="ml-1 text-amber-100/70">· {{ reasonText(a) }}</small>
               </span>
               <span class="flex items-center gap-2">
                 <span
@@ -367,3 +398,11 @@ function medal(position: number | null): string {
     </template>
   </StopPage>
 </template>
+
+<style scoped>
+.stop-pop { animation: stop-pop 0.45s ease-out; }
+.stop-flash { animation: stop-flash 0.5s ease-out; }
+@keyframes stop-pop { 0% { transform: scale(0.4) rotate(-8deg); opacity: 0; } 70% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes stop-flash { 0% { transform: scale(1.25); opacity: 0.3; } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .stop-pop, .stop-flash { animation: none; } }
+</style>

@@ -15,6 +15,7 @@ use App\Domains\Games\Stop\Services\StopBalanceReport;
 use App\Http\Middleware\RoleMiddleware;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
@@ -146,6 +147,17 @@ class StopAnswerReportTest extends TestCase
         $this->assertSame(1, $reports['hidden_answers']);
         $this->assertSame([['word' => 'ass', 'times' => 4]], $reports['top_words']);
         $this->assertStringNotContainsString((string) $this->players[0]->id, json_encode($reports));
+    }
+
+    #[Test]
+    public function the_reveal_carries_the_reason_of_each_answer_so_the_client_can_explain_it() : void
+    {
+        $this->answer->update(['status' => 'invalid', 'reason' => 'wrong_letter']);
+        Cache::flush();
+
+        $res = $this->actingAs($this->players[1])->getJson(route('stop.games.show', $this->game->id))->assertOk();
+
+        $this->assertSame('wrong_letter', $res->json('reveal.answers.0.reason'));
     }
 
     #[Test]

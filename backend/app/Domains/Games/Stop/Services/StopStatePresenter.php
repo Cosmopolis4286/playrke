@@ -83,6 +83,8 @@ final class StopStatePresenter
                 'word_id' => in_array($a->reason, ['unknown_word', 'unknown_word_consensus'], true) ? ($pending[$a->category_id . '|' . $a->normalized] ?? null) : null,
                 'translation_es' => $translations[$a->category_id . '|' . $a->normalized] ?? null,
                 'status' => $a->status,
+                // Motivo de una respuesta inválida o en revisión (el cliente lo traduce); sirve de explicación, no cambia puntos.
+                'reason' => $a->reason,
                 'points' => $a->points,
             ])->all(),
         ];
