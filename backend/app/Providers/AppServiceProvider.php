@@ -7,6 +7,7 @@ use App\Models\Games\Common\Utils\GameStatus;
 use App\Observers\Games\Common\GameStatusObserver;
 use App\Repositories\BaseRepository;
 use App\Services\Route\RouteService;
+use App\Support\Database\DateFilters;
 use App\Support\EnvValidator;
 use App\Support\Ops\Heartbeat;
 use App\Support\Ops\QueryMonitor;
@@ -62,6 +63,8 @@ class AppServiceProvider extends ServiceProvider
                 Event::listen($event, fn () => Heartbeat::workerIdle());
             }
         }
+
+        DateFilters::register();
 
         // Instrumentación de BD (consultas lentas, exceso de consultas, N+1). Ver config/ops.php.
         $queryMonitor = QueryMonitor::fromConfig();

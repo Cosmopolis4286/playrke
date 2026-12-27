@@ -37,15 +37,15 @@ trait FiltersTrait
         // Usar métodos de Carbon para obtener fechas en la zona horaria específica
         switch ($date) {
             case 'today':
-                $query->whereDate($column, Carbon::today($timeZone));
+                $query->whereOnDay($column, Carbon::today($timeZone));
 
                 break;
             case 'yesterday':
-                $query->whereDate($column, Carbon::yesterday($timeZone));
+                $query->whereOnDay($column, Carbon::yesterday($timeZone));
 
                 break;
             case 'tomorrow':
-                $query->whereDate($column, Carbon::tomorrow($timeZone));
+                $query->whereOnDay($column, Carbon::tomorrow($timeZone));
 
                 break;
             default:

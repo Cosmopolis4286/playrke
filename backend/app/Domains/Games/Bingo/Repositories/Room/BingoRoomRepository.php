@@ -421,11 +421,11 @@ class BingoRoomRepository extends BaseRepository implements BingoRoomRepositoryI
         }
 
         if (! empty($filters['date_from'])) {
-            $query->whereDate('created_at', '>=', $filters['date_from']);
+            $query->whereFromDay('created_at', $filters['date_from']);
         }
 
         if (! empty($filters['date_to'])) {
-            $query->whereDate('created_at', '<=', $filters['date_to']);
+            $query->whereUntilDay('created_at', $filters['date_to']);
         }
     }
 

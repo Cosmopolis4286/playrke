@@ -274,11 +274,11 @@ class AuditService
         }
 
         if (! empty($filters['date_from'])) {
-            $query->whereDate('audits.created_at', '>=', $filters['date_from']);
+            $query->whereFromDay('audits.created_at', $filters['date_from']);
         }
 
         if (! empty($filters['date_to'])) {
-            $query->whereDate('audits.created_at', '<=', $filters['date_to']);
+            $query->whereUntilDay('audits.created_at', $filters['date_to']);
         }
 
         return $query;

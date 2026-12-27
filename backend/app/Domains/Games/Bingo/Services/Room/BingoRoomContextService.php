@@ -216,7 +216,7 @@ final class BingoRoomContextService
 
         $today = (clone $base)
             ->whereHas('status', fn ($q) => $q->where('code', 'ACTIVE'))
-            ->whereHas('config', fn ($q) => $q->whereDate('date', now()->toDateString()))
+            ->whereHas('config', fn ($q) => $q->whereOnDay('date', now()->toDateString()))
             ->count();
 
         return [

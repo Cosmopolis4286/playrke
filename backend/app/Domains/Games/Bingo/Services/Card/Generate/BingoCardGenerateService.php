@@ -627,7 +627,7 @@ final class BingoCardGenerateService
             ->join('bingo_rooms_config', 'bingo_rooms_config.room_id', '=', 'bingo_rooms.id')
             ->leftJoin('room_types', 'room_types.id', '=', 'bingo_rooms_config.room_type_id')
             ->where(function($q) use ($date, $isToday) {
-                $q->whereDate('bingo_rooms_config.date', $date);
+                $q->whereOnDay('bingo_rooms_config.date', $date);
 
                 if ($isToday) {
                     $q->orWhere(fn ($m) => $m

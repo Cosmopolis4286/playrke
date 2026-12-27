@@ -49,3 +49,9 @@ php artisan db:index-report --connection=pgsql_trivia    # PostgreSQL
 - **Sin uso**: depende del tiempo que lleve el servidor encendido; el comando avisa si lleva menos de 7 días. No borres nada con menos de una semana de tráfico real, ni claves únicas.
 
 Es solo un informe: borrar un índice se hace en una migración revisada aparte.
+
+## 5. Filtros por fecha que usan índice
+
+`whereDate`, `whereYear` y `whereMonth` envuelven la columna en una función y MySQL/PostgreSQL dejan de usar su índice. Usa en su lugar los filtros de `App\Support\Database\DateFilters`, que comparan contra el rango del día o mes: `whereOnDay`, `whereFromDay`, `whereUntilDay`, `whereInMonth`. Dan las mismas filas (hay pruebas de equivalencia). Medido con 1 000 000 de filas: ~165 ms con `whereDate` frente a ~15 ms con rango.
+
+No sirven para agrupar (`GROUP BY DATE(created_at)`): ahí la función es necesaria y lo que importa es acotar antes con un rango.
