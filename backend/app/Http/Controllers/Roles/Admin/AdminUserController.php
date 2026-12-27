@@ -193,11 +193,35 @@ final class AdminUserController extends Controller
         return $this->handleServiceJson(
             function() use ($user) {
                 $password = $this->service->resetPassword($user);
+                // La contraseña anterior ya no vale: se cierran las sesiones del usuario (salvo la propia si se la resetea a sí mismo).
+                app(\App\Services\Security\SessionRevoker::class)->revoke($user->id, (string) $user->id === (string) auth()->id() ? request()->session()->getId() : null);
                 app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::BY_ADMIN_PASSWORD_RESET, null, ['admin_id' => (string) auth()->id()]);
 
                 return ['password' => $password];
             },
         );
+    }
+
+    /**
+     * Restablece la verificación en dos pasos de un usuario que perdió el móvil y los códigos de recuperación.
+     * Desactiva su 2FA y cierra sus sesiones; el usuario debe volver a activarla. Queda registrado quién lo hizo.
+     */
+    public function resetTwoFactor(User $user) : JsonResponse
+    {
+        $this->authorize('edit', AdminUserPolicy::class);
+
+        return $this->handleServiceJson(function() use ($user) {
+            $user->forceFill([
+                'is_two_factor_enabled' => false,
+                'two_factor_secret' => null,
+                'two_factor_recovery_codes' => null,
+                'two_factor_confirmed_at' => null,
+            ])->save();
+            app(\App\Services\Security\SessionRevoker::class)->revoke($user->id, (string) $user->id === (string) auth()->id() ? request()->session()->getId() : null);
+            app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::TWO_FACTOR_RESET_BY_ADMIN, null, ['admin_id' => (string) auth()->id()]);
+
+            return ['message' => 'Verificación en dos pasos restablecida.'];
+        });
     }
 
     /**

@@ -24,6 +24,10 @@ class PasswordController extends Controller
             'password' => Hash::make($validated['password']),
         ]);
 
+        // Una credencial nueva invalida las demás sesiones abiertas (la actual sigue) y queda registrada.
+        app(\App\Services\Security\SessionRevoker::class)->revoke($request->user()->id, $request->session()->getId());
+        app(\App\Services\Security\SecurityEventRecorder::class)->record($request->user(), \App\Models\UserSecurityEvent::PASSWORD_CHANGED, $request);
+
         return back()->with('status', 'password-updated');
     }
 }

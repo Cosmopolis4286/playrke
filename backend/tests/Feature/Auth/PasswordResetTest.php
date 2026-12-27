@@ -24,8 +24,8 @@ class PasswordResetTest extends TestCase
             $response = $this->post('/resetPassword', [
                 'token' => $notification->token,
                 'email' => $user->email,
-                'password' => 'password',
-                'password_confirmation' => 'password',
+                'password' => 'password123',
+                'password_confirmation' => 'password123',
             ]);
 
             // NewPasswordController::store() responde JSON (no redirect) a

@@ -113,7 +113,9 @@ return [
     |
     */
 
-    'lottery' => [2, 100],
+    // Con driver database la purga la hace el comando horario sessions:prune (en lotes); la lotería solo queda para
+    // drivers sin comando equivalente.
+    'lottery' => env('SESSION_DRIVER', 'database') === 'database' ? [0, 100] : [2, 100],
 
     /*
     |--------------------------------------------------------------------------

@@ -15,14 +15,6 @@ final class UserSecurityEvent extends Model
 
     public const BY_ADMIN_PASSWORD_RESET = 'password_reset_by_admin';
     public const IMPERSONATION_STARTED = 'impersonation_started';
-    public const LOGIN_FAILED = 'login_failed';
-    public const LOGIN_SUCCESS = 'login_success';
-    public const LOGOUT = 'logout';
-    public const PASSWORD_CHANGED = 'password_changed';
-    public const PASSWORD_RESET = 'password_reset';
-    public const PIN_CHANGED = 'withdrawal_pin_changed';
-    public const PIN_FAILED = 'withdrawal_pin_failed';
-    public const PIN_SET = 'withdrawal_pin_set';
 
     /** Etiqueta legible de cada evento. */
     public const LABELS = [
@@ -36,7 +28,25 @@ final class UserSecurityEvent extends Model
         self::PIN_CHANGED => 'PIN de retiro cambiado',
         self::PIN_FAILED => 'PIN de retiro incorrecto',
         self::IMPERSONATION_STARTED => 'Un administrador accedió a la cuenta',
+        self::TWO_FACTOR_ENABLED => 'Verificación en dos pasos activada',
+        self::TWO_FACTOR_DISABLED => 'Verificación en dos pasos desactivada',
+        self::TWO_FACTOR_FAILED => 'Código de verificación en dos pasos incorrecto',
+        self::TWO_FACTOR_RECOVERY_USED => 'Se usó un código de recuperación',
+        self::TWO_FACTOR_RESET_BY_ADMIN => 'Un administrador restableció tu verificación en dos pasos',
     ];
+    public const LOGIN_FAILED = 'login_failed';
+    public const LOGIN_SUCCESS = 'login_success';
+    public const LOGOUT = 'logout';
+    public const PASSWORD_CHANGED = 'password_changed';
+    public const PASSWORD_RESET = 'password_reset';
+    public const PIN_CHANGED = 'withdrawal_pin_changed';
+    public const PIN_FAILED = 'withdrawal_pin_failed';
+    public const PIN_SET = 'withdrawal_pin_set';
+    public const TWO_FACTOR_DISABLED = 'two_factor_disabled';
+    public const TWO_FACTOR_ENABLED = 'two_factor_enabled';
+    public const TWO_FACTOR_FAILED = 'two_factor_failed';
+    public const TWO_FACTOR_RECOVERY_USED = 'two_factor_recovery_used';
+    public const TWO_FACTOR_RESET_BY_ADMIN = 'two_factor_reset_by_admin';
 
     public $timestamps = false;
 

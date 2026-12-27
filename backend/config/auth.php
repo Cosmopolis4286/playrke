@@ -88,6 +88,16 @@ return [
     | nuevamente la contraseña. Por defecto 3 horas.
     |
     */
+    // Largo mínimo de contraseña (además de letras y números): Password::defaults() en AppServiceProvider.
+    'password_min_length' => (int) env('AUTH_PASSWORD_MIN_LENGTH', 8),
+
+    // Bloqueo por cuenta (sin IP) tras N fallos en la ventana: ver LoginRequest::accountThrottleKey().
+    'account_max_failures' => (int) env('AUTH_ACCOUNT_MAX_FAILURES', 20),
+    'account_window_seconds' => (int) env('AUTH_ACCOUNT_WINDOW_SECONDS', 900),
+
+    // Roles (prefijos separados por coma) obligados a activar 2FA, p. ej. "superadmin,admin,treasurer". Vacío = opcional.
+    'two_factor_required_prefixes' => env('AUTH_TWO_FACTOR_REQUIRED_PREFIXES', ''),
+
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
     /*

@@ -124,29 +124,8 @@
 
       <hr class="sec-divider">
 
-      <!-- 2FA: el campo is_two_factor_enabled existe en el modelo pero no hay flujo
-           TOTP implementado en backend todavía — se muestra el estado real (siempre
-           desactivado hoy) sin permitir activarlo desde aquí para no simular una
-           protección que no existe. -->
-      <section class="sec-section">
-        <div class="sec-section-head">
-          <div class="sec-icon-wrap sec-icon-wrap--info">
-            <i class="fas fa-mobile-alt" />
-          </div>
-          <div>
-            <h4 class="sec-section-title">
-              Autenticación de Dos Factores
-            </h4>
-            <p class="sec-section-desc">
-              {{ user.is_two_factor_enabled ? 'Tu cuenta tiene 2FA activo.' : 'Próximamente disponible. Añadirá una capa adicional de seguridad a tu cuenta.' }}
-            </p>
-          </div>
-        </div>
-        <span class="status-badge" :class="user.is_two_factor_enabled ? 'status-badge--success' : 'status-badge--muted'">
-          <i :class="['fas me-1', user.is_two_factor_enabled ? 'fa-shield-alt' : 'fa-clock']" />
-          {{ user.is_two_factor_enabled ? '2FA activado' : 'Próximamente' }}
-        </span>
-      </section>
+      <!-- Verificación en dos pasos (TOTP): estado y activación en su propio componente -->
+      <TwoFactorSection />
 
       <hr class="sec-divider">
 
@@ -312,6 +291,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AccountActivityPanel from '@js/Components/Profile/AccountActivityPanel.vue'
+import TwoFactorSection from '@js/Components/Profile/TwoFactorSection.vue'
 import { showToast } from '@js/utils/toastNotify'
 import type { ProfileUser, ProfileSession } from '@js/composables/useProfile'
 

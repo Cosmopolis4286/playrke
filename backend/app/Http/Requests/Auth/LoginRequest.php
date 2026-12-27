@@ -13,6 +13,21 @@ use Illuminate\Validation\ValidationException;
 class LoginRequest extends FormRequest
 {
     /**
+     * Ensure the login request is not rate limited.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    /**
+     * Contador por CUENTA (sin IP): el de login|IP no frena a quien rota IPs probando claves contra una misma cuenta.
+     * Umbral alto (config auth.account_max_failures, 20 en 15 min) para que un tercero no pueda bloquear fácilmente a
+     * la víctima; se limpia con un login correcto.
+     */
+    public function accountThrottleKey() : string
+    {
+        return 'login-account|' . Str::transliterate(Str::lower($this->string('login')));
+    }
+
+    /**
      * Attempt to authenticate the request's credentials.
      *
      * La contraseña se valida ANTES de revelar cualquier cosa sobre el
@@ -24,20 +39,29 @@ class LoginRequest extends FormRequest
      * decide primero; el estado de la cuenta solo se expone al dueño real
      * (quien ya demostró conocer la contraseña correcta).
      *
+     * Devuelve true si faltan el segundo factor (2FA) y aún NO se inició sesión.
+     *
      * @throws \Illuminate\Validation\ValidationException
      */
-    public function authenticate() : void
+    public function authenticate() : bool
     {
         $this->ensureIsNotRateLimited();
 
         $login = $this->input('login');
         $field = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $credentials = [$field => $login, 'password' => $this->input('password')];
 
-        if (! Auth::attempt([$field => $login, 'password' => $this->input('password')], $this->boolean('remember'))) {
+        // Se validan las credenciales SIN iniciar sesión todavía: si la cuenta tiene 2FA, la sesión solo se abre tras
+        // el segundo factor (y así no se emite la cookie "recordarme" ni se rota el remember_token en vano).
+        $provider = Auth::guard()->getProvider();
+        $user = $provider->retrieveByCredentials($credentials);
+
+        if (! $user || ! $provider->validateCredentials($user, $credentials)) {
             RateLimiter::hit($this->throttleKey());
+            RateLimiter::hit($this->accountThrottleKey(), (int) config('auth.account_window_seconds', 900));
 
             // Trazabilidad: el usuario existe (contraseña mala) o no (identificador desconocido).
-            $known = User::where($field, $login)->first();
+            $known = $user ?? User::where($field, $login)->first();
             app(\App\Services\Security\SecurityEventRecorder::class)->record($known, \App\Models\UserSecurityEvent::LOGIN_FAILED, $this, ['reason' => 'bad_credentials'], $known ? null : (string) $login);
 
             throw ValidationException::withMessages([
@@ -46,11 +70,9 @@ class LoginRequest extends FormRequest
         }
 
         /** @var User $user */
-        $user = Auth::user();
-
         if ($user->is_system_account || ! $user->isActive()) {
-            Auth::logout();
             RateLimiter::hit($this->throttleKey());
+            RateLimiter::hit($this->accountThrottleKey(), (int) config('auth.account_window_seconds', 900));
             app(\App\Services\Security\SecurityEventRecorder::class)->record($user, \App\Models\UserSecurityEvent::LOGIN_FAILED, $this, ['reason' => $user->is_system_account ? 'system_account' : 'account_' . strtolower((string) $user->status)]);
 
             $message = match (true) {
@@ -67,6 +89,22 @@ class LoginRequest extends FormRequest
         }
 
         RateLimiter::clear($this->throttleKey());
+        RateLimiter::clear($this->accountThrottleKey());
+
+        if ($user->hasTwoFactorEnabled()) {
+            // Credenciales correctas pero falta el segundo factor: se deja el aviso en la sesión (5 min) y no se inicia sesión.
+            $this->session()->put('two_factor.pending', [
+                'id' => (string) $user->id,
+                'remember' => $this->boolean('remember'),
+                'expires_at' => now()->addMinutes(5)->getTimestamp(),
+            ]);
+
+            return true;
+        }
+
+        Auth::login($user, $this->boolean('remember'));
+
+        return false;
     }
 
     /**
@@ -77,15 +115,21 @@ class LoginRequest extends FormRequest
         return true;
     }
 
-    /**
-     * Ensure the login request is not rate limited.
-     *
-     * @throws \Illuminate\Validation\ValidationException
-     */
     public function ensureIsNotRateLimited() : void
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
+        $accountLimited = RateLimiter::tooManyAttempts($this->accountThrottleKey(), (int) config('auth.account_max_failures', 20));
+
+        if (! $accountLimited && ! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
             return;
+        }
+
+        if ($accountLimited) {
+            event(new Lockout($this));
+            $seconds = RateLimiter::availableIn($this->accountThrottleKey());
+
+            throw ValidationException::withMessages([
+                'login' => trans('auth.throttle', ['seconds' => $seconds, 'minutes' => ceil($seconds / 60)]),
+            ]);
         }
 
         event(new Lockout($this));

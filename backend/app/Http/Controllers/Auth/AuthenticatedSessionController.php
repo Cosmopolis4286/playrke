@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Contracts\AppParameterRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Services\Security\TwoFactorService;
 use App\Services\User\LoginStreakService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,9 +62,50 @@ class AuthenticatedSessionController extends Controller
      */
     public function store(LoginRequest $request) : JsonResponse
     {
-        // Autenticar al usuario
-        $request->authenticate();
+        // Autenticar al usuario. true = credenciales correctas pero falta el código de 2FA (aún sin sesión).
+        if ($request->authenticate()) {
+            return response()->json(['success' => false, 'two_factor_required' => true]);
+        }
 
+        return $this->completeLogin($request);
+    }
+
+    /**
+     * POST /two-factor-challenge — segundo paso del login para cuentas con 2FA: código TOTP o de recuperación.
+     * Solo vale si el paso 1 (usuario + contraseña) se completó en esta misma sesión hace menos de 5 minutos.
+     */
+    public function twoFactorChallenge(Request $request, TwoFactorService $twoFactor) : JsonResponse
+    {
+        $request->validate(['code' => ['required', 'string', 'max:32']]);
+
+        $pending = $request->session()->get('two_factor.pending');
+        $user = is_array($pending) && ($pending['expires_at'] ?? 0) >= time() ? \App\Models\User::find($pending['id']) : null;
+
+        if (! $user || ! $user->hasTwoFactorEnabled()) {
+            $request->session()->forget('two_factor.pending');
+
+            return response()->json(['success' => false, 'message' => 'La verificación expiró. Inicia sesión de nuevo.', 'restart' => true], 422);
+        }
+
+        if ($twoFactor->tooManyAttempts($user)) {
+            $request->session()->forget('two_factor.pending');
+
+            return response()->json(['success' => false, 'message' => 'Demasiados intentos. Espera unos minutos e inicia sesión de nuevo.', 'restart' => true], 429);
+        }
+
+        if (! $twoFactor->verify($user, (string) $request->input('code'))) {
+            return response()->json(['success' => false, 'message' => 'El código no es válido.'], 422);
+        }
+
+        $request->session()->forget('two_factor.pending');
+        Auth::login($user, (bool) ($pending['remember'] ?? false));
+
+        return $this->completeLogin($request);
+    }
+
+    /** Lo común a todo inicio de sesión ya autenticado (con o sin 2FA). */
+    private function completeLogin(Request $request) : JsonResponse
+    {
         // Regenerar la sesión para evitar ataques de fijación de sesión
         $request->session()->regenerate();
 
