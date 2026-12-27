@@ -461,14 +461,17 @@ class RoomMetricsService implements RoomMetricsInterface
                     ->first();
 
                 if ($existing) {
-                    $existing->increment('sale_amount', $saleAmountLocal);
-                    $existing->increment('rke_commission', $finalRkeLocal);
-                    $existing->increment('room_commission', $creatorCommissionLocal);
-                    $existing->increment('seller_commission', $sellerCommissionLocal);
-                    $existing->increment('subsidiary_commission', $subsidiaryCommissionLocal);
-                    $existing->increment('commerce_commission', $commerceCommissionLocal);
-                    $existing->increment('jackpot_contribution', $jackpotContributionLocal);
-                    $existing->increment('prize_pool_amount', $finalPrizeLocal);
+                    // Una sola sentencia atómica (antes 8 UPDATE seguidos sobre la misma fila, dentro de la transacción de la compra).
+                    BingoCreatorSale::whereKey($existing->getKey())->incrementEach([
+                        'sale_amount' => $saleAmountLocal,
+                        'rke_commission' => $finalRkeLocal,
+                        'room_commission' => $creatorCommissionLocal,
+                        'seller_commission' => $sellerCommissionLocal,
+                        'subsidiary_commission' => $subsidiaryCommissionLocal,
+                        'commerce_commission' => $commerceCommissionLocal,
+                        'jackpot_contribution' => $jackpotContributionLocal,
+                        'prize_pool_amount' => $finalPrizeLocal,
+                    ]);
                 } else {
                     BingoCreatorSale::create([
                         'room_id' => $room->id,

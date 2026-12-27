@@ -162,26 +162,37 @@ final class TriviaReportController extends Controller
     {
         $pgsql = DB::connection('pgsql_trivia');
 
+        // Un solo recorrido por tabla (agregados FILTER) en vez de uno por cifra: antes eran ~20 consultas, cada una
+        // leyendo la tabla entera (la de participantes, cinco veces).
+
         // ── Salas ────────────────────────────────────────────────────────────
+        $rooms = TriviaRoom::query()->selectRaw(
+            "COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'waiting') AS waiting, COUNT(*) FILTER (WHERE status = 'playing') AS playing, "
+            . "COUNT(*) FILTER (WHERE status = 'closed') AS finished, COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled",
+        )->toBase()->first();
         $roomStats = [
-            'total' => TriviaRoom::count(),
-            'waiting' => TriviaRoom::where('status', 'waiting')->count(),
-            'playing' => TriviaRoom::where('status', 'playing')->count(),
-            'finished' => TriviaRoom::where('status', 'closed')->count(),
-            'cancelled' => TriviaRoom::where('status', 'cancelled')->count(),
+            'total' => (int) $rooms->total,
+            'waiting' => (int) $rooms->waiting,
+            'playing' => (int) $rooms->playing,
+            'finished' => (int) $rooms->finished,
+            'cancelled' => (int) $rooms->cancelled,
         ];
 
         // ── Juegos ───────────────────────────────────────────────────────────
+        $games = $pgsql->table('trivia_games')->whereNull('deleted_at')->selectRaw(
+            "COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'finished') AS finished, COUNT(*) FILTER (WHERE status = 'playing') AS playing",
+        )->first();
         $gameStats = [
-            'total' => $pgsql->table('trivia_games')->whereNull('deleted_at')->count(),
-            'finished' => $pgsql->table('trivia_games')->where('status', 'finished')->whereNull('deleted_at')->count(),
-            'playing' => $pgsql->table('trivia_games')->where('status', 'playing')->whereNull('deleted_at')->count(),
+            'total' => (int) $games->total,
+            'finished' => (int) $games->finished,
+            'playing' => (int) $games->playing,
         ];
 
         // ── Preguntas ────────────────────────────────────────────────────────
+        $questions = TriviaQuestion::query()->selectRaw('COUNT(*) AS total, COUNT(*) FILTER (WHERE is_active) AS active')->toBase()->first();
         $questionStats = [
-            'total' => TriviaQuestion::count(),
-            'active' => TriviaQuestion::where('is_active', true)->count(),
+            'total' => (int) $questions->total,
+            'active' => (int) $questions->active,
             'by_difficulty' => TriviaQuestion::selectRaw('difficulty, COUNT(*) as total')
                 ->groupBy('difficulty')
                 ->pluck('total', 'difficulty'),
@@ -194,12 +205,16 @@ final class TriviaReportController extends Controller
         ];
 
         // ── Participantes ────────────────────────────────────────────────────
+        $participants = $pgsql->table('trivia_participants')->whereNull('deleted_at')->selectRaw(
+            "COUNT(*) AS total, COUNT(DISTINCT user_id) AS unique_users, COUNT(*) FILTER (WHERE status = 'winner') AS winners, "
+            . "COUNT(*) FILTER (WHERE status = 'abandoned') AS abandoned, COALESCE(SUM(prize_won), 0) AS total_prizes",
+        )->first();
         $participantStats = [
-            'total' => $pgsql->table('trivia_participants')->whereNull('deleted_at')->count(),
-            'unique_users' => $pgsql->table('trivia_participants')->whereNull('deleted_at')->distinct()->count('user_id'),
-            'winners' => $pgsql->table('trivia_participants')->where('status', 'winner')->whereNull('deleted_at')->count(),
-            'abandoned' => $pgsql->table('trivia_participants')->where('status', 'abandoned')->whereNull('deleted_at')->count(),
-            'total_prizes' => (float) $pgsql->table('trivia_participants')->whereNull('deleted_at')->sum('prize_won'),
+            'total' => (int) $participants->total,
+            'unique_users' => (int) $participants->unique_users,
+            'winners' => (int) $participants->winners,
+            'abandoned' => (int) $participants->abandoned,
+            'total_prizes' => (float) $participants->total_prizes,
         ];
 
         // ── Scores (top 10 jugadores por puntuación total) ───────────────────
@@ -221,17 +236,14 @@ final class TriviaReportController extends Controller
             ->limit(6)
             ->get();
 
-        // ── Tiempo promedio de respuesta (desde trivia_scores) ───────────────
-        $avgResponseMs = (int) $pgsql->table('trivia_scores')
-            ->whereNull('deleted_at')
-            ->where('average_response_time_ms', '>', 0)
-            ->avg('average_response_time_ms');
-
-        // ── Tasa de aciertos global ──────────────────────────────────────────
-        $totalCorrect = (int) $pgsql->table('trivia_scores')->whereNull('deleted_at')->sum('correct_answers');
-        $totalAnswers = (int) $pgsql->table('trivia_scores')->whereNull('deleted_at')
-            ->selectRaw('SUM(correct_answers + wrong_answers) as t')
-            ->value('t');
+        // ── Tiempo promedio de respuesta y tasa de aciertos (desde trivia_scores, un solo recorrido) ──
+        $scoreTotals = $pgsql->table('trivia_scores')->whereNull('deleted_at')->selectRaw(
+            'AVG(average_response_time_ms) FILTER (WHERE average_response_time_ms > 0) AS avg_ms, '
+            . 'COALESCE(SUM(correct_answers), 0) AS correct, COALESCE(SUM(correct_answers + wrong_answers), 0) AS answers',
+        )->first();
+        $avgResponseMs = (int) $scoreTotals->avg_ms;
+        $totalCorrect = (int) $scoreTotals->correct;
+        $totalAnswers = (int) $scoreTotals->answers;
         $accuracyRate = $totalAnswers > 0 ? round(($totalCorrect / $totalAnswers) * 100, 1) : 0;
 
         return [

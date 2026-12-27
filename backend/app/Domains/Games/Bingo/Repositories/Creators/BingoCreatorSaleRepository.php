@@ -459,11 +459,15 @@ class BingoCreatorSaleRepository extends BaseRepository implements BingoCreatorS
         );
 
         if (! $sale->wasRecentlyCreated && $amount > 0) {
-            $sale->increment('sale_amount', $amount);
-            $sale->increment('rke_commission', $rkeCommission);
-            $sale->increment('room_commission', $roomCommission);
-            $sale->increment('seller_commission', $sellerCommission);
-            $sale->increment('prize_pool_amount', $prizePool);
+            // Una sola sentencia atómica en vez de cinco UPDATE seguidos.
+            $this->model->newQuery()->whereKey($sale->getKey())->incrementEach([
+                'sale_amount' => $amount,
+                'rke_commission' => $rkeCommission,
+                'room_commission' => $roomCommission,
+                'seller_commission' => $sellerCommission,
+                'prize_pool_amount' => $prizePool,
+            ]);
+            $sale->refresh();
         }
 
         return $sale;

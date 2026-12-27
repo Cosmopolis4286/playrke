@@ -46,6 +46,36 @@ class TriviaCachedReportsTest extends TestCase
     }
 
     #[Test]
+    public function the_global_stats_add_up_the_same_in_one_pass_per_table() : void
+    {
+        config(['trivia.reports.cache_seconds' => 0]);
+        $viewer = User::factory()->create();
+        $rooms = [];
+        foreach (['waiting', 'waiting', 'playing', 'closed', 'cancelled'] as $status) {
+            $rooms[] = TriviaRoom::create(['code' => strtoupper(Str::random(8)), 'title' => 'S', 'host_id' => '1', 'status' => $status, 'max_players' => 10, 'question_count' => 2, 'time_per_question' => 30]);
+        }
+        TriviaQuestion::create(['question_text' => 'A', 'options' => ['A', 'B'], 'correct_option_index' => 0, 'time_limit_seconds' => 15, 'is_active' => true, 'difficulty' => 'easy']);
+        TriviaQuestion::create(['question_text' => 'B', 'options' => ['A', 'B'], 'correct_option_index' => 0, 'time_limit_seconds' => 15, 'is_active' => false, 'difficulty' => 'hard']);
+        $this->score(User::factory()->create(), 300);
+        $pg = \Illuminate\Support\Facades\DB::connection('pgsql_trivia');
+        $u1 = (string) User::factory()->create()->id;
+        $u2 = (string) User::factory()->create()->id;
+        foreach ([[$u1, 'winner', 50], [$u1, 'abandoned', 0], [$u2, 'registered', 0]] as $i => [$user, $status, $prize]) {
+            $pg->table('trivia_participants')->insert([
+                'id' => (string) (910000000000000000 + $i), 'room_id' => (string) $rooms[$i]->id, 'user_id' => $user, 'status' => $status,
+                'prize_won' => $prize, 'registered_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $this->actingAs($viewer)->get('/trivia/stats')->assertOk()->assertInertia(fn ($p) => $p
+            ->where('roomStats.total', 6)->where('roomStats.waiting', 2)->where('roomStats.playing', 1)->where('roomStats.finished', 2)->where('roomStats.cancelled', 1)
+            ->where('gameStats.total', 1)->where('gameStats.finished', 1)->where('gameStats.playing', 0)
+            ->where('questionStats.total', 2)->where('questionStats.active', 1)
+            ->where('participantStats.total', 3)->where('participantStats.unique_users', 2)->where('participantStats.winners', 1)->where('participantStats.abandoned', 1)->where('participantStats.total_prizes', 50)
+            ->where('accuracyRate', 100));
+    }
+
+    #[Test]
     public function the_global_stats_are_cached_too() : void
     {
         config(['trivia.reports.cache_seconds' => 60]);

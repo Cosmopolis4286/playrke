@@ -174,3 +174,11 @@ La ronda activa se comparte `BINGO_DRAW_STATE_ROUND_CACHE_SECONDS` (2 s) entre l
 ### Reintento de premios
 
 `bingo:retry-failed-prize-payouts` obtiene intentos fallidos y último fallo de cada lote de 50 premios con **una** consulta agrupada (antes eran 2 por premio).
+
+## Auditoría de consultas (rendimiento)
+
+Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento por ruta con las pruebas) y los crons con 30 000 salas:
+
+- **Sin N+1** en ninguna ruta de juego; las rutas calientes son magras (respuesta de Stop ~6 consultas, de Trivia ~5, compra de Bingo ~45 de las que la mayoría son escrituras necesarias).
+- **Crons de Bingo por minuto** (`start-pending-draws`, `check:expired-bingo-rooms`, capacidad): ~1,5 ms con 30 000 salas; los índices (`status_id`, `unix_date`) los cubren. No hacen falta cambios.
+- **Venta de cartones:** al acumular la venta del creador (`RoomMetricsService`), ocho `UPDATE` seguidos sobre la misma fila (dentro de la transacción de la compra) pasaron a **una sola sentencia atómica** (`incrementEach`); igual en `BingoCreatorSaleRepository::updateOrCreateSale` (5 → 1). Menos viajes a la base y menos tiempo con la fila bloqueada.
