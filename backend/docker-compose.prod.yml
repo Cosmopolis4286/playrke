@@ -126,7 +126,13 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD}
     # El buffer pool es la palanca de rendimiento nº 1 de MySQL (datos e indices en RAM). El valor por defecto de MySQL
     # (128M) es el que ya se usaba; con RAM de sobra subelo en .env.prod (regla: 50-70 % de la RAM que le dejes a MySQL).
-    command: ["--innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-128M}"]
+    # Registro de consultas lentas (archivo slow.log en el volumen de datos; verlo con `mysqldumpslow`, ver docs/operations/BASE_DE_DATOS.md).
+    # long_query_time en segundos. performance_schema queda activo (por defecto) para `php artisan db:index-report`.
+    command:
+      - "--innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-128M}"
+      - "--slow-query-log=ON"
+      - "--slow-query-log-file=/var/lib/mysql/slow.log"
+      - "--long-query-time=${MYSQL_LONG_QUERY_TIME:-0.5}"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -149,7 +155,16 @@ services:
       POSTGRES_USER: ${DB_TRIVIA_USERNAME}
       POSTGRES_PASSWORD: ${DB_TRIVIA_PASSWORD}
     # shared_buffers: cache de PostgreSQL. 128MB es su valor por defecto (el que ya se usaba); regla: ~25 % de la RAM.
-    command: ["postgres", "-c", "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"]
+    # log_min_duration_statement (ms): las sentencias lentas salen en `docker logs playrke_postgres`.
+    # pg_stat_statements: estadística por consulta; tras desplegar, una sola vez: CREATE EXTENSION pg_stat_statements; (ver docs/operations/BASE_DE_DATOS.md).
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"
+      - "-c"
+      - "log_min_duration_statement=${POSTGRES_LOG_MIN_DURATION_MS:-500}"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
