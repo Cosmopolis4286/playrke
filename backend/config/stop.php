@@ -151,6 +151,18 @@ return [
         'listed' => (int) env('STOP_SPECTATE_LISTED', 12),
     ],
 
+    // Señales de posible trampa (StopIntegrityService): indicios para revisar con `stop:signals`; nunca sancionan.
+    'integrity' => [
+        'enabled' => filter_var(env('STOP_INTEGRITY_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        // Completar todas las casillas en menos de estos segundos desde el inicio de la ronda no es humano...
+        'instant_seconds' => (float) env('STOP_INTEGRITY_INSTANT_SECONDS', 3),
+        // ...y solo cuenta en rondas con al menos estas categorías, repetido en al menos estas rondas de la partida.
+        'instant_min_categories' => (int) env('STOP_INTEGRITY_INSTANT_MIN_CATEGORIES', 3),
+        'instant_min_rounds' => (int) env('STOP_INTEGRITY_INSTANT_MIN_ROUNDS', 2),
+        // Palabras que solo dos jugadores (de 3 o más) escribieron, para marcar la pareja.
+        'shared_min' => (int) env('STOP_INTEGRITY_SHARED_MIN', 4),
+    ],
+
     // Estadísticas y ranking por jugador (tabla stop_player_stats, se conserva aunque la retención borre las partidas).
     'stats' => [
         // Partidas jugadas mínimas para aparecer en el ranking: evita que quien jugó una sola vez y ganó quede primero.
