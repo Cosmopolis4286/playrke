@@ -5,8 +5,11 @@ namespace App\Services\Roles\Admin;
 use App\Models\KycDocument;
 use App\Models\User;
 use App\Services\KycService;
+use App\Support\ShortCache;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\LazyCollection;
+use Throwable;
 
 /**
  * Capa admin sobre KycService: cola de revisión (listado/detalle/stats/
@@ -17,11 +20,30 @@ use Illuminate\Support\LazyCollection;
  */
 final class AdminKycService
 {
+    public const STATS_CACHE_KEY = 'kyc:admin-stats';
+
     private const PAGE_SIZE = 20;
 
     public function __construct(
         private readonly KycService $kycService,
     ) {
+    }
+
+    /** Últimos accesos a un documento: quién y cuándo (para el detalle). */
+    public function accessLog(KycDocument $document) : array
+    {
+        return DB::table('kyc_access_logs as l')
+            ->leftJoin('users as u', 'u.id', '=', 'l.user_id')
+            ->where('l.kyc_document_id', $document->id)
+            ->orderByDesc('l.created_at')
+            ->limit(30)
+            ->get(['l.action', 'l.ip_address', 'l.created_at', 'u.username'])
+            ->map(fn ($r) => [
+                'action' => $r->action,
+                'username' => $r->username,
+                'ip_address' => $r->ip_address,
+                'created_at' => \Illuminate\Support\Carbon::parse($r->created_at)->format('d/m/Y H:i:s'),
+            ])->all();
     }
 
     public function approve(KycDocument $document) : void
@@ -51,7 +73,7 @@ final class AdminKycService
 
         return [
             'columns' => $this->columns(),
-            'rows' => $paginator->getCollection()->map(fn (KycDocument $d) => $this->toRow($d))->values(),
+            'rows' => $this->rowsWithSharedFlag($paginator->getCollection()),
             'total' => $paginator->total(),
             'per_page' => $paginator->perPage(),
             'current_page' => $paginator->currentPage(),
@@ -59,9 +81,45 @@ final class AdminKycService
         ];
     }
 
+    /** Registra que el usuario abrió un documento (o exportó el CSV, con $document null). */
+    public function logAccess(?KycDocument $document, string $action) : void
+    {
+        try {
+            DB::table('kyc_access_logs')->insert([
+                'kyc_document_id' => $document?->id,
+                'user_id' => Auth::id(),
+                'action' => $action,
+                'ip_address' => request()->ip(),
+                'created_at' => now(),
+            ]);
+        } catch (Throwable $e) {
+            // El registro nunca debe impedir que el revisor trabaje; queda en el log de la app.
+            \Illuminate\Support\Facades\Log::warning('[KYC] No se pudo registrar el acceso', ['error' => $e->getMessage()]);
+        }
+    }
+
     public function reject(KycDocument $document, string $reason, ?string $code = null) : void
     {
         $this->kycService->reject($document, Auth::user(), $reason, $code);
+    }
+
+    /** Otras cuentas que enviaron el mismo documento (misma huella de tipo + número). */
+    public function sharedDocumentAccounts(KycDocument $document) : array
+    {
+        if (! $document->document_number_hash) {
+            return [];
+        }
+
+        return DB::table('kyc_documents as d')
+            ->join('users as u', 'u.id', '=', 'd.user_id')
+            ->where('d.document_number_hash', $document->document_number_hash)
+            ->where('d.user_id', '!=', $document->user_id)
+            ->where('d.status', '!=', KycDocument::STATUS_SUPERSEDED)
+            ->distinct()
+            ->limit(10)
+            ->get(['u.id', 'u.username', 'u.kyc_status'])
+            ->map(fn ($r) => ['id' => (string) $r->id, 'username' => $r->username, 'kyc_status' => $r->kyc_status])
+            ->all();
     }
 
     public function show(KycDocument $document) : array
@@ -89,6 +147,7 @@ final class AdminKycService
                 'kyc_status' => $document->user->kyc_status,
             ],
             'history' => $this->historyFor($document),
+            'shared_document_accounts' => $this->sharedDocumentAccounts($document),
         ];
     }
 
@@ -99,22 +158,30 @@ final class AdminKycService
      */
     public function stats() : array
     {
-        $today = now()->startOfDay();
+        // Una sola pasada (antes 5 conteos sobre toda la tabla) y con caché corta; se invalida al enviar o resolver.
+        return ShortCache::remember(self::STATS_CACHE_KEY, (int) config('kyc.stats_cache_seconds', 30), function() {
+            $today = now()->startOfDay();
+            $row = DB::table('kyc_documents')->selectRaw(
+                "COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending, "
+                . "COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) AS approved, "
+                . "COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected, "
+                . "COALESCE(SUM(CASE WHEN status = 'approved' AND reviewed_at >= ? THEN 1 ELSE 0 END), 0) AS approved_today, "
+                . "COALESCE(SUM(CASE WHEN status = 'rejected' AND reviewed_at >= ? THEN 1 ELSE 0 END), 0) AS rejected_today",
+                [$today, $today],
+            )->first();
 
-        $reviewedTotal = KycDocument::whereIn('status', [KycDocument::STATUS_APPROVED, KycDocument::STATUS_REJECTED])->count();
-        $rejectedTotal = KycDocument::where('status', KycDocument::STATUS_REJECTED)->count();
+            $reviewed = (int) $row->approved + (int) $row->rejected;
 
-        return [
-            'pending' => KycDocument::where('status', KycDocument::STATUS_PENDING)->count(),
-            'approved_today' => KycDocument::where('status', KycDocument::STATUS_APPROVED)->where('reviewed_at', '>=', $today)->count(),
-            'rejected_today' => KycDocument::where('status', KycDocument::STATUS_REJECTED)->where('reviewed_at', '>=', $today)->count(),
-            'rejection_rate' => $reviewedTotal > 0 ? round(($rejectedTotal / $reviewedTotal) * 100, 1) : 0.0,
-        ];
+            return [
+                'pending' => (int) $row->pending,
+                'approved_today' => (int) $row->approved_today,
+                'rejected_today' => (int) $row->rejected_today,
+                // Los reemplazados (superseded) no son rechazos: no entran en la tasa.
+                'rejection_rate' => $reviewed > 0 ? round(((int) $row->rejected / $reviewed) * 100, 1) : 0.0,
+            ];
+        });
     }
 
-    /**
-     * @return \Illuminate\Database\Eloquent\Builder<KycDocument>
-     */
     private function buildFilteredQuery(array $filters = [])
     {
         $status = $filters['status'] ?? KycDocument::STATUS_PENDING;
@@ -182,6 +249,26 @@ final class AdminKycService
         }
 
         return trim("{$reviewer->first_name} {$reviewer->last_name}") ?: $reviewer->username;
+    }
+
+    /**
+     * Filas de la página con la marca "documento compartido con otra cuenta": una sola consulta agrupada por huella
+     * para toda la página (no una por fila).
+     */
+    private function rowsWithSharedFlag($documents) : \Illuminate\Support\Collection
+    {
+        $hashes = $documents->pluck('document_number_hash')->filter()->unique()->values();
+        $shared = $hashes->isEmpty() ? collect() : DB::table('kyc_documents')
+            ->whereIn('document_number_hash', $hashes->all())
+            ->where('status', '!=', KycDocument::STATUS_SUPERSEDED)
+            ->groupBy('document_number_hash')
+            ->havingRaw('COUNT(DISTINCT user_id) > 1')
+            ->pluck('document_number_hash')
+            ->flip();
+
+        return $documents->map(fn (KycDocument $d) => $this->toRow($d) + [
+            'shared_document' => $d->document_number_hash !== null && $shared->has($d->document_number_hash),
+        ])->values();
     }
 
     private function toRow(KycDocument $document) : array

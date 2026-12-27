@@ -24,6 +24,8 @@ class KycDocument extends Model
 
     public const STATUS_PENDING = 'pending';
     public const STATUS_REJECTED = 'rejected';
+    /** Solicitud pendiente que el jugador reemplazó con un envío nuevo: no cuenta como rechazo en las métricas. */
+    public const STATUS_SUPERSEDED = 'superseded';
     public $incrementing = false;
 
     protected $casts = [
@@ -31,12 +33,17 @@ class KycDocument extends Model
         'id' => 'string',
         'user_id' => 'string',
         'reviewed_by' => 'string',
+        // Dato personal sensible: cifrado en base de datos (la búsqueda de duplicados usa document_number_hash).
+        'document_number' => \App\Casts\TolerantEncrypted::class,
+        'files_purged_at' => 'datetime',
     ];
 
     protected $fillable = [
         'user_id',
         'document_type',
         'document_number',
+        'document_number_hash',
+        'files_purged_at',
         'front_path',
         'back_path',
         'selfie_path',
@@ -49,6 +56,17 @@ class KycDocument extends Model
     protected $keyType = 'string';
 
     protected $table = 'kyc_documents';
+
+    /**
+     * Huella (HMAC con la clave de la app) del documento normalizado, para detectar el mismo documento en varias
+     * cuentas sin guardar ni indexar el número en claro. Null si no hay número.
+     */
+    public static function numberHash(string $type, ?string $number) : ?string
+    {
+        $normalized = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $number));
+
+        return $normalized === '' ? null : hash_hmac('sha256', strtolower($type) . ':' . $normalized, (string) config('app.key'));
+    }
 
     public function user() : BelongsTo
     {

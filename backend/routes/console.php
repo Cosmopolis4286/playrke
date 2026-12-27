@@ -81,6 +81,7 @@ schedule_dynamic('permissions:notify-expiring-specific-grants', fn (Event $e) =>
 schedule_dynamic('suspensions:expire-temporary', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('trivia:cancel-stale-rooms', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('kyc:notify-pending', fn (Event $e) => $e->dailyAt('08:00'));
+schedule_dynamic('kyc:prune', fn (Event $e) => $e->dailyAt('03:30'));
 schedule_dynamic('notifications:rollup-stats', fn (Event $e) => $e->dailyAt('00:10'));
 schedule_dynamic('metrics:snapshot-user-activity', fn (Event $e) => $e->dailyAt('00:20'));
 schedule_dynamic('wallet:snapshot-balances', fn (Event $e) => $e->dailyAt('00:05'));

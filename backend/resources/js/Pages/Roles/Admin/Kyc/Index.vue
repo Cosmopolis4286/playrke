@@ -160,13 +160,15 @@ async function handleReject(): Promise<void> {
 const statusBadgeClass: Record<string, string> = {
   pending: 'badge bg-warning text-dark',
   approved: 'badge bg-success',
-  rejected: 'badge bg-danger'
+  rejected: 'badge bg-danger',
+  superseded: 'badge bg-secondary'
 }
 
 const statusLabel: Record<string, string> = {
   pending: 'Pendiente',
   approved: 'Aprobado',
-  rejected: 'Rechazado'
+  rejected: 'Rechazado',
+  superseded: 'Reemplazado'
 }
 
 const kycLevelLabel: Record<number, string> = {
@@ -262,6 +264,9 @@ function closeLightbox(): void {
         </div>
         <div class="text-muted small">
           @{{ row.player_username }}
+          <span v-if="row.shared_document" class="badge bg-warning text-dark ms-1" title="Mismo documento en otra cuenta">
+            <i class="fas fa-triangle-exclamation" /> doc. compartido
+          </span>
         </div>
       </div>
     </template>
@@ -342,6 +347,13 @@ function closeLightbox(): void {
           <small class="text-muted d-block">Motivo de rechazo</small>
           <span class="text-danger">{{ detail.rejection_reason }}</span>
         </div>
+      </div>
+
+      <!-- Alerta antifraude: el mismo documento en otras cuentas -->
+      <div v-if="detail.shared_document_accounts?.length" class="alert alert-warning py-2 mb-3">
+        <i class="fas fa-triangle-exclamation me-2" />
+        Este documento también fue enviado por:
+        <b>{{ detail.shared_document_accounts.map(a => `${a.username} (${a.kyc_status})`).join(', ') }}</b>
       </div>
 
       <!-- Alerta de contexto: historial de envíos previos del mismo jugador -->

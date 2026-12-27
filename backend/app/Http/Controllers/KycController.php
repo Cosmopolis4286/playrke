@@ -17,35 +17,6 @@ class KycController extends Controller
     }
 
     /** POST /kyc/{document}/approve  (admin) */
-    public function approve(Request $request, KycDocument $document) : JsonResponse
-    {
-        try {
-            $this->kycService->approve($document, $request->user());
-
-            return response()->json(['success' => true, 'message' => 'Documento aprobado.']);
-        } catch (Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
-        }
-    }
-
-    /** POST /kyc/{document}/reject  (admin) */
-    public function reject(Request $request, KycDocument $document) : JsonResponse
-    {
-        $request->validate([
-            'reason' => ['required', 'string', 'max:500'],
-            'reason_code' => ['nullable', 'string', 'in:' . implode(',', array_keys(\App\Models\KycDocument::REJECTION_CODES))],
-        ]);
-
-        try {
-            $this->kycService->reject($document, $request->user(), $request->input('reason'), $request->input('reason_code'));
-
-            return response()->json(['success' => true, 'message' => 'Documento rechazado.']);
-        } catch (Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
-        }
-    }
-
-    /** GET /kyc/status */
     public function status(Request $request) : JsonResponse
     {
         return response()->json([

@@ -29,9 +29,25 @@ final class KycAdminController extends Controller
 {
     private const ALLOWED_IMAGE_TYPES = ['front', 'back', 'selfie'];
 
+    /** Neutraliza fórmulas de Excel (=, +, -, @) al inicio de una celda del CSV. */
+    public static function csvSafe(mixed $value) : mixed
+    {
+        return is_string($value) && $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $value : $value;
+    }
+
     public function __construct(
         private readonly AdminKycService $service,
     ) {
+    }
+
+    /** GET admin/kyc/{document}/access-log — quién abrió este documento y cuándo. */
+    public function accessLog(KycDocument $document) : JsonResponse
+    {
+        $this->authorize('view', KycPolicy::class);
+
+        return $this->handleServiceJson(
+            fn () => ['data' => $this->service->accessLog($document)],
+        );
     }
 
     public function approve(KycDocument $document) : JsonResponse
@@ -52,7 +68,9 @@ final class KycAdminController extends Controller
      */
     public function export(Request $request) : StreamedResponse
     {
-        $this->authorize('viewAny', KycPolicy::class);
+        // El CSV lleva el número de documento de todos: solo quien puede decidir (kyc.manage), y queda registrado.
+        $this->authorize('manage', KycPolicy::class);
+        $this->service->logAccess(null, 'export');
 
         $filters = $request->only(['status', 'document_type', 'search']);
 
@@ -61,7 +79,7 @@ final class KycAdminController extends Controller
             fputcsv($handle, ['Jugador', 'Username', 'Email', 'Tipo documento', 'Número documento', 'Estado', 'Enviado', 'Revisado']);
 
             foreach ($this->service->exportForCsv($filters) as $document) {
-                fputcsv($handle, [
+                fputcsv($handle, array_map([self::class, 'csvSafe'], [
                     trim("{$document->user?->first_name} {$document->user?->last_name}"),
                     $document->user?->username,
                     $document->user?->email,
@@ -70,7 +88,7 @@ final class KycAdminController extends Controller
                     $document->status,
                     $document->created_at?->format('Y-m-d H:i:s'),
                     $document->reviewed_at?->format('Y-m-d H:i:s'),
-                ]);
+                ]));
             }
 
             fclose($handle);
@@ -116,7 +134,13 @@ final class KycAdminController extends Controller
 
         abort_unless(is_file($path), 404);
 
-        return response()->file($path);
+        $this->service->logAccess($document, $type);
+
+        // Documentos de identidad: nada de caché en el navegador ni en proxies intermedios.
+        return response()->file($path, [
+            'Cache-Control' => 'no-store, private',
+            'Content-Disposition' => 'inline',
+        ]);
     }
 
     public function index(Request $request) : Response
@@ -152,6 +176,7 @@ final class KycAdminController extends Controller
     public function show(KycDocument $document) : JsonResponse
     {
         $this->authorize('view', KycPolicy::class);
+        $this->service->logAccess($document, 'view');
 
         return $this->handleServiceJson(
             fn () => ['data' => $this->service->show($document)],
