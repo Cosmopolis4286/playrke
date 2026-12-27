@@ -9,6 +9,8 @@ export interface KycDocumentRow {
     readonly player_username: string
     readonly player_email: string
     readonly submitted_at: string | null
+    /** El mismo documento aparece en otra cuenta (posible multicuenta). */
+    readonly shared_document?: boolean
 }
 
 export interface KycTableData {
@@ -50,6 +52,14 @@ export interface KycDocumentDetail {
         kyc_status: string
     }
     readonly history: KycHistoryEntry[]
+    readonly shared_document_accounts?: { id: string; username: string; kyc_status: string }[]
+}
+
+export interface KycAccessEntry {
+    readonly action: string
+    readonly username: string | null
+    readonly ip_address: string | null
+    readonly created_at: string
 }
 
 export interface KycStats {

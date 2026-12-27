@@ -12,8 +12,5 @@ Route::middleware('auth')->prefix('kyc')->group(function() {
     Route::post('submit', [KycController::class, 'submit'])->middleware('throttle:10,1')->name('kyc.submit');
 });
 
-// Rutas de administración
-Route::middleware(['auth', 'multiPermission:kyc.manage'])->prefix('kyc')->group(function() {
-    Route::post('{document}/approve', [KycController::class, 'approve'])->name('kyc.approve');
-    Route::post('{document}/reject', [KycController::class, 'reject'])->name('kyc.reject');
-});
+// La aprobación/rechazo vive solo en admin/kyc/{document}/approve|reject (routes/modules/admin.php): había una copia
+// aquí sin límite de frecuencia que devolvía mensajes de excepción internos al cliente.

@@ -469,6 +469,7 @@ Route::middleware('auth')->group(function() {
         'export' => ['method' => 'get', 'uri' => 'export',          'action' => 'export'],
         'show' => ['method' => 'get', 'uri' => '{document}/show',  'action' => 'show'],
         'image' => ['method' => 'get', 'uri' => '{document}/image/{type}', 'action' => 'image'],
+        'accessLog' => ['method' => 'get', 'uri' => '{document}/access-log', 'action' => 'accessLog'],
     ], 'document');
 
     Route::middleware(['auth', 'multiPermission:kyc.manage', 'throttle:30,1'])

@@ -15,6 +15,8 @@ final class UserSecurityEvent extends Model
 
     public const BY_ADMIN_PASSWORD_RESET = 'password_reset_by_admin';
     public const IMPERSONATION_STARTED = 'impersonation_started';
+    public const KYC_APPROVED = 'kyc_approved';
+    public const KYC_REJECTED = 'kyc_rejected';
 
     /** Etiqueta legible de cada evento. */
     public const LABELS = [
@@ -28,6 +30,8 @@ final class UserSecurityEvent extends Model
         self::PIN_CHANGED => 'PIN de retiro cambiado',
         self::PIN_FAILED => 'PIN de retiro incorrecto',
         self::IMPERSONATION_STARTED => 'Un administrador accedió a la cuenta',
+        self::KYC_APPROVED => 'Verificación de identidad aprobada',
+        self::KYC_REJECTED => 'Verificación de identidad rechazada',
         self::TWO_FACTOR_ENABLED => 'Verificación en dos pasos activada',
         self::TWO_FACTOR_DISABLED => 'Verificación en dos pasos desactivada',
         self::TWO_FACTOR_FAILED => 'Código de verificación en dos pasos incorrecto',
