@@ -13,7 +13,12 @@ use App\Http\Controllers\Telegram\TelegramWebhookController;
 use Illuminate\Support\Facades\Route;
 
 // Middleware de autenticación y verificación CSRF
-Route::middleware(['auth', 'web'])->prefix('notifications')->group(function() {
+Route::middleware(['auth', 'web', 'throttle:120,1'])->prefix('notifications')->group(function() {
+    // Centro de notificaciones (página) y preferencias por tipo
+    Route::get('center', [NotificationController::class, 'center'])->name('notifications.center');
+    Route::get('preferences', [NotificationController::class, 'preferences'])->name('notifications.preferences');
+    Route::put('preferences', [NotificationController::class, 'updatePreferences'])->middleware('throttle:30,1')->name('notifications.preferences.update');
+
     // Obtener todas las notificaciones del usuario
     Route::get('/', [NotificationController::class, 'index'])->name('notifications.index');
 

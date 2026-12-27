@@ -48,9 +48,6 @@ interface NotificationRepositoryInterface
      */
     public function getByUser(string $userId, array $filters = [], int $limit = 20) : Collection;
 
-    /**
-     * Obtener notificaciones no leídas de un usuario
-     */
     public function getUnreadByUser(string $userId, int $limit = 20) : Collection;
 
     /**
@@ -64,4 +61,9 @@ interface NotificationRepositoryInterface
      * Marcar notificación como leída
      */
     public function markAsRead(string $notificationId) : bool;
+
+    /**
+     * Obtener notificaciones no leídas de un usuario
+     */
+    public function pageByUser(string $userId, array $filters, int $page, int $take) : Collection;
 }

@@ -19,9 +19,7 @@ class NotificationPruneCommand extends Command
     /** Mismo tamaño de lote que AuditPruneCommand — evita un DELETE masivo bloqueante. */
     private const CHUNK_SIZE = 1000;
 
-    private const RETENTION_DAYS = 90;
-
-    protected $description = 'Purga notificaciones in-app leídas más antiguas que 90 días';
+    protected $description = 'Purga notificaciones in-app leídas y no leídas antiguas (config/notifications.php)';
     protected $signature = 'notifications:prune';
 
     public function handle() : void
@@ -29,18 +27,11 @@ class NotificationPruneCommand extends Command
         $status = 'SUCCESS';
 
         try {
-            $cutoff = now()->subDays(self::RETENTION_DAYS);
-            $deleted = 0;
+            $readDays = (int) config('notifications.prune.read_days', 90);
+            $unreadDays = (int) config('notifications.prune.unread_days', 180);
+            $deleted = $this->purge(true, $readDays) + $this->purge(false, $unreadDays);
 
-            Notification::where('created_at', '<', $cutoff)
-                ->whereNotNull('read_at')
-                ->chunkById(self::CHUNK_SIZE, function($notifications) use (&$deleted) {
-                    $ids = $notifications->pluck('id');
-                    Notification::whereIn('id', $ids)->delete();
-                    $deleted += $ids->count();
-                });
-
-            $output = "Se purgaron {$deleted} notificaciones leídas anteriores a {$cutoff->toDateString()}.";
+            $output = "Se purgaron {$deleted} notificaciones (leídas > {$readDays} días, no leídas > {$unreadDays} días).";
         } catch (Throwable $e) {
             $status = 'ERROR';
             $output = sprintf(
@@ -61,5 +52,22 @@ class NotificationPruneCommand extends Command
         if ($status === 'SUCCESS') {
             $this->info($output);
         }
+    }
+
+    private function purge(bool $read, int $days) : int
+    {
+        if ($days <= 0) {
+            return 0;
+        }
+
+        $deleted = 0;
+        Notification::where('is_read', $read)->where('created_at', '<', now()->subDays($days))
+            ->chunkById(self::CHUNK_SIZE, function($notifications) use (&$deleted) {
+                $ids = $notifications->pluck('id');
+                Notification::whereIn('id', $ids)->delete();
+                $deleted += $ids->count();
+            });
+
+        return $deleted;
     }
 }
