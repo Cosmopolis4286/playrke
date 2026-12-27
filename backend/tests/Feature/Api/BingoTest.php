@@ -593,6 +593,34 @@ class BingoTest extends TestCase
     // ─── Compra de cartones (player) ───────────────────────────────────────────
 
     /** @test */
+    public function a_purchase_already_charged_is_not_turned_into_an_error_when_realtime_is_down()
+    {
+        $player = $this->makePlayer();
+        $room = $this->makeRoom();
+        $wallet = $this->makeWallet($player, 100);
+        Cache::flush();
+
+        // Solo fallan los avisos de Bingo; el resto del sistema (notificaciones de billetera) emite con normalidad.
+        $this->app->instance(\Illuminate\Contracts\Broadcasting\Factory::class, new class($this->app) extends \Illuminate\Broadcasting\BroadcastManager {
+            public function event($event = null)
+            {
+                if (is_object($event) && str_starts_with($event::class, 'App\\Domains\\Games\\Bingo\\Events\\')) {
+                    throw new \RuntimeException('Reverb caído');
+                }
+
+                return parent::event($event);
+            }
+        });
+
+        $this->actingAs($player)
+            ->postJson("/bingo/game-rooms/{$room->hashed_id}/player-buy", ['card_count' => 1])
+            ->assertOk();
+
+        $this->assertEquals(90.0, (float) $wallet->fresh()->balance);
+        $this->assertEquals(1, BingoCard::where('room_id', $room->id)->count());
+    }
+
+    /** @test */
     public function player_can_purchase_bingo_cards()
     {
         $player = $this->makePlayer();

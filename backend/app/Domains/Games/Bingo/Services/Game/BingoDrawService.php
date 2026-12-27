@@ -959,6 +959,8 @@ final class BingoDrawService
                 ->value('chip'),
         ]);
 
+        BingoGameService::forgetRoundCache((string) $round->room_id);
+
         Log::info('[BingoDrawService] Ronda cerrada', [
             'round_id' => $round->id,
             'round' => $round->round,
@@ -977,6 +979,9 @@ final class BingoDrawService
             $this->closeRound($round);
             $this->closeRoomIfFinalRound($room, $round);
         });
+
+        // Ya confirmado: que el resync (draw-state) vea la ronda nueva y no la que acaba de cerrar.
+        BingoGameService::forgetRoundCache((string) $room->id);
     }
 
     /**

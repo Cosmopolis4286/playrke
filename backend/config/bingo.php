@@ -2,6 +2,22 @@
 
 return [
     /*
+     * Avisos de apoyo (bote/jugadores de la sala, lobby, reloj, ventas, reacciones): por una cola propia con un solo
+     * worker (queue-bingo-events) para conservar el orden. `queued` = false los vuelve síncronos, como antes.
+     * Los avisos del sorteo (ficha, ganador, fin) NO pasan por aquí: salen en el acto desde el worker del sorteo.
+     */
+    'broadcast' => [
+        'queued' => filter_var(env('BINGO_BROADCAST_QUEUED', true), FILTER_VALIDATE_BOOLEAN),
+        'queue' => env('BINGO_BROADCAST_QUEUE', 'bingo-events'),
+    ],
+
+    /* Reacciones: tope de avisos por segundo y sala (el resto se descarta sin error; son solo adorno visual). 0 = sin tope. */
+    'reactions_max_per_second' => (int) env('BINGO_REACTIONS_MAX_PER_SECOND', 20),
+
+    /* Segundos que se comparte la ronda activa entre las llamadas de resincronización (draw-state). 0 = sin caché. */
+    'draw_state_round_cache_seconds' => (int) env('BINGO_DRAW_STATE_ROUND_CACHE_SECONDS', 2),
+
+    /*
      * Pausa (segundos) entre el fin de una ronda y el inicio de la siguiente en
      * salas de varias rondas: los jugadores ven el resultado y una cuenta
      * regresiva antes de que empiecen las fichas de la ronda nueva.

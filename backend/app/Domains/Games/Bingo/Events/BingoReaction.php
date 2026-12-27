@@ -2,8 +2,9 @@
 
 namespace App\Domains\Games\Bingo\Events;
 
+use App\Domains\Games\Bingo\Events\Concerns\BroadcastsOnBingoQueue;
 use Illuminate\Broadcasting\Channel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Queue\SerializesModels;
 
 /**
@@ -13,8 +14,9 @@ use Illuminate\Queue\SerializesModels;
  * solo el emoji. Quien lo emite pasó por un endpoint autorizado y con límite
  * de frecuencia (ver BingoReactionService).
  */
-class BingoReaction implements ShouldBroadcastNow
+class BingoReaction implements ShouldBroadcast
 {
+    use BroadcastsOnBingoQueue;
     use SerializesModels;
 
     /** Lista cerrada: cualquier otro valor se rechaza antes de emitir. */

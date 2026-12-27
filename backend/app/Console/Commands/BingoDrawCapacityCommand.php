@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
+use App\Domains\Games\Bingo\ValueObjects\BingoRoomCapacityRules;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use Illuminate\Console\Command;
 
@@ -17,6 +18,8 @@ use Illuminate\Console\Command;
  */
 final class BingoDrawCapacityCommand extends Command
 {
+    /** Memoria por cartón en juego (KB): medido con 10 000 cartones, 36 MB de matrices; con relaciones y margen, ~4. */
+    private const KB_PER_CARD = 4;
     /** Respaldo para reanudar una sala tras un worker caído sin esperar a que otra termine. */
     private const RECOVERY_RESERVE = 1;
 
@@ -33,11 +36,12 @@ final class BingoDrawCapacityCommand extends Command
         $horizon = $now + max(1, (int) $this->option('hours')) * 3600;
         $hostChipSeconds = max(1, (int) $this->option('host-chip-seconds'));
         $pauseDefault = (int) config('bingo.round_pause_seconds', 30);
+        $workerMb = (int) $this->option('worker-mb');
 
         $rooms = BingoRoom::query()
             ->whereHas('status', fn ($q) => $q->whereIn('code', ['ACTIVE', 'IN_PROGRESS']))
             ->whereHas('config', fn ($q) => $q->whereNotNull('unix_date')->where('unix_date', '<=', $horizon)->where('unix_date', '>=', $now - 6 * 3600))
-            ->with('config:id,room_id,unix_date,time_chip,rounds,game_variant,draw_pacing,round_pause_seconds')
+            ->with('config:id,room_id,unix_date,time_chip,rounds,game_variant,draw_pacing,round_pause_seconds,max_cards_to_start')
             ->get(['id', 'uuid_code']);
 
         $slots = [];
@@ -55,11 +59,18 @@ final class BingoDrawCapacityCommand extends Command
                 if ($start + $duration <= $now || $start > $horizon) {
                     continue;
                 }
-                $slots[] = ['room' => (string) $room->uuid_code, 'start' => max($start, $now), 'end' => $start + $duration];
+                // Cada sorteo carga en memoria todos sus cartones: ~4 KB por cartón medido (matriz + relaciones), tope 10 000 por sala.
+                $cards = min(BingoRoomCapacityRules::MAX_CARDS, max(0, (int) $config->max_cards_to_start));
+                $slots[] = [
+                    'room' => (string) $room->uuid_code,
+                    'start' => max($start, $now),
+                    'end' => $start + $duration,
+                    'mb' => $workerMb + $cards * self::KB_PER_CARD / 1024,
+                ];
             }
         }
 
-        [$peak, $peakAt, $peakRooms] = $this->peak($slots);
+        [$peak, $peakAt, $peakRooms, $peakMb] = $this->peak($slots);
         $recommended = $peak + ($peak > 0 ? self::RECOVERY_RESERVE : 0);
         $configured = (int) config('bingo.draw_workers', 3);
 
@@ -70,7 +81,7 @@ final class BingoDrawCapacityCommand extends Command
         }
         $this->line(sprintf('Workers recomendados: %d (pico + %d de reserva para reanudar una sala caída)', $recommended, $peak > 0 ? self::RECOVERY_RESERVE : 0));
         $this->line(sprintf('Workers configurados (BINGO_DRAW_WORKERS): %d', $configured));
-        $this->line(sprintf('Memoria estimada de los recomendados: ~%d MB (supuesto %d MB por worker; crece ~2 KB por cartón en juego)', $recommended * (int) $this->option('worker-mb'), (int) $this->option('worker-mb')));
+        $this->line(sprintf('Memoria estimada en el pico: ~%d MB (base %d MB por worker + ~%d KB por cartón de cada sala en juego)', (int) ceil($peakMb), $workerMb, self::KB_PER_CARD));
 
         if ($configured < $recommended) {
             $this->warn(sprintf('Faltan workers: con %d, la sala %d del pico esperaría en cola. Sube BINGO_DRAW_WORKERS a %d.', $configured, $configured + 1, $recommended));
@@ -86,9 +97,9 @@ final class BingoDrawCapacityCommand extends Command
     /**
      * Barrido por eventos: el máximo de intervalos abiertos a la vez.
      *
-     * @param array<int, array{room: string, start: int, end: int}> $slots
+     * @param array<int, array{room: string, start: int, end: int, mb: float}> $slots
      *
-     * @return array{0: int, 1: int, 2: array<int, string>}
+     * @return array{0: int, 1: int, 2: array<int, string>, 3: float} pico, instante, salas y MB del momento más cargado
      */
     private function peak(array $slots) : array
     {
@@ -104,12 +115,15 @@ final class BingoDrawCapacityCommand extends Command
         $peak = 0;
         $peakAt = 0;
         $peakRooms = [];
+        $peakMb = 0.0;
         foreach ($events as [$at, $delta, $index]) {
             if ($delta > 0) {
                 $open[$index] = true;
             } else {
                 unset($open[$index]);
             }
+            $mb = array_sum(array_map(fn ($i) => $slots[$i]['mb'], array_keys($open)));
+            $peakMb = max($peakMb, $mb);
             if (count($open) > $peak) {
                 $peak = count($open);
                 $peakAt = $at;
@@ -117,6 +131,6 @@ final class BingoDrawCapacityCommand extends Command
             }
         }
 
-        return [$peak, $peakAt, $peakRooms];
+        return [$peak, $peakAt, $peakRooms, $peakMb];
     }
 }

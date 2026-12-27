@@ -796,13 +796,17 @@ final class BingoCardGenerateService
         $room = \App\Domains\Games\Bingo\Models\Room\BingoRoom::select('id')->find($roomId);
         $hashedRoomId = $room?->hashed_id ?? $roomId;
 
-        broadcast(new \App\Domains\Games\Bingo\Events\BingoPlayerRoomCardsUpdated(
-            userId: (string) $userId,
-            roomId: $hashedRoomId,
-            cardCount: (int) $totalCards,
-            cardPrice: $cardPrice,
-            currencySymbol: $currencySymbol,
-        ));
+        try {
+            broadcast(new \App\Domains\Games\Bingo\Events\BingoPlayerRoomCardsUpdated(
+                userId: (string) $userId,
+                roomId: $hashedRoomId,
+                cardCount: (int) $totalCards,
+                cardPrice: $cardPrice,
+                currencySymbol: $currencySymbol,
+            ));
+        } catch (Throwable $e) {
+            Log::warning('BingoPlayerRoomCardsUpdated: no se pudo emitir tras la compra', ['room_id' => $roomId, 'error' => $e->getMessage()]);
+        }
     }
 
     /**
@@ -836,7 +840,13 @@ final class BingoCardGenerateService
             numericRoomId: (string) $fresh->id,
         );
 
-        $toOthers ? broadcast($event)->toOthers() : broadcast($event);
+        // Best-effort: la compra ya está cobrada y confirmada; si el tiempo real falla, el cliente igual recibe el
+        // resultado por HTTP (antes el error se propagaba y el jugador veía un 500 tras haber pagado).
+        try {
+            $toOthers ? broadcast($event)->toOthers() : broadcast($event);
+        } catch (Throwable $e) {
+            Log::warning('BingoRoomUpdated: no se pudo emitir tras la compra', ['room_id' => $roomId, 'error' => $e->getMessage()]);
+        }
 
         return $fresh;
     }
@@ -1105,13 +1115,17 @@ final class BingoCardGenerateService
 
         // Notificar la venta a dashboards de admin/superadmin y al dueño de la
         // sala (comercio o cliente API) — compra directa del jugador, sin vendedor.
-        broadcast(new BingoCardSold(
-            roomId: (string) $room->id,
-            roomName: (string) $room->uuid_code,
-            quantity: $cardCount,
-            amountUsd: (float) $cardOrder['saleAmountUsd'],
-            creatorUserId: $room->creator_user_id ? (string) $room->creator_user_id : null,
-        ));
+        try {
+            broadcast(new BingoCardSold(
+                roomId: (string) $room->id,
+                roomName: (string) $room->uuid_code,
+                quantity: $cardCount,
+                amountUsd: (float) $cardOrder['saleAmountUsd'],
+                creatorUserId: $room->creator_user_id ? (string) $room->creator_user_id : null,
+            ));
+        } catch (Throwable $e) {
+            Log::warning('BingoCardSold: no se pudo emitir la compra del jugador', ['room_id' => (string) $room->id, 'error' => $e->getMessage()]);
+        }
 
         // Notificación persistente de la compra — no interrumpe la compra si
         // falla (misma política que el resto de side-effects post-transacción

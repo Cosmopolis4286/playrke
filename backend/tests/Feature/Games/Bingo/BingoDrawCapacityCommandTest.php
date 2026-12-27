@@ -84,12 +84,22 @@ class BingoDrawCapacityCommandTest extends TestCase
     }
 
     #[Test]
+    public function the_memory_estimate_grows_with_the_cards_of_the_rooms_in_play() : void
+    {
+        $this->room(now()->addMinutes(30)->timestamp, maxCards: 10000);
+
+        config(['bingo.draw_workers' => 3]);
+        // 80 MB de base + 10 000 cartones × 4 KB ≈ 119 MB.
+        $this->artisan('bingo:draw-capacity', ['--hours' => 6])->expectsOutputToContain('Memoria estimada en el pico: ~120 MB')->assertSuccessful();
+    }
+
+    #[Test]
     public function with_nothing_scheduled_it_reports_zero_and_succeeds() : void
     {
         $this->artisan('bingo:draw-capacity', ['--hours' => 2])->expectsOutputToContain('Pico de sorteos simultáneos: 0')->assertSuccessful();
     }
 
-    private function room(int $unixDate, int $timeChip = 5, int $rounds = 1) : void
+    private function room(int $unixDate, int $timeChip = 5, int $rounds = 1, int $maxCards = 0) : void
     {
         $id = (string) (940000000000000000 + random_int(1, 99999999));
         DB::table('bingo_rooms')->insert([
@@ -98,7 +108,7 @@ class BingoDrawCapacityCommandTest extends TestCase
         ]);
         DB::table('bingo_rooms_config')->insert([
             'id' => (string) ((int) $id + 1), 'room_id' => $id, 'unix_date' => $unixDate, 'time_chip' => (string) $timeChip, 'rounds' => (string) $rounds,
-            'game_variant' => BingoVariant::BINGO_75, 'draw_pacing' => 'AUTO', 'created_at' => now(), 'updated_at' => now(),
+            'game_variant' => BingoVariant::BINGO_75, 'draw_pacing' => 'AUTO', 'max_cards_to_start' => $maxCards, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
 }

@@ -143,3 +143,34 @@ Notas:
 - **Límites del jugador:** `ResponsibleGamingService` guarda límites diario/semanal/mensual (USD, periodos calendario) y autoexclusión en `player_gaming_limits`. El gasto sale de los lotes de compra directa vigentes (`seller_type = USER`); las salas DEMO no cuentan. **Bajar** un límite rige ya; **subirlo o quitarlo** queda en `pending_limits` y rige a las 24 h. La autoexclusión (1/7/30/90/180/365 días) solo se amplía.
 - **Control en la compra:** `executePlayerBuy` valida `gasto del periodo + esta compra ≤ límite` antes de cobrar. Si falla devuelve 422 `BINGO_SPENDING_LIMIT_EXCEEDED` (403 `BINGO_SELF_EXCLUDED` si está excluido) y queda como compra rechazada, así que aparece en «Compras rechazadas». No aplica a ventas de vendedor/comercio (POS).
 - **Admin:** solo conteos (jugadores con límites, autoexcluidos ahora y en el rango, compras frenadas); nunca se muestran los montos de límite de un jugador concreto.
+
+## Avisos en vivo: qué sale en el acto y qué por cola
+
+Los avisos del **sorteo** (`BingoNumberCalled`, `BingoGameStarted`, `BingoWinnerDeclared`, `BingoGameEnded`, `BingoPlayersProgress`, `BingoRoundStarting`, `BingoNumberUndone`, presentador) siguen saliendo **en el acto** desde el worker `queue-bingo-draw` con `broadcastReliably` (reintentos 1-2-4-8-15 s): el orden y la entrega importan más que liberar al worker.
+
+Los avisos **de apoyo** salen por la cola `bingo-events` (trait `BroadcastsOnBingoQueue`, 3 intentos, backoff 1-3 s): `BingoRoomUpdated` (bote/jugadores), `BingoPlayerRoomCardsUpdated`, `BingoLobbyRoomChanged`, `RoomTimeSync`, `BingoCardSold` y `BingoReaction`.
+
+- **Orden:** los atiende UN solo worker (`queue-bingo-events`, `--sleep=0.1`; FIFO). No subas sus réplicas. El worker general la atiende en primer lugar solo como respaldo si ese cae.
+- **Antes:** `BingoRoomUpdated` y compañía competían con el resto de jobs en `default` (una ráfaga de compras retrasaba otros jobs), y `BingoCardSold`/`BingoReaction` esperaban a Reverb dentro de la petición HTTP.
+- **Volver a síncrono sin tocar código:** `BINGO_BROADCAST_QUEUED=false` en `.env.prod`.
+- Tras desplegar: `docker compose up -d queue queue-bingo-events`.
+
+### Compra ya cobrada vs. tiempo real caído
+
+En la compra del jugador (`playerBuyFromGameRooms`) los avisos post-commit (`BingoRoomUpdated`, `BingoPlayerRoomCardsUpdated`, `BingoCardSold`) son *best-effort*: si fallan se registra un warning y la compra responde 200 (el dinero ya se cobró y los cartones existen). Antes un fallo de Reverb devolvía 500 a quien ya había pagado.
+
+### Reacciones
+
+Además del enfriamiento de 2 s por jugador, cada sala emite como máximo `BINGO_REACTIONS_MAX_PER_SECOND` (20) reacciones por segundo; el exceso se descarta sin error (es solo adorno visual).
+
+### Resincronización (`draw-state`)
+
+La ronda activa se comparte `BINGO_DRAW_STATE_ROUND_CACHE_SECONDS` (2 s) entre los clientes que resincronizan (tras una caída de Reverb reconectan todos a la vez) y se invalida al cerrar una ronda. `status` de la sala se sigue leyendo fresco a propósito.
+
+### Capacidad de workers de sorteo
+
+`bingo:draw-capacity` estima la memoria con 80 MB de base por worker + ~4 KB por cartón de cada sala en el pico (medido: 10 000 cartones cargados = 36 MB solo de matrices, 91 ms de detección por ficha y 102 ms de carga; holgado frente a fichas de 5 s).
+
+### Reintento de premios
+
+`bingo:retry-failed-prize-payouts` obtiene intentos fallidos y último fallo de cada lote de 50 premios con **una** consulta agrupada (antes eran 2 por premio).

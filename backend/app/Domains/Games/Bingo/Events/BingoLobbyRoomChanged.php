@@ -2,6 +2,7 @@
 
 namespace App\Domains\Games\Bingo\Events;
 
+use App\Domains\Games\Bingo\Events\Concerns\BroadcastsOnBingoQueue;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
@@ -21,6 +22,7 @@ use Illuminate\Queue\SerializesModels;
  */
 final class BingoLobbyRoomChanged implements ShouldBroadcast
 {
+    use BroadcastsOnBingoQueue;
     use SerializesModels;
 
     public const ACTION_ACTIVATED = 'activated';

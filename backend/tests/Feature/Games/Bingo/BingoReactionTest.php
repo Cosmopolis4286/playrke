@@ -8,8 +8,10 @@ use App\Domains\Games\Bingo\Services\Game\BingoReactionService;
 use App\Models\Games\Common\Utils\GameStatus;
 use App\Models\User;
 use DomainException;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -42,6 +44,42 @@ class BingoReactionTest extends TestCase
     }
 
     #[Test]
+    public function el_exceso_de_reacciones_por_segundo_en_una_sala_se_descarta_sin_error() : void
+    {
+        Event::fake([BingoReaction::class]);
+        config(['bingo.reactions_max_per_second' => 3]);
+        $room = $this->room('IN_PROGRESS');
+        $service = app(BingoReactionService::class);
+
+        foreach (range(1, 8) as $n) {
+            $service->react($room, "user:{$n}", '🎉');
+        }
+
+        Event::assertDispatchedTimes(BingoReaction::class, 3);
+    }
+
+    #[Test]
+    public function el_payload_no_lleva_identidad_del_jugador() : void
+    {
+        $event = new BingoReaction(7, '🍀');
+
+        $this->assertSame(['room_id' => 7, 'emoji' => '🍀'], $event->broadcastWith());
+        $this->assertSame('Reaction', $event->broadcastAs());
+    }
+
+    #[Test]
+    public function las_reacciones_salen_por_la_cola_de_bingo_y_se_pueden_volver_sincronas() : void
+    {
+        $event = new BingoReaction(7, '🍀');
+        $this->assertInstanceOf(ShouldBroadcast::class, $event);
+        $this->assertSame('bingo-events', $event->broadcastQueue());
+        $this->assertFalse($event->shouldBroadcastNow());
+
+        config(['bingo.broadcast.queued' => false]);
+        $this->assertTrue($event->shouldBroadcastNow());
+    }
+
+    #[Test]
     public function otro_jugador_no_comparte_el_enfriamiento() : void
     {
         $room = $this->room('IN_PROGRESS');
@@ -67,15 +105,6 @@ class BingoReactionTest extends TestCase
 
         $this->expectException(DomainException::class);
         $service->react($this->room('FINISHED'), 'user:9', '🎉');
-    }
-
-    #[Test]
-    public function el_payload_no_lleva_identidad_del_jugador() : void
-    {
-        $event = new BingoReaction(7, '🍀');
-
-        $this->assertSame(['room_id' => 7, 'emoji' => '🍀'], $event->broadcastWith());
-        $this->assertSame('Reaction', $event->broadcastAs());
     }
 
     private function room(string $status) : BingoRoom
