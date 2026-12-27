@@ -6,6 +6,7 @@ import { stopText } from '@js/composables/games/stop/stopText'
 import { useStopLobby, type LobbyView } from '@js/composables/games/stop/useStopLobby'
 import StopPage from '@js/Components/games/Stop/StopPage.vue'
 import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
+import StopStatsPanel from '@js/Components/games/Stop/StopStatsPanel.vue'
 import type { StopInvitation, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
@@ -252,6 +253,8 @@ async function create(): Promise<void> {
         </button>
       </form>
     </StopPanel>
+
+    <StopStatsPanel :ui-locale="uiLocale" />
 
     <StopPanel v-if="canCreate" tone="success">
       <form class="flex flex-col gap-2" @submit.prevent="create">

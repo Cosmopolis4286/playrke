@@ -141,6 +141,14 @@ return [
         'queue_backlog' => (int) env('STOP_HEALTH_QUEUE_BACKLOG', 50),
     ],
 
+    // Estadísticas y ranking por jugador (tabla stop_player_stats, se conserva aunque la retención borre las partidas).
+    'stats' => [
+        // Partidas jugadas mínimas para aparecer en el ranking: evita que quien jugó una sola vez y ganó quede primero.
+        'min_games_for_ranking' => (int) env('STOP_RANKING_MIN_GAMES', 3),
+        'leaderboard_size' => (int) env('STOP_LEADERBOARD_SIZE', 20),
+        'cache_seconds' => (int) env('STOP_LEADERBOARD_CACHE_SECONDS', 60),
+    ],
+
     // Retención (stop:prune, diario): salas terminadas o canceladas y palabras pendientes sin votos.
     'retention' => [
         'games_days' => (int) env('STOP_RETENTION_GAMES_DAYS', 90),

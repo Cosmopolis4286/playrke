@@ -1,4 +1,4 @@
-import type { StopInvitation, StopLobbyMeta, StopLobbyRoom, StopMetricsPayload } from '@js/types/stop'
+import type { StopInvitation, StopLobbyMeta, StopLobbyRoom, StopMetricsPayload, StopStatsPayload } from '@js/types/stop'
 
 export interface StopApiResult<T> { ok: boolean; status: number; data: T }
 
@@ -31,6 +31,7 @@ export const stopApi = {
     const qs = query.toString()
     return call<Msg & { rooms?: StopLobbyRoom[]; meta?: StopLobbyMeta }>('GET', `/stop/lobby${qs ? `?${qs}` : ''}`)
   },
+  stats: () => call<Msg & Partial<StopStatsPayload>>('GET', '/stop/stats'),
   invitations: () => call<Msg & { invitations?: StopInvitation[] }>('GET', '/stop/invitations'),
   invite: (gameId: string, username: string) => call<Msg>('POST', `/stop/games/${gameId}/invitations`, { username }),
   acceptInvitation: (id: string) => call<Msg & { game_id?: string }>('POST', `/stop/invitations/${id}/accept`),
