@@ -221,12 +221,12 @@ Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento po
 
 ## Estructura del código (servicios divididos)
 
-- `BingoDrawService` delega en `BingoDrawPrizeResolver` (premios y tasas), `BingoDrawHeartbeat` (latido del worker), `BingoDrawPacing` (intervalo, presentador, cancelación) y `BingoRoundCloser` (cierre de ronda/sala, XP, ronda siguiente).
-- `BingoCardGenerateService` conserva la venta del POS; la compra del jugador con billetera (precio, validaciones, cobro) vive en `BingoPlayerCardPurchaseService` (los métodos públicos antiguos delegan, nadie fuera cambia).
-- `BingoRoomCrudService` delega la auditoría en `BingoRoomAuditRecorder` y las reglas de edición con ventas en `BingoRoomEditGuard`.
+- `BingoDrawService` (2116 → ~760 líneas) es el motor: candado, latido y bucle de fichas. Delega en `BingoRoundStarter` (elige/crea la ronda y deja sala y ronda IN_PROGRESS), `BingoDrawPacing` (intervalo, presentador, cancelación), `BingoDrawHeartbeat`, `BingoDrawFairness`, `BingoActiveCards` (cartones elegibles en memoria), `BingoPlayerProgressService` (progreso anonimizado), `BingoDrawOutcomeService` (ganadores tras cada ficha, cuasi-ganadores, fin de ronda), `BingoWinnerClaimer` (reclamo atómico y pago), `BingoDrawPrizeResolver` (importes) y `BingoRoundCloser` (cierre, XP, ronda siguiente). `runDraw` se reparte en fases (`closeCompletedDraw`, `resumeInterruptedDraw`, `startFreshDraw`, `drawRemainingChips`, `finishWithoutWinner`) con un `BingoDrawContext`.
+- `BingoCardGenerateService` (1791 → ~550) conserva el cobro de la venta del POS; `BingoSellerCatalogService` responde países, precio, salas vendibles y contexto; `BingoPlayerCardPurchaseService` la compra con billetera y `BingoCustomCardRules` las reglas de cartones personalizados/especiales. Los métodos públicos antiguos delegan: nadie fuera cambia.
+- `BingoRoomCrudService` (1947 → ~970) lleva el ciclo de vida (activar, cancelar, copiar, programar, eliminar) y el acceso; `BingoRoomWriter` escribe sala, configuración, precios y rondas; `BingoRoomEditGuard` bloquea campos con ventas; `BingoRoomAuditRecorder` audita cambios. La subclase de generación automática sigue funcionando sin cambios.
 
 ## Pendiente (decisiones)
 
-Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. Quedan grandes `BingoDrawService.runDraw`/`claimCardWin` y `BingoRoomCrudService.saveRoomTransact`: se parten mejor con el modo por pasos ya probado en producción.
+Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. Lo más largo que queda son `BingoRoomWriter::saveRoomTransact` y `BingoCardGenerateService::generateSale` (~180 líneas cada una).
 
 Despliegue: migraciones `bingo/2027_01_19_100000` (equidad) y `bingo/2027_01_24_100000` (idempotencia de venta). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`, `BINGO_DRAW_MODE`, `BINGO_SALE_IDEMPOTENCY_STALE_SECONDS`, `BINGO_SALE_IDEMPOTENCY_KEEP_DAYS`.
