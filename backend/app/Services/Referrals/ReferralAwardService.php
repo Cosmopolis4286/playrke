@@ -132,7 +132,7 @@ final class ReferralAwardService
 
     private function giveXp(User $referrer, ReferralXpAward $award, ?string $reason = null) : void
     {
-        $result = $this->levels->addXpToUser($referrer, (int) $award->xp_amount, $reason ?? "Premio de referido aprobado ({$award->id})");
+        $result = $this->levels->addXpToUser($referrer, (int) $award->xp_amount, $reason ?? "Premio de referido aprobado ({$award->id})", \App\Models\XpTransaction::SOURCE_REFERRAL);
         if (! ($result['success'] ?? false)) {
             // Se propaga para deshacer la fila del premio: nunca queda un premio "dado" sin XP.
             throw new DomainException('No se pudo entregar el XP del premio.');

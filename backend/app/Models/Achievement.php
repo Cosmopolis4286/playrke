@@ -224,7 +224,7 @@ class Achievement extends Model
 
                 if ($this->xp_reward > 0) {
                     app(\App\Services\User\UserLevelService::class)
-                        ->addXpToUser($user, $this->xp_reward, "Logro desbloqueado: {$this->name}");
+                        ->addXpToUser($user, $this->xp_reward, "Logro desbloqueado: {$this->name}", \App\Models\XpTransaction::SOURCE_ACHIEVEMENT);
                 }
 
                 return $userAchievement;

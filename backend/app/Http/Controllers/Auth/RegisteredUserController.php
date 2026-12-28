@@ -219,7 +219,7 @@ class RegisteredUserController extends Controller
 
             if ($recentConversions <= self::MAX_XP_CONVERSIONS_PER_SELLER_PER_DAY) {
                 $xp = app(UserLevelService::class)->calculateXpReward('external_player_conversion');
-                app(UserLevelService::class)->addXpToUser($user, $xp, 'Historial de invitado vinculado al registrarte');
+                app(UserLevelService::class)->addXpToUser($user, $xp, 'Historial de invitado vinculado al registrarte', \App\Models\XpTransaction::SOURCE_EXTERNAL);
             }
 
             Log::info('[RegisteredUserController] Historial de jugador externo vinculado al registrarse.', [
