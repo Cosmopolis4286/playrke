@@ -32,6 +32,19 @@ const pillStyle = computed(() => ({
   boxShadow: props.state === 'dimmed' ? 'none' : `0 0 14px ${borderColor.value}66`
 }))
 
+/** El estado también se dice con palabras: el color y el icono no los percibe un lector de pantalla. */
+const STATE_LABELS: Partial<Record<AnswerOptionState, string>> = {
+  selected: 'tu respuesta',
+  correct: 'respuesta correcta',
+  wrong: 'tu respuesta, incorrecta'
+}
+
+const ariaLabel = computed(() => {
+  const status = STATE_LABELS[props.state]
+  const share = props.share !== null ? `, la eligió el ${props.share}% de la sala` : ''
+  return `Opción ${props.letter}: ${props.text}${status ? `, ${status}` : ''}${share}`
+})
+
 const resultIcon = computed(() => (props.state === 'correct' ? '✓' : props.state === 'wrong' ? '✗' : null))
 </script>
 
@@ -41,7 +54,8 @@ const resultIcon = computed(() => (props.state === 'correct' ? '✓' : props.sta
     :disabled="disabled"
     class="group block w-full appearance-none border-0 bg-transparent p-0 text-left transition-opacity duration-300 focus:outline-none disabled:cursor-default"
     :class="state === 'dimmed' ? 'opacity-50' : 'opacity-100'"
-    :aria-label="`Opción ${letter}: ${text}`"
+    :aria-label="ariaLabel"
+    :aria-pressed="state === 'selected' || state === 'wrong' ? true : undefined"
     @click="$emit('select')"
   >
     <span
