@@ -623,7 +623,7 @@ class BingoDrawIntegrityTest extends TestCase
         $extra = $this->makeCard($room, 'APPROVED');
         $extra->update(['room_user_id' => $near1->room_user_id, 'creator_user_id' => $near1->creator_user_id]);
 
-        $service = app(BingoDrawService::class);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoDrawOutcomeService::class);
         $method = new ReflectionMethod($service, 'recordNearWinners');
         $method->setAccessible(true);
         $method->invoke($service, $round, [$winner->fresh('roomUser'), $near1->fresh('roomUser'), $near2->fresh('roomUser'), $extra->fresh('roomUser')], [(string) $winner->id], 41);

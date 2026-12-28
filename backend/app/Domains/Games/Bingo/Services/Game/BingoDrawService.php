@@ -6,19 +6,16 @@ use App\Domains\Games\Bingo\Events\BingoGameEnded;
 use App\Domains\Games\Bingo\Events\BingoGameStarted;
 use App\Domains\Games\Bingo\Events\BingoNumberCalled;
 use App\Domains\Games\Bingo\Events\BingoWinnerDeclared;
-use App\Domains\Games\Bingo\Models\Card\BingoCard;
 use App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize;
 use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Draw\BingoDrawCode;
 use App\Domains\Games\Bingo\Models\Pattern\BingoPattern;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
-use App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Bingo\Services\Winner\BingoPrizePayoutService;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Domains\Platform\WinEvent\Services\WinEventService;
-use App\Models\User;
 use App\Services\Games\GameCompletionService;
 use App\Services\User\UserLevelService;
 use DomainException;
@@ -32,32 +29,8 @@ final class BingoDrawService
     /** Bolas restantes por debajo de las cuales una victoria cuenta como "lucky_winner" (sorteo casi agotado). */
     public const LUCKY_WINNER_REMAINING_THRESHOLD = 3;
 
-    /** Número de fichas entre cada verificación de compras mid-sorteo. */
-    private const ACTIVE_CARDS_REFRESH_INTERVAL = 5;
     private const DRAW_LOCK_MIN_TTL_SECONDS = 5400;
     private const DRAW_LOCK_SAFETY_MARGIN_SECONDS = 1800;
-
-    /**
-     * Cartones elegibles de la sala, cacheados en memoria durante la corrida del sorteo.
-     * Keyed por json_encode($with) para evitar que broadcastPlayersProgress
-     * (que carga ['roomUser.user']) envene el cache de detectWinnerAndEnd
-     * (que necesita ['roomUser.user','cardLot']).
-     *
-     * Se recarga si: (a) no existe para esta sala/with, (b) es de otra sala,
-     * (c) fue invalidado explícitamente, o (d) cada ACTIVE_CARDS_REFRESH_INTERVAL chips.
-     *
-     * @var array<string, \Illuminate\Support\Collection<int, BingoCard>>
-     */
-    private array $activeCardsCache = [];
-    private ?string $activeCardsCacheRoomId = null;
-
-    /**
-     * Índice de la ficha actual dentro del sorteo (0-based).
-     * El draw loop lo actualiza una vez por chip antes de llamar a broadcastPlayersProgress
-     * y detectWinnerAndEnd, de modo que el intervalo periódico de activeCards() sea
-     * "cada N chips reales", no "cada N llamadas al método".
-     */
-    private int $currentChipIndex = 0;
 
     /** Intervalo entre fichas (segundos) de la corrida activa — usado para calcular el TTL del cache de draw-state. */
     private int $currentInterval = 5;
@@ -83,6 +56,9 @@ final class BingoDrawService
         private readonly BingoDrawPrizeResolver $prizes,
         private readonly BingoWinnerClaimer $claimer,
         private readonly BingoRoundStarter $starter,
+        private readonly BingoActiveCards $activeCards,
+        private readonly BingoPlayerProgressService $progress,
+        private readonly BingoDrawOutcomeService $outcome,
         private readonly BingoDrawHeartbeat $heartbeat,
         private readonly GameCompletionService $gameCompletionService,
         private readonly UserLevelService $userLevelService,
@@ -115,69 +91,18 @@ final class BingoDrawService
             $lastDrawId,
             $isLuckyWinner,
             $shareCount,
-            onCardWon: fn () => $this->invalidateActiveCardsCache(),
+            onCardWon: fn () => $this->activeCards->invalidate(),
         );
     }
 
     /**
-     * Calcula el progreso de cada jugador (fichas faltantes para el patrón activo).
-     * Público para que otros servicios (ej. BingoGameService::getDrawState) puedan
-     * incluirlo en la respuesta de resync sin duplicar la lógica.
+     * Progreso de los jugadores hacia el patrón (ver BingoPlayerProgressService).
      *
      * @return array<int, array{user_id: int, user_name: string, missing: int}>
      */
     public function computePlayersProgress(BingoRoom $room, array $patternPositions, array $drawnNumbers) : array
     {
-        if (empty($patternPositions)) {
-            return [];
-        }
-
-        $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
-        $hasFreeCell = BingoVariant::hasFreeCell($variant);
-        $drawnSet = array_flip($drawnNumbers);
-        $cards = $this->activeCards($room, ['roomUser.user']);
-        $playerBest = [];
-
-        foreach ($cards as $card) {
-            $matrix = $card->card_numbers ?? [];
-            $missing = 0;
-
-            foreach ($patternPositions as $cell) {
-                $num = $matrix[$cell['col']][$cell['row']] ?? null;
-                if ($cell['free'] || ($hasFreeCell && $num === null)) {
-                    continue;
-                }
-                if ($num === null || ! isset($drawnSet[$num])) {
-                    $missing++;
-                }
-            }
-
-            $userId = $card->roomUser?->user_id ?? $card->creator_user_id;
-            if (! $userId) {
-                continue;
-            }
-
-            $userId = (int) $userId;
-            $rawName = $card->roomUser?->user?->name ?? '';
-            $userName = $rawName !== '' ? $this->maskName($rawName) : ('Jugador #' . substr((string) $userId, -4));
-
-            if (! isset($playerBest[$userId]) || $missing < $playerBest[$userId]['missing']) {
-                $playerBest[$userId] = ['user_name' => $userName, 'missing' => $missing];
-            }
-        }
-
-        if (empty($playerBest)) {
-            return [];
-        }
-
-        $players = [];
-        foreach ($playerBest as $userId => $info) {
-            $players[] = ['user_id' => $userId, 'user_name' => $info['user_name'], 'missing' => $info['missing']];
-        }
-        // Empates en bolas faltantes deben conservar un orden estable entre emisiones.
-        usort($players, fn ($a, $b) => ($a['missing'] <=> $b['missing']) ?: ($a['user_id'] <=> $b['user_id']));
-
-        return $players;
+        return $this->progress->computePlayersProgress($room, $patternPositions, $drawnNumbers);
     }
 
     public function startDraw(BingoRoom $room, bool $stepped = false) : array
@@ -250,62 +175,6 @@ final class BingoDrawService
                 Cache::forget(BingoDrawHeartbeat::missingKey($roomId));
             }
             $drawLock->release();
-        }
-    }
-
-    private function activeCards(BingoRoom $room, array $with) : \Illuminate\Support\Collection
-    {
-        $roomId = (string) $room->id;
-        $withKey = json_encode($with);
-
-        $baseStale = $this->activeCardsCacheRoomId !== $roomId
-            || ! isset($this->activeCardsCache[$withKey]);
-
-        $chipIndex = $this->currentChipIndex;
-        // Los pagos pueden pasar de PENDING a APPROVED/REJECTED sin cambiar
-        // el número total de cartones. Por eso la recarga es temporal, no depende
-        // de comparar únicamente el count de ACTIVE.
-        $periodicStale = ! $baseStale
-            && $chipIndex > 0
-            && ($chipIndex % self::ACTIVE_CARDS_REFRESH_INTERVAL === 0);
-
-        if ($baseStale || $periodicStale) {
-            $loaded = BingoCard::where('room_id', $roomId)
-                ->where('status', BingoCard::STATUS_ACTIVE)
-                ->eligibleForDraw()
-                ->with($with)
-                ->get();
-
-            if ($baseStale) {
-                // Primer load o sala distinta — reiniciar todo el cache.
-                $this->activeCardsCache = [$withKey => $loaded];
-                $this->activeCardsCacheRoomId = $roomId;
-            } else {
-                // Recarga periódica — recargar TODAS las variantes
-                // en cache para evitar que una evicción cause un query extra en el mismo chip
-                // (broadcastPlayersProgress y detectWinnerAndEnd usan distintos $with).
-                foreach (array_keys($this->activeCardsCache) as $k) {
-                    if ($k === $withKey) {
-                        $this->activeCardsCache[$k] = $loaded;
-                    } else {
-                        // Clonar antes de load(): Collection::load() muta en-place y
-                        // retorna $this, por lo que sin clone ambas keys quedarían como
-                        // el mismo objeto PHP y las relaciones se pisarían mutuamente.
-                        $otherWith = json_decode($k, true);
-                        $this->activeCardsCache[$k] = (clone $loaded)->load($otherWith);
-                    }
-                }
-            }
-        }
-
-        return $this->activeCardsCache[$withKey];
-    }
-
-    private function broadcastPlayersProgress(BingoRoom $room, array $patternPositions, array $drawnNumbers) : void
-    {
-        $players = $this->computePlayersProgress($room, $patternPositions, $drawnNumbers);
-        if (! empty($players)) {
-            broadcast(new \App\Domains\Games\Bingo\Events\BingoPlayersProgress((int) $room->id, $players));
         }
     }
 
@@ -384,7 +253,7 @@ final class BingoDrawService
             return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
         }
 
-        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
+        if ($result = $this->outcome->detect($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
             return $result;
         }
 
@@ -430,153 +299,6 @@ final class BingoDrawService
         );
 
         return $draw;
-    }
-
-    private function detectWinnerAndEnd(
-        BingoRoom $room,
-        BingoRound $round,
-        BingoPattern $pattern,
-        array $patternPositions,
-        array $drawnNumbers,
-        int $lastDrawId,
-    ) : ?array {
-        // Salida rápida: si el patrón no tiene posiciones definidas no hay bingo posible
-        if (empty($patternPositions)) {
-            return null;
-        }
-
-        // Reclamo manual ("¡BINGO!" vía check-bingo, incluido el de jugadores externos)
-        // que ganó la carrera: si ya existe un premio para la ronda activa, el ganador
-        // ya fue declarado (y posiblemente pagado) por otro proceso. Sin este chequeo
-        // claimCardWin() devolvía null para ese cartón (premio ya pagado) y el sorteo
-        // seguía cantando fichas — e incluso podía premiar a un segundo cartón en una
-        // ficha posterior. Se verifica ANTES de recorrer los cartones para no crear
-        // premios adicionales en la ronda.
-        $existingPrizes = BingoCardPrize::where('round_id', (string) $round->id)->get();
-        if ($existingPrizes->isNotEmpty()) {
-            return $this->endWithExistingPrizes($room, $round, $pattern, $existingPrizes, $drawnNumbers, $lastDrawId);
-        }
-
-        $drawnSet = array_flip($drawnNumbers);
-
-        $cards = $this->activeCards($room, ['roomUser.user', 'cardLot']);
-
-        // Victoria "de suerte": quedaban pocas bolas por cantar en todo el pool
-        // de la variante cuando se completó el patrón (no simplemente "el número
-        // recién cantado", porque por diseño del sorteo eso siempre es cierto
-        // para cualquier ganador).
-        $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
-        $totalChips = BingoVariant::totalChips($variant);
-        $remainingChips = $totalChips - count($drawnNumbers);
-        $isLuckyWinner = $remainingChips <= self::LUCKY_WINNER_REMAINING_THRESHOLD;
-        $hasFreeCell = BingoVariant::hasFreeCell($variant);
-
-        $winningCardIds = [];
-        $nearCards = [];
-
-        foreach ($cards as $card) {
-            $matrix = $card->card_numbers ?? [];
-
-            $missing = 0;
-            foreach ($patternPositions as $cell) {
-                $num = $matrix[$cell['col']][$cell['row']] ?? null;
-
-                // Celda libre del cartón: siempre cuenta como completada. $cell['free']
-                // es la posición estática de la variante; cuando la sala permite mover
-                // la libre, el null real puede estar en otra celda (ver hasFreeCell).
-                if ($cell['free'] || ($hasFreeCell && $num === null)) {
-                    continue;
-                }
-
-                if ($num === null || ! isset($drawnSet[$num])) {
-                    // Con 2+ faltantes el cartón ni gana ni es cuasi-ganador: no hace falta seguir.
-                    if (++$missing > 1) {
-                        break;
-                    }
-                }
-            }
-
-            if ($missing === 1) {
-                $nearCards[] = $card;
-
-                continue;
-            }
-
-            if ($missing > 1) {
-                continue;
-            }
-
-            $winningCardIds[] = (string) $card->id;
-        }
-
-        // Primero todos los ganadores de esta ficha, después el reparto: cada
-        // claimCardWin() paga en el acto, así que el divisor tiene que estar
-        // decidido antes del primer pago.
-        $winners = [];
-        foreach ($winningCardIds as $cardId) {
-            $winnerData = $this->claimCardWin($room, $round, $pattern, $cardId, $lastDrawId, $isLuckyWinner, count($winningCardIds));
-            if ($winnerData !== null) {
-                $winners[] = $winnerData;
-            }
-        }
-
-        if (empty($winners)) {
-            return null;
-        }
-
-        $this->recordNearWinners($round, $nearCards, $winningCardIds, count($drawnNumbers));
-
-        // Cerrar la ronda y la sala (si es la ronda final) en una sola transacción
-        $this->closer->closeRoundAndRoom($round, $room);
-
-        // Evento de fin de juego para toda la sala. 'prize' es el total repartido
-        // en este chip — si dos o más cartones completan el patrón a la vez (cada
-        // uno con su propio winners[]['prize']), sumarlos aquí evita que este
-        // campo resumen quede trunco al monto de un solo ganador; el desglose
-        // por ganador sigue disponible en winners[].
-        $totalPrize = array_sum(array_column($winners, 'prize'));
-
-        try {
-            broadcast(new BingoGameEnded(
-                roomId: (int) $room->id,
-                drawId: $lastDrawId,
-                hasWinner: true,
-                totalDrawn: count($drawnNumbers),
-                winners: $winners,
-                prize: $totalPrize,
-                endTime: now()->toISOString(),
-            ));
-        } catch (Throwable $e) {
-            Log::error('[BingoDrawService] Error al emitir BingoGameEnded (con ganador) — sorteo ya cerrado en BD', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_WINNER_DECLARED, 'system', 'Ganador(es) declarado(s)', [
-            'round_id' => (string) $round->id,
-            'total_drawn' => count($drawnNumbers),
-            'winner_count' => count($winners),
-            'prize' => $totalPrize,
-            'prize_ids' => array_column($winners, 'card_prize_id'),
-        ]);
-        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo finalizado con ganador', ['total_drawn' => count($drawnNumbers)]);
-
-        Log::info('[BingoDrawService] Ganador(es) — sorteo detenido', [
-            'room_id' => $room->id,
-            'round_id' => (string) $round->id,
-            'round' => $round->round,
-            'pattern' => $pattern->name,
-            'drawn' => count($drawnNumbers),
-            'winners' => count($winners),
-        ]);
-
-        return [
-            'success' => true,
-            'room_id' => $room->id,
-            'total_chips' => count($drawnNumbers),
-            'winners' => $winners,
-        ];
     }
 
     /**
@@ -643,7 +365,7 @@ final class BingoDrawService
                 sleep($interval);
             }
 
-            $this->currentChipIndex = $i;
+            $this->activeCards->setChipIndex($i);
 
             if ($hostChip === BingoDrawPacing::HOST_UNDO) {
                 if ($this->undoLastChip($room, $roundId, $drawnSoFar)) {
@@ -695,7 +417,7 @@ final class BingoDrawService
 
             if (($totalChips - count($drawnSoFar)) <= 10) {
                 try {
-                    $this->broadcastPlayersProgress($room, $patternPositions, $drawnSoFar);
+                    $this->progress->broadcastPlayersProgress($room, $patternPositions, $drawnSoFar);
                 } catch (Throwable $e) {
                     Log::warning('[BingoDrawService] Error al emitir progreso de jugadores', [
                         'room_id' => $roomId,
@@ -704,79 +426,12 @@ final class BingoDrawService
                 }
             }
 
-            if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, $draw->id)) {
+            if ($result = $this->outcome->detect($room, $round, $pattern, $patternPositions, $drawnSoFar, $draw->id)) {
                 return $result;
             }
         }
 
         return $this->finishWithoutWinner($ctx, $drawnSoFar);
-    }
-
-    /**
-     * Cierra ronda/sala cuando el ganador ya fue declarado por otro proceso
-     * (reclamo manual vía check-bingo). No crea ni re-paga premios: solo cierra
-     * y emite el fin de juego con los premios ya registrados en la ronda.
-     *
-     * @param \Illuminate\Support\Collection<int, BingoCardPrize> $prizes
-     */
-    private function endWithExistingPrizes(
-        BingoRoom $room,
-        BingoRound $round,
-        BingoPattern $pattern,
-        \Illuminate\Support\Collection $prizes,
-        array $drawnNumbers,
-        int $lastDrawId,
-    ) : array {
-        $this->closer->closeRoundAndRoom($round, $room);
-
-        $winners = $prizes->map(fn (BingoCardPrize $prize) => [
-            'user_id' => (int) $prize->creator_user_id,
-            'card_id' => (string) $prize->winning_card_id,
-            'card_prize_id' => (string) $prize->id,
-            'prize' => (float) $prize->usd_amount,
-            'pattern' => $prize->winning_pattern ?? $pattern->name,
-            'round' => $round->round,
-        ])->values()->all();
-
-        $totalPrize = array_sum(array_column($winners, 'prize'));
-
-        try {
-            broadcast(new BingoGameEnded(
-                roomId: (int) $room->id,
-                drawId: $lastDrawId,
-                hasWinner: true,
-                totalDrawn: count($drawnNumbers),
-                winners: $winners,
-                prize: $totalPrize,
-                endTime: now()->toISOString(),
-            ));
-        } catch (Throwable $e) {
-            Log::error('[BingoDrawService] Error al emitir BingoGameEnded (ganador previo) — sorteo ya cerrado en BD', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo finalizado: ganador ya declarado por reclamo manual', [
-            'round_id' => (string) $round->id,
-            'total_drawn' => count($drawnNumbers),
-            'prize_ids' => array_column($winners, 'card_prize_id'),
-        ]);
-
-        Log::info('[BingoDrawService] Ganador ya declarado por otro proceso — sorteo detenido', [
-            'room_id' => $room->id,
-            'round_id' => (string) $round->id,
-            'drawn' => count($drawnNumbers),
-            'prizes' => count($winners),
-        ]);
-
-        return [
-            'success' => true,
-            'room_id' => $room->id,
-            'total_chips' => count($drawnNumbers),
-            'winners' => $winners,
-            'alreadyFinished' => true,
-        ];
     }
 
     /** Sorteo completo sin ganador — cierra la ronda y la sala si es la final. */
@@ -817,75 +472,6 @@ final class BingoDrawService
         ]);
 
         return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null];
-    }
-
-    /** Invalida el cache de cartones activos — usar tras cambiar el status de un cartón. */
-    private function invalidateActiveCardsCache() : void
-    {
-        $this->activeCardsCache = [];
-        // No resetear currentChipIndex — lo actualiza el draw loop por chip.
-    }
-
-    /**
-     * Resuelve el monto del premio (USD y moneda local) para un cartón ganador.
-     *
-     * Si la ronda es de tipo FIXED y existe un valor configurado por moneda
-     * (`bingo_round_prizes`) para la moneda del cartón, se usa ese valor
-     * (en moneda local), derivando el equivalente en USD mediante la tasa activa.
-     * En cualquier otro caso, se usa el bote de la sala (`prize_pool`, en USD).
-     */
-    private function maskName(string $name) : string
-    {
-        $parts = preg_split('/\s+/', trim($name));
-        $first = $parts[0] ?? '';
-        $visible = mb_substr($first, 0, 4);
-
-        return $visible . str_repeat('*', max(0, mb_strlen($first) - 4))
-            . (isset($parts[1]) ? ' ' . mb_substr($parts[1], 0, 1) . '.' : '');
-    }
-
-    /**
-     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
-     * Es solo métrica: nunca debe afectar el cierre de la ronda.
-     *
-     * @param iterable<BingoCard> $nearCards
-     * @param string[]            $winningCardIds
-     */
-    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
-    {
-        try {
-            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
-                ->with('roomUser')
-                ->get()
-                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
-                ->all();
-
-            $perUser = [];
-            foreach ($nearCards as $card) {
-                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
-                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
-                    continue;
-                }
-                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
-            }
-
-            foreach ($perUser as $userId => $count) {
-                BingoRoundNearWinner::updateOrCreate(
-                    ['round_id' => (string) $round->id, 'user_id' => $userId],
-                    [
-                        'room_id' => (string) $round->room_id,
-                        'cards_count' => $count,
-                        'balls_drawn' => $ballsDrawn,
-                        'winners_count' => count($winningCardIds),
-                    ],
-                );
-            }
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
-                'round_id' => (string) $round->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 
     /** Retoma un sorteo interrumpido desde la última ficha persistida. @return array{done: ?array, drawn?: array, startIndex?: int} */
@@ -940,7 +526,7 @@ final class BingoDrawService
 
             return ['done' => ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true]];
         }
-        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
+        if ($result = $this->outcome->detect($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
             return ['done' => $result];
         }
 
@@ -952,7 +538,7 @@ final class BingoDrawService
         // Limpiar caches de instancia al inicio de cada sorteo para que los datos
         // de una sala no se filtren a sorteos posteriores en el mismo worker process.
         $this->prizes->reset();
-        $this->invalidateActiveCardsCache();
+        $this->activeCards->invalidate();
 
         $roomId = $room->id;
         Cache::forget(BingoPresenterService::undoKey((string) $roomId)); // una señal vieja no debe deshacer nada
@@ -1118,7 +704,7 @@ final class BingoDrawService
         $this->drewThisRun = true;
         $startIndex = 1;
 
-        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, $firstDraw->id)) {
+        if ($result = $this->outcome->detect($room, $round, $pattern, $patternPositions, $drawnSoFar, $firstDraw->id)) {
             return ['done' => $result];
         }
 
