@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /**
  * Juego responsable (jugador): límites de gasto diario/semanal/mensual en USD y
  * autoexclusión temporal. Bajar un límite rige ya; subirlo o quitarlo espera 24 h.
@@ -32,9 +34,11 @@ function day(value: string | null): string {
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Juego responsable
-    </h4>
+    <PageHeader
+      icon="fa-hand-holding-heart"
+      title="Juego responsable"
+      :breadcrumb-items="crumbs('Juego responsable')"
+    />
     <p class="text-muted">
       Pon un tope a lo que gastas comprando cartones de Bingo y entrando a salas de pago de Trivia (el tope es uno solo para ambos juegos). Bajar un límite se aplica de inmediato; subirlo o quitarlo se aplica a las 24 h.
     </p>

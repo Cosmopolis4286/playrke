@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Niveles y XP: jugadores por nivel, XP repartido por origen y día, mayores grants e historial por jugador. */
 import { computed, onMounted, ref } from 'vue'
 import { useXpOutcomes } from '@js/composables/growth/useXpOutcomes'
@@ -21,9 +23,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Niveles y XP
-    </h4>
+    <PageHeader
+      icon="fa-level-up-alt"
+      title="Niveles y XP"
+      :breadcrumb-items="crumbs('Crecimiento', 'Niveles y XP')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

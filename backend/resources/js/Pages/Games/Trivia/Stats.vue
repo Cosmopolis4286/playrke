@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import TriviaUpdatedAt from '@js/Components/games/Trivia/Shared/TriviaUpdatedAt.vue'
 import { computed } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
@@ -134,6 +136,7 @@ const topPlayersRows = computed(() =>
 
   <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', 'Estadísticas')" />
       <!-- Header -->
       <div class="flex items-center justify-between">
         <div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { computed } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -64,23 +66,23 @@ const props = defineProps<{
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const STATUS_LABEL: Record<string, string> = {
-  playing:   'En juego',
-  finished:  'Finalizada',
+  playing: 'En juego',
+  finished: 'Finalizada',
   cancelled: 'Cancelada',
-  paused:    'Pausada',
-  waiting:   'Esperando',
+  paused: 'Pausada',
+  waiting: 'Esperando'
 }
 const STATUS_COLOR: Record<string, string> = {
-  playing:   'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  finished:  'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  playing: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  finished: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
   cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  paused:    'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  waiting:   'gs-neutral-badge',
+  paused: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
+  waiting: 'gs-neutral-badge'
 }
 const DIFFICULTY_COLOR: Record<string, string> = {
-  easy:   'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  easy: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
   medium: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
-  hard:   'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  hard: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
 }
 
 function formatDate(d: string | null): string {
@@ -93,7 +95,7 @@ function formatDate(d: string | null): string {
 
 function msToSec(ms: number | null): string {
   if (!ms) return '—'
-  return (ms / 1000).toFixed(1) + 's'
+  return `${(ms / 1000).toFixed(1)}s`
 }
 
 function fmt(n: number): string {
@@ -134,7 +136,7 @@ const scoreboardColumns: Column[] = [
   { key: 'wrong_answers', label: 'Fallos', hideBelow: 'md' },
   { key: 'max_streak', label: 'Racha', hideBelow: 'md' },
   { key: 'avg_response_ms', label: 'Resp. prom.', hideBelow: 'lg' },
-  { key: 'accuracy', label: '% Acierto' },
+  { key: 'accuracy', label: '% Acierto' }
 ]
 
 /**
@@ -153,21 +155,15 @@ const scoreboardRows = computed(() =>
 
   <div class="py-6">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-
-      <!-- Breadcrumb -->
-      <div class="flex items-center gap-2 text-sm gs-text-muted">
-        <Link :href="getRoute('gamesIndex')" class="hover:text-indigo-600 dark:hover:text-indigo-400">
-          Partidas
-        </Link>
-        <span>/</span>
-        <span class="gs-text-secondary font-mono">{{ game.game_code }}</span>
-      </div>
+      <Breadcrumb :items="crumbs('Trivia', { label: 'Partidas', route: getRoute('gamesIndex') }, game.game_code)" />
 
       <!-- Header -->
       <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <div class="flex items-center gap-3">
-            <h1 class="text-2xl font-bold gs-text font-mono">{{ game.game_code }}</h1>
+            <h1 class="text-2xl font-bold gs-text font-mono">
+              {{ game.game_code }}
+            </h1>
             <span :class="['px-2 py-0.5 rounded-full text-xs font-medium', STATUS_COLOR[game.status] ?? STATUS_COLOR.waiting]">
               {{ STATUS_LABEL[game.status] ?? game.status }}
             </span>
@@ -188,19 +184,33 @@ const scoreboardRows = computed(() =>
       <!-- Metadata cards -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div class="gs-card rounded-xl shadow-sm p-4">
-          <p class="text-xs text-gray-500 uppercase mb-1">Jugadores</p>
-          <p class="text-xl font-bold gs-text">{{ game.player_count }} <span class="text-sm font-normal text-gray-400">/ {{ game.max_players }}</span></p>
+          <p class="text-xs text-gray-500 uppercase mb-1">
+            Jugadores
+          </p>
+          <p class="text-xl font-bold gs-text">
+            {{ game.player_count }} <span class="text-sm font-normal text-gray-400">/ {{ game.max_players }}</span>
+          </p>
         </div>
         <div class="gs-card rounded-xl shadow-sm p-4">
-          <p class="text-xs text-gray-500 uppercase mb-1">Preguntas</p>
-          <p class="text-xl font-bold gs-text">{{ game.current_question_index }} <span class="text-sm font-normal text-gray-400">/ {{ game.total_questions }}</span></p>
+          <p class="text-xs text-gray-500 uppercase mb-1">
+            Preguntas
+          </p>
+          <p class="text-xl font-bold gs-text">
+            {{ game.current_question_index }} <span class="text-sm font-normal text-gray-400">/ {{ game.total_questions }}</span>
+          </p>
         </div>
         <div class="gs-card rounded-xl shadow-sm p-4">
-          <p class="text-xs text-gray-500 uppercase mb-1">Inicio</p>
-          <p class="text-sm font-medium gs-text">{{ formatDate(game.started_at) }}</p>
+          <p class="text-xs text-gray-500 uppercase mb-1">
+            Inicio
+          </p>
+          <p class="text-sm font-medium gs-text">
+            {{ formatDate(game.started_at) }}
+          </p>
         </div>
         <div class="gs-card rounded-xl shadow-sm p-4">
-          <p class="text-xs text-gray-500 uppercase mb-1">Duración</p>
+          <p class="text-xs text-gray-500 uppercase mb-1">
+            Duración
+          </p>
           <p class="text-xl font-bold gs-text">
             {{ game.duration_min !== null ? game.duration_min + ' min' : '—' }}
           </p>
@@ -211,8 +221,12 @@ const scoreboardRows = computed(() =>
       <div v-if="game.winner_name" class="bg-gradient-to-r from-yellow-50 to-amber-50 dark:from-yellow-900/20 dark:to-amber-900/20 rounded-xl border border-yellow-200 dark:border-yellow-700/50 p-5 flex items-center gap-4">
         <span class="text-4xl">🏆</span>
         <div>
-          <p class="text-xs text-yellow-700 dark:text-yellow-400 uppercase font-semibold mb-0.5">Ganador</p>
-          <p class="text-lg font-bold gs-text">{{ game.winner_name }}</p>
+          <p class="text-xs text-yellow-700 dark:text-yellow-400 uppercase font-semibold mb-0.5">
+            Ganador
+          </p>
+          <p class="text-lg font-bold gs-text">
+            {{ game.winner_name }}
+          </p>
         </div>
       </div>
 
@@ -223,7 +237,9 @@ const scoreboardRows = computed(() =>
            comunicando lo mismo. -->
       <div class="gs-card rounded-xl shadow-sm overflow-hidden">
         <div class="gs-header-border px-5 py-4 border-b">
-          <h2 class="text-base font-semibold gs-text">🏅 Clasificación de jugadores</h2>
+          <h2 class="text-base font-semibold gs-text">
+            🏅 Clasificación de jugadores
+          </h2>
         </div>
 
         <div v-if="scoreboard.length === 0" class="px-6 py-10 text-center gs-text-faint text-sm">
@@ -245,13 +261,17 @@ const scoreboardRows = computed(() =>
 
           <template #cell-name="{ row: s }">
             <div class="flex items-center gap-2">
-              <p class="text-sm font-medium gs-text mb-0">{{ s.name }}</p>
+              <p class="text-sm font-medium gs-text mb-0">
+                {{ s.name }}
+              </p>
               <span v-if="s.is_winner" class="text-xs bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400 px-1.5 py-0.5 rounded-full">Ganador</span>
             </div>
           </template>
 
           <template #cell-final_score="{ row: s }">
-            <p class="text-sm font-bold gs-text mb-0 text-end">{{ fmt(s.final_score) }}</p>
+            <p class="text-sm font-bold gs-text mb-0 text-end">
+              {{ fmt(s.final_score) }}
+            </p>
             <div class="mt-1 w-20 h-1 gs-track rounded-full ms-auto d-none d-sm-block">
               <div
                 class="h-full bg-indigo-500 rounded-full"
@@ -277,12 +297,14 @@ const scoreboardRows = computed(() =>
           </template>
 
           <template #cell-accuracy="{ row: s }">
-            <span :class="[
-              'px-2 py-0.5 rounded-full text-xs font-medium',
-              accuracy(s.correct_answers, s.wrong_answers) >= 70 ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' :
-              accuracy(s.correct_answers, s.wrong_answers) >= 50 ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                                 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-            ]">
+            <span
+              :class="[
+                'px-2 py-0.5 rounded-full text-xs font-medium',
+                accuracy(s.correct_answers, s.wrong_answers) >= 70 ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' :
+                accuracy(s.correct_answers, s.wrong_answers) >= 50 ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' :
+                'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+              ]"
+            >
               {{ accuracy(s.correct_answers, s.wrong_answers) }}%
             </span>
           </template>
@@ -292,8 +314,12 @@ const scoreboardRows = computed(() =>
       <!-- ── Preguntas jugadas ───────────────────────────────────────────────── -->
       <div class="gs-card rounded-xl shadow-sm overflow-hidden">
         <div class="gs-header-border px-5 py-4 border-b">
-          <h2 class="text-base font-semibold gs-text">❓ Preguntas de la partida</h2>
-          <p class="text-xs text-gray-500 mt-0.5">{{ questions.length }} preguntas jugadas</p>
+          <h2 class="text-base font-semibold gs-text">
+            ❓ Preguntas de la partida
+          </h2>
+          <p class="text-xs text-gray-500 mt-0.5">
+            {{ questions.length }} preguntas jugadas
+          </p>
         </div>
 
         <div v-if="questions.length === 0" class="px-6 py-10 text-center gs-text-faint text-sm">
@@ -312,7 +338,9 @@ const scoreboardRows = computed(() =>
                 <span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex-shrink-0">
                   {{ q.order_index + 1 }}
                 </span>
-                <p class="text-sm font-medium gs-text">{{ q.question_text }}</p>
+                <p class="text-sm font-medium gs-text">
+                  {{ q.question_text }}
+                </p>
               </div>
               <div class="flex items-center gap-2 flex-shrink-0">
                 <span v-if="q.category" class="gs-tag text-xs px-2 py-0.5 rounded-full">
@@ -337,12 +365,14 @@ const scoreboardRows = computed(() =>
                     : 'gs-option-border gs-text-secondary'
                 ]"
               >
-                <span :class="[
-                  'inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold flex-shrink-0',
-                  idx === q.correct_option_index
-                    ? 'bg-green-500 text-white'
-                    : 'gs-neutral-badge'
-                ]">
+                <span
+                  :class="[
+                    'inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold flex-shrink-0',
+                    idx === q.correct_option_index
+                      ? 'bg-green-500 text-white'
+                      : 'gs-neutral-badge'
+                  ]"
+                >
                   {{ ['A','B','C','D'][idx] }}
                 </span>
                 <span>{{ option }}</span>
@@ -358,7 +388,6 @@ const scoreboardRows = computed(() =>
           </div>
         </div>
       </div>
-
     </div>
   </div>
 </template>

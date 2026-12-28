@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { computed, reactive, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 
@@ -172,6 +173,7 @@ async function toggleAccount(a: AccountRow): Promise<void> {
 <template>
   <div class="container-fluid py-3">
     <PageHeader
+      :breadcrumb-items="crumbs('Bingo', 'Remesas')"
       :title="title"
       :subtitle="isAgency
         ? 'Lo que has cobrado de tus vendedores y debes remitir a tu comercializadora'

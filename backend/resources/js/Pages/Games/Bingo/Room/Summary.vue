@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /**
    * Página Juego BINGO → GameRoom/Summary
    */
@@ -408,6 +410,8 @@ const stepProgressLabel = computed(() => {
 </script>
 
 <template>
+  <Breadcrumb class="mb-2" :items="crumbs('Bingo', 'Salas')" />
+
   <!-- KPIs por estado (todas las salas que ve el usuario, sin filtros) -->
   <div v-if="props.statusCounts?.total" class="room-kpis">
     <StatTile

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Texto libre: usernames que no cumplen la regla, peticiones normalizadas por día y límites de longitud. */
 import { onMounted } from 'vue'
 import { useTextSafety } from '@js/composables/growth/useTextSafety'
@@ -22,9 +24,11 @@ const LABELS: Record<string, string> = {
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Texto libre
-    </h4>
+    <PageHeader
+      icon="fa-shield-alt"
+      title="Texto libre"
+      :breadcrumb-items="crumbs('Crecimiento', 'Texto libre')"
+    />
 
     <div v-if="loading" class="text-muted">
       Cargando…

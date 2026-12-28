@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Misiones diarias: cuántos jugadores las empiezan y completan, tiempo medio y XP repartido. */
 import { computed, onMounted, ref } from 'vue'
 import { useMissionOutcomes } from '@js/composables/growth/useMissionOutcomes'
@@ -20,9 +22,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Misiones diarias
-    </h4>
+    <PageHeader
+      icon="fa-tasks"
+      title="Misiones diarias"
+      :breadcrumb-items="crumbs('Crecimiento', 'Misiones diarias')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

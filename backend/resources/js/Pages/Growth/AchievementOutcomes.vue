@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Logros: cuántos jugadores desbloquea cada uno, cuáles nadie alcanza y el XP repartido. */
 import { computed, onMounted, ref } from 'vue'
 import { useAchievementOutcomes } from '@js/composables/growth/useAchievementOutcomes'
@@ -19,9 +21,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Logros
-    </h4>
+    <PageHeader
+      icon="fa-trophy"
+      title="Logros"
+      :breadcrumb-items="crumbs('Crecimiento', 'Logros')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

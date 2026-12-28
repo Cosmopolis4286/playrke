@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { Head, Link, router, useForm } from '@inertiajs/vue3'
 import axios from 'axios'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -122,15 +124,10 @@ const formatTime = (timestamp: number | null) => {
 
   <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', { label: 'Salas', route: getRoute('roomsIndex') }, `Sala ${room.code}`)" />
       <!-- Header -->
       <div class="flex items-start justify-between mb-6">
         <div>
-          <Link
-            :href="getRoute('roomsIndex')"
-            class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline mb-2 inline-flex items-center"
-          >
-            ← Volver al listado
-          </Link>
           <div class="flex items-center gap-3 mt-2">
             <h1 class="text-2xl font-bold rs-text">
               {{ room.title }}

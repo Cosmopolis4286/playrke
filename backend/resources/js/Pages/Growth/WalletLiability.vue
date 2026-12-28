@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Pasivo de billeteras: lo que la plataforma debe a los jugadores, por moneda y por día. */
 import { computed, onMounted, ref } from 'vue'
 import { useWalletLiability } from '@js/composables/growth/useWalletLiability'
@@ -19,9 +21,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Pasivo de billeteras
-    </h4>
+    <PageHeader
+      icon="fa-wallet"
+      title="Pasivo de billeteras"
+      :breadcrumb-items="crumbs('Crecimiento', 'Pasivo de billeteras')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

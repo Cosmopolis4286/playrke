@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /**
  * Mi inventario — activos disponibles del jugador, con acción de publicar
  * en el Marketplace. Ver MARKETPLACE_ARCHITECTURE_AUDIT.md.
@@ -43,13 +45,23 @@ async function confirmPublish(asset: PlayerAsset) {
 
 <template>
   <div class="inventory-page">
+    <Breadcrumb class="mb-2" :items="crumbs({ label: 'Marketplace', route: '/marketplace' }, 'Mi inventario')" />
     <div class="inventory-header">
       <div>
-        <h1 class="inventory-title"><i class="fas fa-boxes-stacked"></i> Mi inventario</h1>
-        <p class="inventory-sub">Activos digitales disponibles para usar o vender</p>
+        <h1 class="inventory-title">
+          <i class="fas fa-boxes-stacked" /> Mi inventario
+        </h1>
+        <p class="inventory-sub">
+          Activos digitales disponibles para usar o vender
+        </p>
       </div>
-      <button class="inventory-refresh" :class="{ 'inventory-refresh--spin': loading }" :disabled="loading" @click="refresh">
-        <i class="fas fa-sync-alt"></i> Actualizar
+      <button
+        class="inventory-refresh"
+        :class="{ 'inventory-refresh--spin': loading }"
+        :disabled="loading"
+        @click="refresh"
+      >
+        <i class="fas fa-sync-alt" /> Actualizar
       </button>
     </div>
 
@@ -58,38 +70,58 @@ async function confirmPublish(asset: PlayerAsset) {
     </div>
 
     <div v-if="loading && !assets.length" class="inventory-state">
-      <span class="inventory-spinner"></span><span>Cargando inventario...</span>
+      <span class="inventory-spinner" /><span>Cargando inventario...</span>
     </div>
 
     <div v-else-if="error" class="inventory-state inventory-state--error">
-      <i class="fas fa-exclamation-triangle"></i> {{ error }}
+      <i class="fas fa-exclamation-triangle" /> {{ error }}
     </div>
 
     <div v-else-if="assets.length" class="inventory-grid">
       <div v-for="asset in assets" :key="asset.id" class="inventory-card">
-        <h3 class="inventory-card__name">{{ asset.definition.name }}</h3>
-        <p class="inventory-card__category">{{ asset.definition.category }} · {{ asset.definition.rarity }}</p>
-        <p class="inventory-card__quantity">Cantidad: {{ asset.quantity }}</p>
+        <h3 class="inventory-card__name">
+          {{ asset.definition.name }}
+        </h3>
+        <p class="inventory-card__category">
+          {{ asset.definition.category }} · {{ asset.definition.rarity }}
+        </p>
+        <p class="inventory-card__quantity">
+          Cantidad: {{ asset.quantity }}
+        </p>
 
         <template v-if="asset.definition.tradable && asset.definition.marketplace_enabled">
           <button v-if="publishingId !== asset.id" class="inventory-card__publish" @click="startPublish(asset)">
-            <i class="fas fa-tag"></i> Publicar en marketplace
+            <i class="fas fa-tag" /> Publicar en marketplace
           </button>
           <div v-else class="inventory-card__form">
-            <input v-model="form.price" type="number" min="0.01" step="0.01" placeholder="Precio" />
+            <input
+              v-model="form.price"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="Precio"
+            >
             <select v-model="form.currencyId">
-              <option v-for="c in currencies" :key="c.id" :value="c.id">{{ c.iso_code }}</option>
+              <option v-for="c in currencies" :key="c.id" :value="c.id">
+                {{ c.iso_code }}
+              </option>
             </select>
-            <button class="inventory-card__confirm" @click="confirmPublish(asset)">Confirmar</button>
-            <button class="inventory-card__cancel" @click="publishingId = null">Cancelar</button>
+            <button class="inventory-card__confirm" @click="confirmPublish(asset)">
+              Confirmar
+            </button>
+            <button class="inventory-card__cancel" @click="publishingId = null">
+              Cancelar
+            </button>
           </div>
         </template>
-        <p v-else class="inventory-card__not-tradable">No comerciable</p>
+        <p v-else class="inventory-card__not-tradable">
+          No comerciable
+        </p>
       </div>
     </div>
 
     <div v-else class="inventory-state inventory-state--empty">
-      <i class="fas fa-box-open"></i>
+      <i class="fas fa-box-open" />
       <p>Tu inventario está vacío</p>
     </div>
   </div>

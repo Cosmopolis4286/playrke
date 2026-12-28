@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { reactive, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 
@@ -64,7 +65,12 @@ async function close(r: ClosingRow): Promise<void> {
 
 <template>
   <div class="container-fluid py-3">
-    <PageHeader :title="title" subtitle="Contrasta el efectivo entregado por cada vendedor con lo esperado del día" icon="fa-cash-register" />
+    <PageHeader
+      :breadcrumb-items="crumbs('Bingo', 'Cierres de caja')"
+      :title="title"
+      subtitle="Contrasta el efectivo entregado por cada vendedor con lo esperado del día"
+      icon="fa-cash-register"
+    />
 
     <div class="d-flex align-items-center gap-2 mb-3">
       <label class="form-label mb-0" for="closing-date">Fecha</label>

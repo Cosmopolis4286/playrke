@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /**
  * Adquisición: registros, verificados y depositantes por canal, campaña, dispositivo y país,
  * contra el gasto cargado (costo por registro y por depositante).
@@ -50,9 +52,11 @@ const groups: { label: string; rows: () => AcquisitionRow[] }[] = [
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Adquisición
-    </h4>
+    <PageHeader
+      icon="fa-bullseye"
+      title="Adquisición"
+      :breadcrumb-items="crumbs('Crecimiento', 'Adquisición')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Retención por cohorte semanal de registro (D1, D7, D30) y actividad diaria/semanal/mensual. */
 import { computed, onMounted, ref } from 'vue'
 import { useRetention } from '@js/composables/growth/useRetention'
@@ -21,9 +23,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Retención
-    </h4>
+    <PageHeader
+      icon="fa-redo"
+      title="Retención"
+      :breadcrumb-items="crumbs('Crecimiento', 'Retención')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

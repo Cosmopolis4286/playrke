@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import TriviaUpdatedAt from '@js/Components/games/Trivia/Shared/TriviaUpdatedAt.vue'
 import { computed } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
@@ -109,6 +111,7 @@ const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.rank })))
 
   <div class="py-6">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', 'Clasificación')" />
       <!-- Header + filtro de período -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
