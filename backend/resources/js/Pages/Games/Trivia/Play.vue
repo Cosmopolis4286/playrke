@@ -273,6 +273,7 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
 
       <p
         v-if="status === 'reveal' && reveal?.explanation"
+        role="status"
         class="mx-auto max-w-xl rounded-[0.5rem] border-[1px] border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-center text-sm text-slate-200"
       >
         <span class="font-bold text-cyan-300">¿Por qué? </span>{{ reveal.explanation }}
