@@ -87,6 +87,18 @@ return [
         'shared_wrong_min' => (int) env('TRIVIA_INTEGRITY_SHARED_WRONG_MIN', 3),
     ],
 
+    // Reto diario: mismas preguntas para todos ese día, en solitario y sin dinero. Un intento por jugador y día.
+    'daily' => [
+        'enabled' => filter_var(env('TRIVIA_DAILY_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'questions' => (int) env('TRIVIA_DAILY_QUESTIONS', 5),
+        'seconds_per_question' => (int) env('TRIVIA_DAILY_SECONDS', 15),
+        // Margen (ms) tras el plazo que absorbe la latencia de la respuesta enviada en el último instante.
+        'grace_ms' => (int) env('TRIVIA_DAILY_GRACE_MS', 1500),
+        // No repetir preguntas de los últimos N retos mientras el banco alcance.
+        'no_repeat_days' => (int) env('TRIVIA_DAILY_NO_REPEAT_DAYS', 14),
+        'ranking_size' => 20,
+    ],
+
     // Reintento de premios sin pagar: solo se revisan las partidas terminadas en esta ventana (revisar toda la historia
     // cada 5 minutos crece sin límite). Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
     'prizes' => [

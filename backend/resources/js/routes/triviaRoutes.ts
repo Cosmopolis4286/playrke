@@ -45,6 +45,9 @@ export const triviaRoutes = {
   // ── Acciones de juego ────────────────────────────────
   joinRoom: '/trivia-game/room/{id}/join',
   startRoom: '/trivia-game/room/{id}/start',
+  daily: '/trivia-game/daily',
+  dailyBegin: '/trivia-game/daily/begin',
+  dailyAnswer: '/trivia-game/daily/answer',
   gameAnswer: '/trivia-game/game/{gameId}/answer',
   gameMyResult: '/trivia-game/game/{gameId}/my-result',
   gameReportQuestion: '/trivia-game/game/{gameId}/report-question',
