@@ -16,6 +16,7 @@ use App\Http\Controllers\Games\Trivia\Game\TriviaGameController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGamesController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPowerUpController;
+use App\Http\Controllers\Games\Trivia\Game\TriviaPracticeController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaQuestionReportController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaStartController;
 use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionController;
@@ -80,6 +81,12 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     Route::get('/daily', [TriviaDailyController::class, 'show'])->name('daily');
     Route::post('/daily/begin', [TriviaDailyController::class, 'begin'])->middleware('throttle:trivia-daily')->name('daily.begin');
     Route::post('/daily/answer', [TriviaDailyController::class, 'answer'])->middleware('throttle:trivia-daily')->name('daily.answer');
+
+    // Práctica contra bots: en solitario, rivales simulados por el servidor, sin dinero ni estadísticas.
+    Route::get('/practice', [TriviaPracticeController::class, 'show'])->name('practice');
+    Route::post('/practice/start', [TriviaPracticeController::class, 'start'])->middleware('throttle:trivia-daily')->name('practice.start');
+    Route::post('/practice/begin', [TriviaPracticeController::class, 'begin'])->middleware('throttle:trivia-daily')->name('practice.begin');
+    Route::post('/practice/answer', [TriviaPracticeController::class, 'answer'])->middleware('throttle:trivia-daily')->name('practice.answer');
 
     // Reportar una pregunta jugada (respuesta incorrecta, confusa, desactualizada…).
     Route::post('/game/{gameId}/report-question', [TriviaQuestionReportController::class, 'store'])->middleware('throttle:trivia-report')->name('game.report-question');

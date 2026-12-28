@@ -41,16 +41,30 @@ export interface DailyResult {
   explanation: string | null
   finished: boolean
   score: number
+  /** Solo en la práctica: lo que hizo cada bot en esta pregunta y la clasificación tras ella. */
+  bots?: { name: string, is_correct: boolean, points: number, time_ms: number }[]
+  standings?: { name: string, score: number, is_you: boolean }[]
+  position?: number | null
 }
+
+/** Lo mínimo que necesita el ciclo de pregunta de cualquier modo en solitario (reto diario, práctica). */
+export interface SoloInitial {
+  available: boolean
+  status?: string
+  question?: DailyQuestion | null
+}
+
+/** Rutas (claves de triviaRoutes) con las que habla cada modo. */
+export interface SoloRoutes { begin: 'dailyBegin' | 'practiceBegin', answer: 'dailyAnswer' | 'practiceAnswer' }
 
 /** Fase de la pantalla: sin reto, listo para empezar, jugando una pregunta, viendo su resultado, o terminado. */
 export type DailyPhase = 'unavailable' | 'ready' | 'playing' | 'result' | 'finished'
 
 /**
- * Reto diario: el servidor reparte las preguntas de una en una y mide el tiempo; aquí solo se pinta y se envía.
+ * Ciclo de preguntas en solitario (reto diario y práctica): el servidor reparte las preguntas de una en una y mide el tiempo; aquí solo se pinta y se envía.
  * El reloj se alinea con el del servidor con la hora que llega junto a cada pregunta.
  */
-export function useTriviaDaily(initial: DailyState) {
+export function useTriviaDaily(initial: SoloInitial, routes: SoloRoutes = { begin: 'dailyBegin', answer: 'dailyAnswer' }) {
   const phase = ref<DailyPhase>(
     !initial.available ? 'unavailable' : initial.status === 'finished' ? 'finished' : initial.question ? 'playing' : 'ready'
   )
@@ -76,7 +90,7 @@ export function useTriviaDaily(initial: DailyState) {
     busy.value = true
     failed.value = false
     try {
-      const res = await postJson<{ success: boolean, question?: DailyQuestion }>(getRoute('dailyBegin'))
+      const res = await postJson<{ success: boolean, question?: DailyQuestion }>(getRoute(routes.begin))
       if (res.ok && res.data.question) {
         question.value = res.data.question
         offset = res.data.question.server_now_ms - Date.now()
@@ -100,7 +114,7 @@ export function useTriviaDaily(initial: DailyState) {
     failed.value = false
     selected.value = option >= 0 ? option : null
     try {
-      const res = await postJson<DailyResult & { success: boolean }>(getRoute('dailyAnswer'), {
+      const res = await postJson<DailyResult & { success: boolean }>(getRoute(routes.answer), {
         question_id: question.value.id,
         selected_option_index: option
       })

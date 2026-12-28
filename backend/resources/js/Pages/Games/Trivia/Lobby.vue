@@ -66,6 +66,18 @@ const openRoom = (room: LobbyRoom) => router.get(getRoute('roomLobby', { code: r
       <span aria-hidden="true">→</span>
     </Link>
 
+    <Link
+      :href="getRoute('practice')"
+      class="flex items-center gap-3 rounded-xl border-2 border-sky-400/40 bg-sky-400/10 px-4 py-3 transition hover:bg-sky-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+    >
+      <span class="text-2xl" aria-hidden="true">🤖</span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-black text-sky-200">Práctica contra bots</span>
+        <span class="block text-xs text-slate-300">Entrena en solitario, sin costo ni estadísticas.</span>
+      </span>
+      <span aria-hidden="true">→</span>
+    </Link>
+
     <TriviaJoinByCode :error="codeError" />
 
     <TriviaLobbyFilters

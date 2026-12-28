@@ -8,11 +8,8 @@ import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import TriviaArcadePage from '@js/Components/games/Trivia/Arcade/TriviaArcadePage.vue'
 import TriviaActionLink from '@js/Components/games/Trivia/Arcade/TriviaActionLink.vue'
 import TriviaPanel from '@js/Components/games/Trivia/Arcade/TriviaPanel.vue'
+import TriviaSoloQuestion from '@js/Components/games/Trivia/Play/TriviaSoloQuestion.vue'
 import TriviaStateCard from '@js/Components/games/Trivia/Play/TriviaStateCard.vue'
-import TriviaQuestionBanner from '@js/Components/games/Trivia/Play/TriviaQuestionBanner.vue'
-import TriviaAnswerOption from '@js/Components/games/Trivia/Play/TriviaAnswerOption.vue'
-import TriviaRoundFeedback from '@js/Components/games/Trivia/Play/TriviaRoundFeedback.vue'
-import { ANSWER_OPTIONS, type AnswerOptionState } from '@js/Components/games/Trivia/Play/answerPalette'
 
 const props = defineProps<{ daily: DailyState }>()
 
@@ -21,22 +18,6 @@ const { phase, question, result, selected, busy, failed, timeLeft } = game
 
 // Al agotarse el tiempo se envía "sin responder": el servidor lo da por perdido igual, esto solo avanza la pantalla.
 watch(timeLeft, (seconds) => { if (seconds === 0 && phase.value === 'playing') void game.answer(-1) })
-
-function optionState(index: number): AnswerOptionState {
-  if (phase.value !== 'result' || !result.value) return 'idle'
-  if (index === result.value.correct_option_index) return 'correct'
-  if (index === selected.value) return 'wrong'
-  return 'dimmed'
-}
-
-const feedback = computed(() => {
-  const r = result.value
-  if (!r) return null
-  if (r.timed_out) return { tone: 'warning' as const, title: 'Se acabó el tiempo', detail: null }
-  return r.is_correct
-    ? { tone: 'success' as const, title: `¡Correcto! +${r.points} pts`, detail: null }
-    : { tone: 'danger' as const, title: 'Incorrecto', detail: null }
-})
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 const streak = computed(() => props.daily.streak ?? 0)
@@ -91,44 +72,18 @@ const unavailableText = computed(() => props.daily.reason === 'disabled'
     </template>
 
     <!-- Jugando o viendo el resultado de una pregunta -->
-    <template v-else-if="(phase === 'playing' || phase === 'result') && question">
-      <p class="text-center text-xs font-bold uppercase tracking-widest text-slate-400">
-        Pregunta {{ question.index }} de {{ question.total }}
-      </p>
-      <TriviaQuestionBanner :text="question.text" :time-left="phase === 'playing' ? timeLeft : null" />
-
-      <div class="space-y-3 sm:space-y-4">
-        <TriviaAnswerOption
-          v-for="(text, index) in question.options"
-          :key="index"
-          :letter="ANSWER_OPTIONS[index]?.letter ?? String(index + 1)"
-          :accent="ANSWER_OPTIONS[index]?.accent ?? '#a855f7'"
-          :text="text"
-          :state="selected === index && phase === 'playing' ? 'selected' : optionState(index)"
-          :disabled="phase !== 'playing' || busy"
-          @select="game.answer(index)"
-        />
-      </div>
-
-      <p v-if="failed" class="text-center text-sm text-red-400" role="alert">
-        No se pudo enviar tu respuesta. Toca una opción otra vez.
-      </p>
-
-      <template v-if="phase === 'result' && result">
-        <TriviaRoundFeedback v-if="feedback" v-bind="feedback" />
-        <p v-if="result.explanation" role="status" class="mx-auto max-w-xl rounded-[0.5rem] border-[1px] border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-center text-sm text-slate-200">
-          <span class="font-bold text-cyan-300">¿Por qué? </span>{{ result.explanation }}
-        </p>
-        <button
-          type="button"
-          :disabled="busy"
-          class="w-full rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 py-3 text-lg font-black hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 disabled:opacity-50"
-          @click="game.next()"
-        >
-          {{ result.finished ? 'Ver resultado' : 'Siguiente pregunta' }}
-        </button>
-      </template>
-    </template>
+    <TriviaSoloQuestion
+      v-else-if="(phase === 'playing' || phase === 'result') && question"
+      :question="question"
+      :phase="phase"
+      :time-left="timeLeft"
+      :result="result"
+      :selected="selected"
+      :busy="busy"
+      :failed="failed"
+      @answer="game.answer"
+      @next="game.next"
+    />
 
     <!-- Terminado -->
     <template v-else-if="phase === 'finished'">
