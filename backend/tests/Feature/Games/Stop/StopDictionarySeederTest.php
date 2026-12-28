@@ -39,6 +39,12 @@ class StopDictionarySeederTest extends TestCase
         $result = (new StopDictionarySeeder)->run();
         $this->assertGreaterThan(400, $result['words_es']);
 
+        // Regionalismos y nombres del paquete de Venezuela: sin ellos un jugador pierde el punto por escribir «lechosa».
+        foreach (['fruit' => 'lechosa', 'color' => 'rosado', 'city' => 'barquisimeto', 'name' => 'valentina', 'object' => 'chinchorro'] as $slug => $word) {
+            $category = StopCategory::where('slug', $slug)->value('id');
+            $this->assertSame('approved', StopWord::where(['category_id' => $category, 'locale' => 'es', 'word' => $word])->value('status'), "{$word} ({$slug})");
+        }
+
         $animal = StopCategory::where('slug', 'animal')->value('id');
         $this->assertSame('Ñ', StopWord::where(['category_id' => $animal, 'locale' => 'es', 'word' => 'ñandu'])->value('letter'));
         $this->assertSame('H', StopWord::where(['category_id' => $animal, 'locale' => 'es', 'word' => 'hormiga'])->value('letter'));

@@ -52,11 +52,13 @@ class StopDictionarySeeder extends Seeder
             $words += $this->seedWords($category, 'en', $def['words']);
         }
 
-        // Español: mismas categorías (por slug), sin traducciones.
-        foreach ((array) require __DIR__ . '/data/stop_dictionary_es.php' as $slug => $block) {
-            $category = StopCategory::where('slug', $slug)->first();
-            if ($category) {
-                $wordsEs += $this->seedWords($category, 'es', $block);
+        // Español: mismas categorías (por slug), sin traducciones. Base curada y paquete de Venezuela/Latinoamérica.
+        foreach (['stop_dictionary_es.php', 'stop_dictionary_es_ve.php'] as $file) {
+            foreach ((array) require __DIR__ . '/data/' . $file as $slug => $block) {
+                $category = StopCategory::where('slug', $slug)->first();
+                if ($category) {
+                    $wordsEs += $this->seedWords($category, 'es', $block);
+                }
             }
         }
 

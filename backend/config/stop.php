@@ -30,6 +30,13 @@ return [
     'letters_cache_seconds' => (int) env('STOP_LETTERS_CACHE_SECONDS', 600),
     'reveal_cache_seconds' => (int) env('STOP_REVEAL_CACHE_SECONDS', 2),
 
+    // Un plural cuyo singular está aprobado vale como esa palabra («gatos» con «gato») y puntúa como la misma. No se aplica
+    // a categorías donde el plural no tiene sentido (por slug).
+    'plural_folding' => [
+        'enabled' => filter_var(env('STOP_PLURAL_FOLDING', true), FILTER_VALIDATE_BOOLEAN),
+        'skip_categories' => ['country', 'city', 'name'],
+    ],
+
     'min_seconds_before_stop' => (int) env('STOP_MIN_SECONDS_BEFORE_STOP', 8),
 
     // Salas en espera que un mismo anfitrión puede tener a la vez (evita inundar el lobby).
