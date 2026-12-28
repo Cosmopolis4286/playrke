@@ -99,6 +99,24 @@ return [
         'ranking_size' => 20,
     ],
 
+    // Práctica contra bots: en solitario, sin dinero ni estadísticas. Los bots los simula el servidor.
+    'practice' => [
+        'enabled' => filter_var(env('TRIVIA_PRACTICE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'questions' => (int) env('TRIVIA_PRACTICE_QUESTIONS', 7),
+        'seconds_per_question' => (int) env('TRIVIA_PRACTICE_SECONDS', 15),
+        'grace_ms' => (int) env('TRIVIA_PRACTICE_GRACE_MS', 1500),
+        // Partidas de práctica que se pueden empezar por día (evita usarlo para vaciar el banco de preguntas).
+        'max_per_day' => (int) env('TRIVIA_PRACTICE_MAX_PER_DAY', 30),
+        // No repetir las preguntas de las últimas N partidas del jugador mientras el banco alcance.
+        'no_repeat_runs' => 3,
+        // Por nivel: acierto base de los bots y fracción del tiempo que tardan en responder.
+        'levels' => [
+            'easy' => ['accuracy' => 0.5, 'speed' => 0.55],
+            'medium' => ['accuracy' => 0.7, 'speed' => 0.4],
+            'hard' => ['accuracy' => 0.88, 'speed' => 0.28],
+        ],
+    ],
+
     // Reintento de premios sin pagar: solo se revisan las partidas terminadas en esta ventana (revisar toda la historia
     // cada 5 minutos crece sin límite). Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
     'prizes' => [
