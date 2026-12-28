@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useTriviaLobbyRefresh } from '@js/composables/games/trivia/room/useTriviaLobbyRefresh'
 import { ref, computed } from 'vue'
-import { Head, router, usePage } from '@inertiajs/vue3'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import debounce from 'lodash/debounce'
 import { getRoute } from '@js/routes/triviaRoutes'
 import TriviaArcadePage from '@js/Components/games/Trivia/Arcade/TriviaArcadePage.vue'
@@ -53,6 +53,18 @@ const openRoom = (room: LobbyRoom) => router.get(getRoute('roomLobby', { code: r
 
   <TriviaArcadePage width="wide">
     <TriviaLobbyStats :total="stats.total" :waiting="stats.waiting" :playing="stats.playing" />
+
+    <Link
+      :href="getRoute('daily')"
+      class="flex items-center gap-3 rounded-xl border-2 border-amber-400/40 bg-amber-400/10 px-4 py-3 transition hover:bg-amber-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+    >
+      <span class="text-2xl" aria-hidden="true">📅</span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-black text-amber-200">Reto diario</span>
+        <span class="block text-xs text-slate-300">Las mismas preguntas para todos, gratis. Un intento al día.</span>
+      </span>
+      <span aria-hidden="true">→</span>
+    </Link>
 
     <TriviaJoinByCode :error="codeError" />
 

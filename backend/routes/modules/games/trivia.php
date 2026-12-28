@@ -11,6 +11,7 @@
 use App\Http\Controllers\Games\Bingo\Player\ResponsibleGamingController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaAnswerController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaBattleAbilityController;
+use App\Http\Controllers\Games\Trivia\Game\TriviaDailyController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGameController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGamesController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
@@ -74,6 +75,11 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
 
     // Resultado propio de la pregunta recién cerrada (acierto, puntos, puntaje): cada cliente lo pide al recibir el cierre.
     Route::get('/game/{gameId}/my-result', [TriviaAnswerController::class, 'result'])->middleware('throttle:trivia-result')->name('game.my-result');
+
+    // Reto diario: en solitario, mismas preguntas para todos ese día, sin dinero.
+    Route::get('/daily', [TriviaDailyController::class, 'show'])->name('daily');
+    Route::post('/daily/begin', [TriviaDailyController::class, 'begin'])->middleware('throttle:trivia-daily')->name('daily.begin');
+    Route::post('/daily/answer', [TriviaDailyController::class, 'answer'])->middleware('throttle:trivia-daily')->name('daily.answer');
 
     // Reportar una pregunta jugada (respuesta incorrecta, confusa, desactualizada…).
     Route::post('/game/{gameId}/report-question', [TriviaQuestionReportController::class, 'store'])->middleware('throttle:trivia-report')->name('game.report-question');

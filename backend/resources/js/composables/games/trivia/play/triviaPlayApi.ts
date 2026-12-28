@@ -19,7 +19,7 @@ function headers(): Record<string, string> {
   }
 }
 
-async function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
+export async function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
   const res = await fetch(url, {
     method: 'POST',
     headers: headers(),
