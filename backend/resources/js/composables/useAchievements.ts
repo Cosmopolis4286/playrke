@@ -3,7 +3,7 @@ import { backendClient as axios } from '../plugins/axios'
 
 export interface Achievement {
   id: string
-  code: string
+  code: string | null
   name: string
   description: string
   icon?: string
@@ -12,7 +12,7 @@ export interface Achievement {
   xp_reward: number
   category: string
   is_hidden: boolean
-  requirements: Record<string, any>
+  requirements: Record<string, any> | null
   progress?: {
     is_unlocked: boolean
     current: number
@@ -47,7 +47,7 @@ export function useAchievements() {
   const fetchUserAchievements = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get('/profile/achievements')
       achievements.value = response.data.data
@@ -62,7 +62,7 @@ export function useAchievements() {
   const fetchAllAchievements = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get('/profile/achievements/all')
       achievements.value = response.data.data
@@ -77,7 +77,7 @@ export function useAchievements() {
   const fetchUnlockedAchievements = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get('/profile/achievements/unlocked')
       achievements.value = response.data.data
@@ -92,7 +92,7 @@ export function useAchievements() {
   const fetchUnseenAchievements = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get('/profile/achievements/unseen')
       unseenAchievements.value = response.data.data
@@ -107,7 +107,7 @@ export function useAchievements() {
   const fetchStats = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get('/profile/achievements/stats')
       stats.value = response.data.data
@@ -122,12 +122,12 @@ export function useAchievements() {
   const markAsSeen = async (achievementIds?: string[]) => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.post('/profile/achievements/mark-seen', {
         achievement_ids: achievementIds
       })
-      
+
       if (response.data.success) {
         await fetchUnseenAchievements()
         return { success: true }
@@ -147,10 +147,10 @@ export function useAchievements() {
   const markAllAchievementsAsSeen = async () => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.post('/profile/achievements/mark-all-seen')
-      
+
       if (response.data.success) {
         await fetchUnseenAchievements()
         return { success: true }
@@ -170,12 +170,12 @@ export function useAchievements() {
   const checkAndUnlock = async (context: Record<string, any> = {}) => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.post('/profile/achievements/check', {
         context
       })
-      
+
       if (response.data.success) {
         const unlockedCount = response.data.data.unlocked_count
         if (unlockedCount > 0) {
@@ -183,7 +183,7 @@ export function useAchievements() {
           await fetchStats()
           await fetchUnseenAchievements()
         }
-        
+
         return {
           success: true,
           unlocked_count: unlockedCount,
@@ -205,7 +205,7 @@ export function useAchievements() {
   const getAchievementsByCategory = async (category: string) => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await axios.get(`/profile/achievements/category/${category}`)
       achievements.value = response.data.data
@@ -261,7 +261,7 @@ export function useAchievements() {
     unseenAchievements: readonly(unseenAchievements),
     loading: readonly(loading),
     error: readonly(error),
-    
+
     // Methods
     fetchUserAchievements,
     fetchAllAchievements,
@@ -272,7 +272,7 @@ export function useAchievements() {
     markAllAchievementsAsSeen,
     checkAndUnlock,
     getAchievementsByCategory,
-    
+
     // Computed
     unlockedCount,
     lockedCount,

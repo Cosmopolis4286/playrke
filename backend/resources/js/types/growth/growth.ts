@@ -268,3 +268,30 @@ export interface AntiCheatOutcomes {
     false_positive_pct: number | null
   }
 }
+
+export interface AchievementOutcomeRow {
+  code: string
+  name: string
+  category: string
+  xp_reward: number
+  is_active: boolean
+  is_hidden: boolean
+  unlocked: number
+  unlocked_in_range: number
+  unlocked_pct: number | null
+}
+
+export interface AchievementOutcomes {
+  range: { from: string; to: string }
+  players: number
+  totals: {
+    defined: number
+    unlocked_in_range: number
+    xp_granted_in_range: number
+    users_with_any: number
+    never_unlocked: number
+    unseen_backlog: number
+  }
+  achievements: AchievementOutcomeRow[]
+  by_day: { day: string; unlocked: number }[]
+}
