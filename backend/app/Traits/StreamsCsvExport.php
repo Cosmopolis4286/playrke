@@ -2,6 +2,8 @@
 
 namespace App\Traits;
 
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -19,17 +21,9 @@ trait StreamsCsvExport
      */
     protected function streamCsvExport(string $filename, array $headers, iterable $rows, callable $mapRow) : StreamedResponse
     {
-        return response()->streamDownload(function() use ($headers, $rows, $mapRow) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, $headers);
-
-            foreach ($rows as $row) {
-                \App\Support\SafeText::putCsv($handle, array_values($mapRow($row)));
-            }
-
-            fclose($handle);
-        }, $filename . '-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        return CsvExport::download(request(), $filename, function(CsvWriter $csv) use ($headers, $rows, $mapRow) {
+            $csv->header($headers);
+            $csv->rows($rows, $mapRow);
+        });
     }
 }

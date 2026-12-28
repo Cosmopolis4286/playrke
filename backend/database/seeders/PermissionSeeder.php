@@ -174,6 +174,9 @@ class PermissionSeeder extends Seeder
             // Auditoría
             ['name' => 'audit.view', 'guard_name' => 'web', 'description' => 'Ver auditoría'],
             ['name' => 'audit.export', 'guard_name' => 'web', 'description' => 'Exportar auditoría'],
+            ['name' => 'users.export', 'guard_name' => 'web', 'description' => 'Exportar usuarios'],
+            ['name' => 'wallet.movements.export', 'guard_name' => 'web', 'description' => 'Exportar movimientos de billetera'],
+            ['name' => 'commerces.export', 'guard_name' => 'web', 'description' => 'Exportar comercios'],
 
             // KYC (verificación de identidad)
             ['name' => 'kyc.view', 'guard_name' => 'web', 'description' => 'Ver documentos KYC'],

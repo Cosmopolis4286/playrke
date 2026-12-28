@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\KycDocument;
 use App\Policies\Roles\Admin\KycPolicy;
 use App\Services\Roles\Admin\AdminKycService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -74,12 +76,11 @@ final class KycAdminController extends Controller
 
         $filters = $request->only(['status', 'document_type', 'search']);
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Jugador', 'Username', 'Email', 'Tipo documento', 'Número documento', 'Estado', 'Enviado', 'Revisado']);
+        return CsvExport::download($request, 'kyc-documentos', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Jugador', 'Username', 'Email', 'Tipo documento', 'Número documento', 'Estado', 'Enviado', 'Revisado']);
 
             foreach ($this->service->exportForCsv($filters) as $document) {
-                \App\Support\SafeText::putCsv($handle, array_map([self::class, 'csvSafe'], [
+                $csv->row(array_map([self::class, 'csvSafe'], [
                     trim("{$document->user?->first_name} {$document->user?->last_name}"),
                     $document->user?->username,
                     $document->user?->email,
@@ -90,11 +91,7 @@ final class KycAdminController extends Controller
                     $document->reviewed_at?->format('Y-m-d H:i:s'),
                 ]));
             }
-
-            fclose($handle);
-        }, 'kyc-documentos-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     public function fetchList(Request $request) : JsonResponse

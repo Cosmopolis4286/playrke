@@ -98,7 +98,7 @@ class SystemLogService
      */
     public function exportCursor(array $filters = []) : LazyCollection
     {
-        return $this->buildQuery($filters)->latest('system_logs.last_seen_at')->cursor();
+        return $this->buildQuery($filters)->latest('system_logs.last_seen_at')->orderByDesc('system_logs.id')->lazy(500);
     }
 
     public function fetchList(array $filters = [], int $page = 1, ?string $sort = null, string $direction = 'desc') : array

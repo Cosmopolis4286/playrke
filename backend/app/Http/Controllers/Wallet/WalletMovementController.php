@@ -8,10 +8,16 @@ use App\Domains\Wallet\Services\WalletFraudService;
 use App\Domains\Wallet\Services\WalletService;
 use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
+use App\Jobs\GenerateWalletMovementsExportJob;
 use App\Models\Audit;
+use App\Models\ExportLog;
 use App\Models\MovementType;
 use App\Services\Auth\RoleAuthorizationService;
 use App\Services\Menu\SidebarMenuService;
+use App\Services\NotificationService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
+use App\Support\Exports\WalletMovementsExport;
 use App\Traits\StreamsCsvExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -22,7 +28,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 final class WalletMovementController extends Controller
@@ -201,48 +206,22 @@ final class WalletMovementController extends Controller
      * BingoReportController/CommerceEconomyReportController (antes este
      * método reimplementaba el streaming manualmente con chunk()).
      */
-    public function export(Request $request) : StreamedResponse
+    public function export(Request $request)
     {
         $this->authorize('viewAny', WalletMovement::class);
 
         $filters = $this->filtersFromRequest($request);
-        $query = $this->movementRepository->queryForAdminPanel($filters);
+        $query = WalletMovementsExport::query($this->movementRepository, $filters);
 
-        return $this->streamCsvExport(
-            'movimientos-billetera',
-            [
-                'ID', 'Usuario', 'Email', 'Tipo', 'Estado', 'Monto', 'Moneda', 'Referencia',
-                'Notas admin', 'Motivo comunicado al jugador', 'Procesado por', 'Asignado a', 'Asignado el',
-                'Balance antes', 'Balance después', 'Hash recibo', 'Creado', 'Procesado',
-            ],
-            // cursor() ignora el with() de ADMIN_PANEL_RELATIONS (no puede
-            // eager-loadear sobre un stream fila a fila) → 5 queries extra por
-            // fila (user/wallet/currency/processedBy/assignedTo). lazyByIdDesc
-            // pagina por keyset en bloques de 500 y SÍ eager-loadea cada bloque;
-            // el ID Snowflake es monotónico en el tiempo, así que el orden
-            // equivale al orderByDesc('created_at') original.
-            $query->reorder()->lazyByIdDesc(500),
-            fn (WalletMovement $m) => [
-                $m->id,
-                trim(($m->user?->first_name ?? '') . ' ' . ($m->user?->last_name ?? '')),
-                $m->user?->email,
-                $m->type,
-                $m->status,
-                $m->amount,
-                $m->wallet?->currency?->iso_code,
-                $m->reference_id,
-                $m->admin_notes,
-                $m->player_message,
-                trim(($m->processedBy?->first_name ?? '') . ' ' . ($m->processedBy?->last_name ?? '')),
-                $m->assignedTo ? trim("{$m->assignedTo->first_name} {$m->assignedTo->last_name}") : null,
-                $m->assigned_at?->format('Y-m-d H:i:s'),
-                $m->balance_before,
-                $m->balance_after,
-                $m->receipt_hash,
-                $m->created_at?->format('Y-m-d H:i:s'),
-                $m->processed_at?->format('Y-m-d H:i:s'),
-            ],
-        );
+        // Más filas que el límite de la petición: se genera en cola y se avisa con un enlace firmado.
+        if ((clone $query)->reorder()->toBase()->count() > (int) config('exports.sync_max_rows', 20000)) {
+            return $this->queueExport($request, $filters);
+        }
+
+        return CsvExport::download($request, WalletMovementsExport::TYPE, function(CsvWriter $csv) use ($query) {
+            $csv->header(WalletMovementsExport::HEADERS);
+            $csv->rows(WalletMovementsExport::rows($query), [WalletMovementsExport::class, 'map']);
+        });
     }
 
     /**
@@ -253,6 +232,8 @@ final class WalletMovementController extends Controller
     public function exportPdf(Request $request)
     {
         $this->authorize('viewAny', WalletMovement::class);
+        CsvExport::guard($request, 'resumen-billetera-pdf');
+        $startedAt = microtime(true);
 
         $filters = $this->filtersFromRequest($request);
         $query = $this->movementRepository->queryForAdminPanel($filters);
@@ -289,6 +270,12 @@ final class WalletMovementController extends Controller
             'amountByCurrency' => $amountByCurrency,
             'rows' => $oldestPending,
             'generatedAt' => now(),
+        ]);
+
+        ExportLog::record([
+            'user_id' => $request->user()->id, 'type' => 'resumen-billetera-pdf', 'format' => 'pdf', 'status' => ExportLog::STATUS_COMPLETED,
+            'row_count' => $oldestPending->count(), 'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            'filter_keys' => CsvExport::filterKeys($request), 'finished_at' => now(),
         ]);
 
         return $pdf->download('resumen-billetera-' . now()->format('Y-m-d-His') . '.pdf');
@@ -762,6 +749,24 @@ final class WalletMovementController extends Controller
         }
 
         return ['updated' => $updated, 'skipped' => $skipped];
+    }
+
+    /** @param  array<string, mixed>  $filters */
+    private function queueExport(Request $request, array $filters)
+    {
+        CsvExport::guard($request, WalletMovementsExport::TYPE);
+
+        $log = ExportLog::create([
+            'user_id' => $request->user()->id, 'type' => WalletMovementsExport::TYPE, 'status' => ExportLog::STATUS_QUEUED,
+            'filter_keys' => CsvExport::filterKeys($request), 'payload' => array_filter($filters, fn ($v) => $v !== null && $v !== ''),
+        ]);
+        GenerateWalletMovementsExportJob::dispatch($log->id);
+
+        app(NotificationService::class)->create((string) $request->user()->id, 'SYSTEM', 'Exportación en cola', 'Tu exportación de movimientos tiene muchas filas y se está generando. Te avisaremos aquí cuando esté lista.');
+
+        $message = 'Exportación en cola: te avisaremos en notificaciones cuando esté lista.';
+
+        return $request->expectsJson() ? response()->json(['queued' => true, 'message' => $message], 202) : back()->with('status', $message);
     }
 
     private function recentAudits(WalletMovement $m) : array

@@ -59,7 +59,9 @@ final class AdminPlayerContextService
      */
     public function exportForCsv(array $filters = []) : LazyCollection
     {
-        return $this->buildFilteredQuery($filters)->cursor();
+        $query = $this->buildFilteredQuery($filters);
+
+        return $query->reorder()->orderByDesc($query->getModel()->getQualifiedKeyName())->lazy(500);
     }
 
     public function playerContext() : AdminPlayerContextDTO

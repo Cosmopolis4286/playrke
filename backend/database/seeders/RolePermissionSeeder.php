@@ -33,9 +33,9 @@ class RolePermissionSeeder extends Seeder
         // Admin: Casi todos los permisos excepto los de SuperAdmin
         if ($admin) {
             $adminPermissions = [
-                'users.view', 'users.create', 'users.edit', 'users.delete', 'users.manage',
+                'users.view', 'users.export', 'users.create', 'users.edit', 'users.delete', 'users.manage',
                 // 'roles.view', 'roles.assign', // Solo superadmin gestiona roles
-                'commerces.view', 'commerces.create', 'commerces.edit', 'commerces.delete', 'commerces.approve',
+                'commerces.view', 'commerces.export', 'commerces.create', 'commerces.edit', 'commerces.delete', 'commerces.approve',
                 'subsidiaries.view', 'subsidiaries.create', 'subsidiaries.edit', 'subsidiaries.delete',
                 'sellers.view', 'sellers.create', 'sellers.edit',
                 'customers.view', 'customers.create', 'customers.edit',
@@ -57,7 +57,7 @@ class RolePermissionSeeder extends Seeder
                 // Opciones independientes
                 'directory.view', 'directory.search',
                 'prizes.view', 'prizes.create', 'prizes.edit', 'prizes.delete', 'prizes.assign',
-                'wallet.movements.view', 'wallet.movements.manage', // Gestión de movimientos de billetera
+                'wallet.movements.view', 'wallet.movements.export', 'wallet.movements.manage', // Gestión de movimientos de billetera
                 'movement-types.view', 'movement-types.manage', // Catálogo de tipos de movimiento
                 'wallet-limits.view', 'wallet-limits.manage', // Límites de depósito/retiro de billetera
                 'external-players.view', 'external-players.create', 'external-players.manage', 'external-players.block', 'external-players.export',
@@ -174,7 +174,7 @@ class RolePermissionSeeder extends Seeder
                 'treasurers.manage-own', // Ficha propia "Mi Tesorería"
                 // Cola de recargas/retiros: ver y aprobar/rechazar (rol
                 // financiero; WalletMovementPolicy también lo admite).
-                'wallet.movements.view', 'wallet.movements.manage',
+                'wallet.movements.view', 'wallet.movements.export', 'wallet.movements.manage',
             ];
             $treasurer->givePermissionTo($treasurerPermissions);
             $this->command->info('✅ Permisos asignados a Treasurer');

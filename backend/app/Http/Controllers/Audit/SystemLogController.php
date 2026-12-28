@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Services\Audit\LogAlertSettings;
 use App\Services\Audit\SystemLogRetentionSettings;
 use App\Services\Audit\SystemLogService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -53,12 +55,11 @@ class SystemLogController extends Controller
     {
         $filters = $request->only(self::LIST_FILTER_KEYS);
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Fecha', 'Nivel', 'Mensaje', 'Contexto', 'Ocurrencias', 'Revisado']);
+        return CsvExport::download($request, 'logs-sistema', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Fecha', 'Nivel', 'Mensaje', 'Contexto', 'Ocurrencias', 'Revisado']);
 
             foreach ($this->service->exportCursor($filters) as $log) {
-                \App\Support\SafeText::putCsv($handle, [
+                $csv->row([
                     ($log->last_seen_at ?? $log->created_at)?->format('d/m/Y H:i:s'),
                     $log->level,
                     $log->message,
@@ -67,11 +68,7 @@ class SystemLogController extends Controller
                     $log->reviewed_at ? 'Sí' : 'No',
                 ]);
             }
-
-            fclose($handle);
-        }, 'logs-sistema-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     public function fetchList(Request $request) : JsonResponse

@@ -8,6 +8,7 @@
 */
 
 use App\Http\Controllers\EmailPreferenceController;
+use App\Http\Controllers\ExportDownloadController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Push\PushSubscriptionController;
 use App\Http\Controllers\Telegram\TelegramLinkController;
@@ -66,3 +67,6 @@ Route::middleware(['auth', 'web'])->prefix('telegram')->group(function() {
 
 // Webhook del bot (Telegram no envía cookie ni CSRF; se valida el secreto de la cabecera).
 Route::post('telegram/webhook', [TelegramWebhookController::class, 'handle'])->middleware('throttle:300,1')->name('telegram.webhook');
+
+// Descarga de exports generados en cola (enlace firmado relativo, solo para quien los pidió).
+Route::middleware(['auth', 'web', 'signed:relative', 'throttle:20,1'])->get('exports/{exportLog}/download', ExportDownloadController::class)->name('exports.download');
