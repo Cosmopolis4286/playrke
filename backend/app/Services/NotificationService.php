@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Contracts\NotificationRepositoryInterface;
 use App\Events\Notifications\NotificationCreated;
 use App\Jobs\SendTelegramNotificationJob;
+use App\Jobs\SendWebPushNotificationJob;
+use App\Models\PushSubscription;
+use App\Services\Push\WebPushGateway;
 use App\Models\MovementType;
 use App\Models\Notification;
 use App\Models\TelegramLink;
@@ -114,6 +117,7 @@ final class NotificationService
             Log::warning('[Notifications] No se pudo publicar la notificación en vivo', ['notification_id' => $notification->id, 'error' => $e->getMessage()]);
         }
         $this->forwardToTelegram($notification);
+        $this->forwardToPush($notification);
 
         Log::info('Notification created', [
             'notification_id' => $notification->id,
@@ -803,6 +807,23 @@ final class NotificationService
     private function clearUserNotificationCache(string $userId) : void
     {
         Cache::forget("unread_count_{$userId}");
+    }
+
+    /** Reenvía por Web Push (en cola) los tipos permitidos a quien tenga algún navegador suscrito. */
+    private function forwardToPush(Notification $notification) : void
+    {
+        try {
+            if (! in_array($notification->type, (array) config('webpush.notify_types', []), true) || ! app(WebPushGateway::class)->configured()) {
+                return;
+            }
+
+            if (PushSubscription::where('user_id', $notification->user_id)->exists()) {
+                SendWebPushNotificationJob::dispatch((string) $notification->id)->afterCommit();
+            }
+        } catch (Throwable $e) {
+            // El push nunca debe impedir que la notificación interna se cree.
+            Log::warning('[Push] No se pudo encolar el aviso', ['error' => $e->getMessage()]);
+        }
     }
 
     /** Reenvía por Telegram (en cola) los tipos permitidos a quien tenga el bot vinculado y activo. */

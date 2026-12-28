@@ -152,6 +152,10 @@
       <!-- Telegram: se conecta con un código de un solo uso y se guarda aparte de las preferencias -->
       <TelegramCard />
 
+      <!-- Web Push del navegador y avisos por correo -->
+      <PushNotificationsCard />
+      <EmailNotificationsCard />
+
       <!-- Privacidad — autoguardado -->
       <div class="prefs-card">
         <div class="prefs-card-head">
@@ -275,6 +279,8 @@ import { reactive } from 'vue'
 import { useTheme } from '@js/composables/common/useTheme'
 import AutosaveIndicator from '@js/Components/Profile/AutosaveIndicator.vue'
 import TelegramCard from '@js/Components/Profile/TelegramCard.vue'
+import PushNotificationsCard from '@js/Components/Profile/PushNotificationsCard.vue'
+import EmailNotificationsCard from '@js/Components/Profile/EmailNotificationsCard.vue'
 
 const props = defineProps<{
   prefsForm: any

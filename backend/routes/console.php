@@ -88,6 +88,7 @@ schedule_dynamic('wallet:snapshot-balances', fn (Event $e) => $e->dailyAt('00:05
 schedule_dynamic('wallet:notify-stale-movements', fn (Event $e) => $e->everyFifteenMinutes());
 schedule_dynamic('wallet:send-movements-summary', fn (Event $e) => $e->weeklyOn(1, '08:00'));
 schedule_dynamic('wallet:reconcile-balances', fn (Event $e) => $e->everyFifteenMinutes());
+schedule_dynamic('delivery:prune', fn (Event $e) => $e->dailyAt('04:10'));
 schedule_dynamic('xp:prune', fn (Event $e) => $e->dailyAt('03:50'));
 schedule_dynamic('missions:prune', fn (Event $e) => $e->dailyAt('03:40'));
 schedule_dynamic('notifications:prune', fn (Event $e) => $e->daily());

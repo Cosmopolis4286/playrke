@@ -144,5 +144,9 @@ final class SpecificPermissionExpiryService
                 expiresAt: $grant->expires_at?->format('d/m/Y H:i'),
             );
         }
+
+        if ($user->email && $user->is_email_notifications_enabled) {
+            Mail::to($user->email)->queue(new \App\Mail\SpecificPermissionExpiringMail($user, $grant));
+        }
     }
 }

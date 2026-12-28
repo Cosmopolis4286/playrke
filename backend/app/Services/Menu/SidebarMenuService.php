@@ -577,6 +577,12 @@ class SidebarMenuService
                     'route' => 'admin.acquisition',
                     'permission' => 'payments.manage',
                 ],
+                'delivery_outcomes' => [
+                    'title' => 'Entregas (correo y push)',
+                    'group' => 'Negocio',
+                    'route' => 'admin.delivery.page',
+                    'permission' => 'users.view',
+                ],
                 'ranking_outcomes' => [
                     'title' => 'Rankings',
                     'group' => 'Negocio',

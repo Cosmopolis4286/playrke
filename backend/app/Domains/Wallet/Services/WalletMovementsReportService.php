@@ -10,6 +10,8 @@ use App\Mail\WalletMovementsSummaryMail;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Resumen semanal de movimientos de billetera enviado por email a los
@@ -39,58 +41,66 @@ final class WalletMovementsReportService
 
         $startDate = Carbon::now()->subDays(7)->startOfDay();
         $summary = $this->buildSummary($startDate);
-        $csvContent = $this->buildCsv($startDate);
+        $csvPath = $this->writeCsv($startDate);
 
         foreach ($recipients as $recipient) {
-            Mail::to($recipient->email)->queue(new WalletMovementsSummaryMail($summary, $csvContent));
+            Mail::to($recipient->email)->queue(new WalletMovementsSummaryMail($summary, $csvPath));
         }
 
         return $recipients->count();
     }
 
-    private function buildCsv(Carbon $startDate) : string
+    /**
+     * Escribe el CSV una sola vez en el disco local (reports/) y devuelve su ruta relativa. Se lee por bloques (no se
+     * cargan todos los movimientos en memoria) y solo lleva el nombre de usuario, nunca nombre ni correo reales.
+     * delivery:prune borra los archivos viejos.
+     */
+    private function writeCsv(Carbon $startDate) : string
     {
-        $rows = $this->movementRepository->queryForAdminPanel([])
+        $path = 'reports/wallet-movements-' . now()->format('Y-m-d-His') . '-' . Str::random(6) . '.csv';
+        Storage::disk('local')->makeDirectory('reports');
+        $handle = fopen(Storage::disk('local')->path($path), 'w');
+        fputcsv($handle, ['ID', 'Usuario', 'Tipo', 'Estado', 'Monto', 'Moneda', 'Referencia', 'Creado', 'Procesado']);
+
+        $this->movementRepository->queryForAdminPanel([])
             ->where('created_at', '>=', $startDate)
-            ->get();
+            ->reorder()
+            ->chunkById(1000, function($rows) use ($handle) {
+                foreach ($rows as $m) {
+                    fputcsv($handle, [
+                        $m->id,
+                        $m->user?->username,
+                        $m->type,
+                        $m->status,
+                        $m->amount,
+                        $m->wallet?->currency?->iso_code,
+                        $m->reference_id,
+                        $m->created_at?->format('Y-m-d H:i:s'),
+                        $m->processed_at?->format('Y-m-d H:i:s'),
+                    ]);
+                }
+            });
 
-        $handle = fopen('php://temp', 'r+');
-        fputcsv($handle, ['ID', 'Usuario', 'Email', 'Tipo', 'Estado', 'Monto', 'Moneda', 'Referencia', 'Creado', 'Procesado']);
-
-        foreach ($rows as $m) {
-            fputcsv($handle, [
-                $m->id,
-                trim(($m->user?->first_name ?? '') . ' ' . ($m->user?->last_name ?? '')),
-                $m->user?->email,
-                $m->type,
-                $m->status,
-                $m->amount,
-                $m->wallet?->currency?->iso_code,
-                $m->reference_id,
-                $m->created_at?->format('Y-m-d H:i:s'),
-                $m->processed_at?->format('Y-m-d H:i:s'),
-            ]);
-        }
-
-        rewind($handle);
-        $csv = stream_get_contents($handle);
         fclose($handle);
 
-        return $csv;
+        return $path;
     }
 
     private function buildSummary(Carbon $startDate) : array
     {
+        // Columnas calificadas: el cálculo por moneda hace JOIN con wallets/currencies, que también tienen created_at y
+        // status (antes daba «Column 'created_at' in WHERE is ambiguous» y el resumen semanal nunca se enviaba).
         $query = $this->movementRepository->queryForAdminPanel([])
-            ->where('created_at', '>=', $startDate);
+            ->where('wallet_movements.created_at', '>=', $startDate);
 
-        $approvedCount = (clone $query)->where('status', WalletMovement::STATUS_COMPLETED)->count();
-        $rejectedCount = (clone $query)->where('status', WalletMovement::STATUS_REJECTED)->count();
+        $approvedCount = (clone $query)->where('wallet_movements.status', WalletMovement::STATUS_COMPLETED)->count();
+        $rejectedCount = (clone $query)->where('wallet_movements.status', WalletMovement::STATUS_REJECTED)->count();
         $pendingCount = WalletMovement::where('status', WalletMovement::STATUS_PENDING)->count();
         $total = $approvedCount + $rejectedCount;
 
         $amountByCurrency = (clone $query)
-            ->where('status', WalletMovement::STATUS_COMPLETED)
+            ->reorder()
+            ->where('wallet_movements.status', WalletMovement::STATUS_COMPLETED)
             ->join('wallets', 'wallets.id', '=', 'wallet_movements.wallet_id')
             ->join('currencies', 'currencies.id', '=', 'wallets.currency_id')
             ->selectRaw('currencies.iso_code, currencies.symbol, SUM(wallet_movements.amount) as total')
@@ -100,12 +110,12 @@ final class WalletMovementsReportService
             ->all();
 
         $oldestPending = WalletMovement::where('status', WalletMovement::STATUS_PENDING)
-            ->with('user:id,first_name,last_name,email')
+            ->with('user:id,username')
             ->orderBy('created_at')
             ->limit(5)
             ->get()
             ->map(fn (WalletMovement $m) => [
-                'user' => $m->user ? trim("{$m->user->first_name} {$m->user->last_name}") : '—',
+                'user' => $m->user?->username ?? '—',
                 'type' => $m->type,
                 'amount' => number_format((float) $m->amount, 2),
                 'created_at' => $m->created_at?->format('d/m/Y H:i'),
