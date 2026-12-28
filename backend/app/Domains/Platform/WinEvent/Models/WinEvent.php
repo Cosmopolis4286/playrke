@@ -70,7 +70,8 @@ class WinEvent extends Model
      */
     public function maskedWinnerName() : string
     {
-        $name = $this->resolveWinnerName();
+        // Salida pública: solo el nombre de usuario (nunca el nombre real, ni siquiera sus primeras letras).
+        $name = $this->user?->username ?: ($this->winner_name_override ?: 'Jugador');
 
         if ($name === '') {
             return '***';

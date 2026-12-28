@@ -333,3 +333,18 @@ export interface XpHistory {
   total_xp: number
   transactions: { amount: number; source: string; reason: string | null; total_after: number; level_after: number; at: string | null }[]
 }
+
+export interface RankingOutcomes {
+  skill: {
+    rated: number
+    ranked: number
+    top_rating: number
+    min_games: number
+    tiers: { tier: string; players: number; avg_rating: number }[]
+    applications_by_day: { day: string; games: number }[]
+  }
+  trivia: { ranked_players: number; min_games: number }
+  stop: { players_with_stats: number; ranked_players: number; min_games: number }
+  winners_week: { events: number; players: number }
+  caches: { name: string; cached: boolean }[]
+}

@@ -14,7 +14,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -50,15 +49,11 @@ class FinalizeTriviaGame implements ShouldQueue
             return;
         }
 
-        // El rating se aplica una sola vez por partida: la marca se quita si falla, para que el reintento lo haga.
-        $key = "trivia:finalize:ratings:{$this->gameId}";
-        if (Cache::add($key, 1, 86400)) {
-            try {
-                $ratings->updateAfterGame($ranks);
-            } catch (Throwable $e) {
-                Cache::forget($key);
-                Log::warning('[Trivia:Finalize] Error actualizando skill ratings: ' . $e->getMessage(), ['game_id' => $this->gameId]);
-            }
+        // Idempotente por partida en base de datos (trivia_rating_applications): si falla, el reintento lo aplica.
+        try {
+            $ratings->updateAfterGame($ranks, $this->gameId);
+        } catch (Throwable $e) {
+            Log::warning('[Trivia:Finalize] Error actualizando skill ratings: ' . $e->getMessage(), ['game_id' => $this->gameId]);
         }
 
         $this->reportParticipation($ranks, $completion, $levels);

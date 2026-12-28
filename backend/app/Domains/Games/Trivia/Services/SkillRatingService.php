@@ -91,29 +91,45 @@ final class SkillRatingService
     /**
      * Actualiza los ratings de todos los jugadores de una partida.
      *
+     * Todo ocurre en una transacción: se registra la partida (clave primaria = idempotencia: un reintento no la suma
+     * dos veces) y las filas de rating se leen bloqueadas (en orden de usuario, sin interbloqueos) para que dos
+     * partidas que terminan a la vez con un mismo jugador no se pisen (antes se perdía ~64 % de las actualizaciones).
+     *
      * @param array $finalRanks [{playerId, position, correctAnswers, totalQuestions, avgTimeMs}]
+     *
+     * @return bool false si se omitió (un solo jugador o partida ya aplicada)
      */
-    public function updateAfterGame(array $finalRanks) : void
+    public function updateAfterGame(array $finalRanks, ?string $gameId = null) : bool
     {
         if (count($finalRanks) < 2) {
-            return; // No tiene sentido actualizar con 1 jugador
+            return false; // No tiene sentido actualizar con 1 jugador
         }
 
-        // Cargar/crear todos los ratings de golpe
-        $playerIds = array_column($finalRanks, 'playerId');
-        // Una consulta para los que ya tienen rating; solo se crean (firstOrCreate) los que faltan.
-        $ratings = TriviaSkillRating::query()->whereIn('user_id', $playerIds)->get()->keyBy(fn (TriviaSkillRating $r) => (string) $r->user_id)->all();
-        foreach ($playerIds as $id) {
-            $ratings[$id] ??= TriviaSkillRating::forUser($id);
-        }
-
-        // Rating promedio de oponentes (para expected score)
-        $avgRating = array_sum(array_map(fn ($r) => $r->rating, $ratings)) / count($ratings);
+        $playerIds = array_values(array_unique(array_map('strval', array_column($finalRanks, 'playerId'))));
+        sort($playerIds);
         $n = count($finalRanks);
 
-        DB::connection('pgsql_trivia')->transaction(function() use ($finalRanks, $ratings, $avgRating, $n) {
+        return DB::connection('pgsql_trivia')->transaction(function() use ($finalRanks, $playerIds, $n, $gameId) {
+            if ($gameId !== null) {
+                $claimed = DB::connection('pgsql_trivia')->table('trivia_rating_applications')
+                    ->insertOrIgnore(['game_id' => $gameId, 'players' => $n, 'applied_at' => now()]);
+                if ($claimed === 0) {
+                    return false; // ya aplicada
+                }
+            }
+
+            // Las filas que faltan se crean primero y luego se leen todas bloqueadas.
+            foreach ($playerIds as $id) {
+                TriviaSkillRating::forUser($id);
+            }
+            $ratings = TriviaSkillRating::query()->whereIn('user_id', $playerIds)->orderBy('user_id')->lockForUpdate()->get()
+                ->keyBy(fn (TriviaSkillRating $r) => (string) $r->user_id)->all();
+
+            // Rating promedio de oponentes (para expected score)
+            $avgRating = array_sum(array_map(fn ($r) => $r->rating, $ratings)) / max(1, count($ratings));
+
             foreach ($finalRanks as $rank) {
-                $userId = $rank['playerId'];
+                $userId = (string) $rank['playerId'];
                 $position = (int) $rank['position'];
                 $correct = (int) ($rank['correctAnswers'] ?? 0);
                 $total = (int) ($rank['totalQuestions'] ?? max(1, $correct));
@@ -172,6 +188,8 @@ final class SkillRatingService
                     'last_game_at' => now(),
                 ]);
             }
+
+            return true;
         });
     }
 }

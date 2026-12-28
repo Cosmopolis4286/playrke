@@ -23,8 +23,7 @@ final class StopStatsController extends Controller
         return response()->json([
             'success' => true,
             'me' => $this->stats->forUser($userId),
-            'leaderboard' => $this->stats->leaderboard(),
-            'me_id' => $userId,
+            'leaderboard' => $this->stats->leaderboardFor($userId),
             'min_games' => (int) config('stop.stats.min_games_for_ranking'),
         ]);
     }

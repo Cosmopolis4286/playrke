@@ -32,11 +32,6 @@ final class StopPlayerStatsService
         return $this->present($stat, $this->rankOf($stat));
     }
 
-    /**
-     * Mejores jugadores: más victorias y, a igualdad, más puntos. Los nombres son el usuario, nunca el nombre real.
-     *
-     * @return list<array{rank: int, user_id: string, name: string, games_played: int, games_won: int, total_points: int}>
-     */
     public function leaderboard() : array
     {
         return Cache::remember(self::LEADERBOARD_CACHE_KEY, (int) config('stop.stats.cache_seconds'), function() : array {
@@ -44,14 +39,14 @@ final class StopPlayerStatsService
                 ->join('users', 'users.id', '=', 'stop_player_stats.user_id')
                 ->orderByDesc('games_won')->orderByDesc('total_points')->orderBy('stop_player_stats.user_id')
                 ->limit((int) config('stop.stats.leaderboard_size'))
-                ->get(['stop_player_stats.user_id', 'stop_player_stats.games_played', 'stop_player_stats.games_won', 'stop_player_stats.total_points', 'users.username', 'users.first_name']);
+                ->get(['stop_player_stats.user_id', 'stop_player_stats.games_played', 'stop_player_stats.games_won', 'stop_player_stats.total_points', 'users.username']);
 
             $out = [];
             foreach ($rows as $i => $row) {
                 $out[] = [
                     'rank' => $i + 1,
                     'user_id' => (string) $row->user_id,
-                    'name' => trim((string) $row->username) ?: (trim((string) $row->first_name) ?: 'Jugador'),
+                    'name' => trim((string) $row->username) ?: 'Jugador',
                     'games_played' => (int) $row->games_played,
                     'games_won' => (int) $row->games_won,
                     'total_points' => (int) $row->total_points,
@@ -60,6 +55,27 @@ final class StopPlayerStatsService
 
             return $out;
         });
+    }
+
+    /**
+     * Mejores jugadores: más victorias y, a igualdad, más puntos. Los nombres son el usuario, nunca el nombre real.
+     *
+     * @return list<array{rank: int, user_id: string, name: string, games_played: int, games_won: int, total_points: int}>
+     */
+    /**
+     * Ranking para un jugador: sin ids de usuario (solo username) y con `is_me` en su fila. La lista compartida
+     * (en caché) conserva el id internamente.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function leaderboardFor(string $userId) : array
+    {
+        return array_map(function(array $row) use ($userId) : array {
+            $row['is_me'] = $row['user_id'] === $userId;
+            unset($row['user_id']);
+
+            return $row;
+        }, $this->leaderboard());
     }
 
     /**
@@ -115,9 +131,11 @@ final class StopPlayerStatsService
         }
 
         // Cuántos están por delante: más victorias, o las mismas con más puntos (mismo criterio que el ranking).
+        // Con el mismo desempate que el ranking (victorias, puntos y, por último, id): el puesto propio coincide con la tabla.
         return 1 + $this->rankedQuery()->where(function($q) use ($stat) {
             $q->where('games_won', '>', $stat->games_won)
-                ->orWhere(fn ($t) => $t->where('games_won', $stat->games_won)->where('total_points', '>', $stat->total_points));
+                ->orWhere(fn ($t) => $t->where('games_won', $stat->games_won)->where('total_points', '>', $stat->total_points))
+                ->orWhere(fn ($t) => $t->where('games_won', $stat->games_won)->where('total_points', $stat->total_points)->where('stop_player_stats.user_id', '<', $stat->user_id));
         })->count();
     }
 

@@ -126,6 +126,7 @@ class TriviaCloseRaceAndPrivacyTest extends TestCase
     public function the_leaderboard_shows_usernames_not_full_names() : void
     {
         $this->withoutMiddleware([MultiPermissionMiddleware::class, RoleMiddleware::class]);
+        config(['rankings.trivia_min_games' => 1]);
         $viewer = $this->makeUser('player');
         $star = User::factory()->create(['first_name' => 'Maria', 'last_name' => 'Gonzalez', 'username' => 'estrella77']);
         $game = $this->game($this->room('finished'));

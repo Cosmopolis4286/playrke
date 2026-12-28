@@ -4,6 +4,7 @@ namespace App\Domains\Platform\WinEvent\Services;
 
 use App\Domains\Platform\WinEvent\Models\WinEvent;
 use App\Models\User;
+use App\Support\ShortCache;
 use Illuminate\Support\Collection;
 
 /**
@@ -19,7 +20,15 @@ final class WinEventLeaderboardService
     /**
      * @return Collection<int, array{rank: int, winner_name: string, total_amount: float, wins_count: int}>
      */
+    /** Igual para todos los visitantes de la landing: se comparte (60 s, config/rankings.php). */
     public function weeklyTopWinners(int $limit = self::DEFAULT_LIMIT) : Collection
+    {
+        $limit = max(1, min($limit, 50));
+
+        return collect(ShortCache::remember("win-events:leaderboard:{$limit}", (int) config('rankings.cache_seconds', 60), fn () => $this->compute($limit)->all()));
+    }
+
+    private function compute(int $limit) : Collection
     {
         $rows = WinEvent::query()
             ->selectRaw('user_id, SUM(amount_usd) as total_amount, COUNT(*) as wins_count')
@@ -28,11 +37,13 @@ final class WinEventLeaderboardService
             ->where('created_at', '>=', now()->subDays(self::WINDOW_DAYS))
             ->groupBy('user_id')
             ->orderByDesc('total_amount')
+            ->orderByDesc('wins_count')
+            ->orderBy('user_id')
             ->limit($limit)
             ->get();
 
         $users = User::query()
-            ->select('id', 'first_name', 'last_name', 'username')
+            ->select('id', 'username')
             ->whereIn('id', $rows->pluck('user_id'))
             ->get()
             ->keyBy('id');

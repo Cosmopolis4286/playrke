@@ -129,6 +129,6 @@ export interface StopMyStats {
   rank: number | null
 }
 
-export interface StopLeaderboardEntry { rank: number; user_id: string; name: string; games_played: number; games_won: number; total_points: number }
+export interface StopLeaderboardEntry { rank: number; is_me: boolean; name: string; games_played: number; games_won: number; total_points: number }
 
-export interface StopStatsPayload { me: StopMyStats; leaderboard: StopLeaderboardEntry[]; me_id: string; min_games: number }
+export interface StopStatsPayload { me: StopMyStats; leaderboard: StopLeaderboardEntry[]; min_games: number }

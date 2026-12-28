@@ -8,7 +8,6 @@ import type { Column } from '@/js/types/common/table/column-row'
 
 interface Player {
   rank: number
-  player_id: string
   name: string
   games_played: number
   total_score: number
@@ -101,8 +100,8 @@ const tableColumns: Column[] = [
   { key: 'accuracy', label: '% Acierto' }
 ]
 
-/** BaseTable exige `id` por fila — se usa player_id, ya único en el leaderboard. */
-const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.player_id })))
+/** BaseTable exige `id` por fila — se usa el puesto (único en el ranking; no se expone ningún id de usuario). */
+const tableRows = computed(() => props.players.map(p => ({ ...p, id: p.rank })))
 </script>
 
 <template>
