@@ -15,7 +15,6 @@ const form = useForm({
   options: ['', '', '', ''] as string[],
   correct_option_index: 0,
   time_limit_seconds: 15,
-  points: 100,
   difficulty: 'medium' as 'easy' | 'medium' | 'hard',
   category: '',
   explanation: '',
@@ -194,23 +193,6 @@ const difficultyOptions = [
               >
               <p v-if="form.errors.time_limit_seconds" class="mt-1 text-xs text-red-600">
                 {{ form.errors.time_limit_seconds }}
-              </p>
-            </div>
-
-            <!-- Puntos -->
-            <div>
-              <label class="block text-sm font-medium qc-text-secondary mb-1">
-                Puntos <span class="text-red-500">*</span>
-              </label>
-              <input
-                v-model.number="form.points"
-                type="number"
-                min="1"
-                max="1000"
-                class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-              >
-              <p v-if="form.errors.points" class="mt-1 text-xs text-red-600">
-                {{ form.errors.points }}
               </p>
             </div>
 
