@@ -2,7 +2,6 @@
 
 namespace App\Services\ExchangeRate;
 
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -51,11 +50,12 @@ final class ExchangeRateApiService
      */
     public function fetch(?int $userId = null) : ?array
     {
-        $cached = Cache::get(self::CACHE_KEY);
-        if ($cached !== null) {
-            return $cached;
-        }
+        // Un solo proceso consulta la fuente; si falla se sirve el último valor bueno y no se reintenta de inmediato.
+        return \App\Support\Cache\ResilientCache::remember(self::CACHE_KEY, self::CACHE_TTL_SECONDS, fn () => $this->fetchFromSource());
+    }
 
+    private function fetchFromSource() : ?array
+    {
         try {
             // Realiza una petición HTTP GET con un timeout de 5 segundos
             $response = Http::timeout(5)->get(self::API_URL);
@@ -76,11 +76,6 @@ final class ExchangeRateApiService
             if (empty($rates) || ! is_array($rates)) {
                 throw new RuntimeException('La API externa no devolvió tasas válidas.');
             }
-
-            // Solo se cachean respuestas válidas — un fallo NO se cachea, para
-            // que el próximo fetch() pueda reintentar de inmediato en vez de
-            // esperar el TTL completo sirviendo null.
-            Cache::put(self::CACHE_KEY, $rates, self::CACHE_TTL_SECONDS);
 
             return $rates;
         } catch (Throwable $e) {

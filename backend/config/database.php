@@ -187,10 +187,12 @@ return [
 
         'cache' => [
             'url' => env('REDIS_URL'),
-            'host' => env('REDIS_HOST', '127.0.0.1'),
+            // Instancia propia para la caché (REDIS_CACHE_HOST=redis-cache en producción): si la caché crece no
+            // puede dejar sin espacio a las colas y sesiones. Sin la variable usa la misma instancia que antes.
+            'host' => env('REDIS_CACHE_HOST', env('REDIS_HOST', '127.0.0.1')),
             'username' => env('REDIS_USERNAME'),
             'password' => env('REDIS_PASSWORD'),
-            'port' => env('REDIS_PORT', '6379'),
+            'port' => env('REDIS_CACHE_PORT', env('REDIS_PORT', '6379')),
             'database' => env('REDIS_CACHE_DB', '1'),
         ],
     ],

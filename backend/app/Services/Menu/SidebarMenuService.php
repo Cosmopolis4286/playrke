@@ -583,6 +583,12 @@ class SidebarMenuService
                     'route' => 'admin.delivery.page',
                     'permission' => 'users.view',
                 ],
+                'performance_overview' => [
+                    'title' => 'Rendimiento',
+                    'group' => 'Negocio',
+                    'route' => 'admin.performance.page',
+                    'permission' => 'audit.view',
+                ],
                 'search_overview' => [
                     'title' => 'Búsquedas',
                     'group' => 'Negocio',
@@ -1177,6 +1183,37 @@ class SidebarMenuService
             return 0;
         }
 
+        return \App\Support\ShortCache::remember("badge:bingo_payments:{$user->id}", (int) config('performance.badge_cache_seconds', 10), fn () => $this->computePendingBingoCardPaymentsCount($user));
+    }
+
+    /**
+     * Cuenta los movimientos de billetera pendientes de revisión: cualquier
+     * tipo con requires_approval=true en el catálogo MovementType (incluye
+     * DEPOSIT/WITHDRAWAL y cualquier tipo custom aprobable creado por admin).
+     */
+    /** Palabras de Stop pendientes de decisión (la cola de moderación). */
+    public function pendingStopWordsCount() : int
+    {
+        return \App\Support\ShortCache::remember('badge:stop_words', (int) config('performance.badge_cache_seconds', 10), fn () => \App\Domains\Games\Stop\Models\StopWord::query()->where('status', 'pending')->count());
+    }
+
+    /**
+     * Depósitos USDT que esperan a tesorería: órdenes en revisión más
+     * transferencias recibidas sin dueño.
+     */
+    public function pendingUsdtDepositReviewCount() : int
+    {
+        return \App\Support\ShortCache::remember('badge:usdt_review', (int) config('performance.badge_cache_seconds', 10), fn () => \App\Domains\Payments\Models\UsdtDepositOrder::where('status', \App\Domains\Payments\Models\UsdtDepositOrder::STATUS_MANUAL_REVIEW)->count()
+            + \App\Domains\Payments\Models\UsdtInboundTransfer::where('status', \App\Domains\Payments\Models\UsdtInboundTransfer::STATUS_UNMATCHED)->count());
+    }
+
+    public function pendingWalletMovementsCount() : int
+    {
+        return \App\Support\ShortCache::remember('badge:wallet_pending', (int) config('performance.badge_cache_seconds', 10), fn () => $this->computePendingWalletMovementsCount());
+    }
+
+    private function computePendingBingoCardPaymentsCount(\App\Models\User $user) : int
+    {
         $query = \App\Domains\Games\Bingo\Models\Card\CardPayment\BingoCardPayment::where('payment_status', 'PENDING');
 
         if ($user->hasRole('superadmin') || $user->hasRole('admin')) {
@@ -1189,28 +1226,7 @@ class SidebarMenuService
         return $network ? $query->whereIn('seller_user_id', $network)->count() : 0;
     }
 
-    /**
-     * Cuenta los movimientos de billetera pendientes de revisión: cualquier
-     * tipo con requires_approval=true en el catálogo MovementType (incluye
-     * DEPOSIT/WITHDRAWAL y cualquier tipo custom aprobable creado por admin).
-     */
-    /** Palabras de Stop pendientes de decisión (la cola de moderación). */
-    public function pendingStopWordsCount() : int
-    {
-        return \App\Domains\Games\Stop\Models\StopWord::query()->where('status', 'pending')->count();
-    }
-
-    /**
-     * Depósitos USDT que esperan a tesorería: órdenes en revisión más
-     * transferencias recibidas sin dueño.
-     */
-    public function pendingUsdtDepositReviewCount() : int
-    {
-        return \App\Domains\Payments\Models\UsdtDepositOrder::where('status', \App\Domains\Payments\Models\UsdtDepositOrder::STATUS_MANUAL_REVIEW)->count()
-            + \App\Domains\Payments\Models\UsdtInboundTransfer::where('status', \App\Domains\Payments\Models\UsdtInboundTransfer::STATUS_UNMATCHED)->count();
-    }
-
-    public function pendingWalletMovementsCount() : int
+    private function computePendingWalletMovementsCount() : int
     {
         $approvableTypes = \App\Models\MovementType::catalog()
             ->filter(fn ($type) => $type->requires_approval)

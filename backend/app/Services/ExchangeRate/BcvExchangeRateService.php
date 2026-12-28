@@ -2,7 +2,6 @@
 
 namespace App\Services\ExchangeRate;
 
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -49,20 +48,11 @@ final class BcvExchangeRateService
      */
     public function fetch() : ?float
     {
-        $cached = Cache::get(self::CACHE_KEY);
-        if ($cached !== null) {
-            return (float) $cached;
-        }
-
-        $rate = $this->fetchFromBcv() ?? $this->fetchFromFallbackApi();
-
-        // No se cachea null — un fallo de ambas fuentes no debe bloquear el
-        // próximo intento hasta que expire el TTL completo.
-        if ($rate !== null) {
-            Cache::put(self::CACHE_KEY, $rate, self::CACHE_TTL_SECONDS);
-        }
-
-        return $rate;
+        return (($rate = \App\Support\Cache\ResilientCache::remember(
+            self::CACHE_KEY,
+            self::CACHE_TTL_SECONDS,
+            fn () => $this->fetchFromBcv() ?? $this->fetchFromFallbackApi(),
+        )) !== null) ? (float) $rate : null;
     }
 
     /**

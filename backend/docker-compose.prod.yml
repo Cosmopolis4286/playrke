@@ -249,6 +249,27 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # ─── Redis de caché ────────────────────────────────────────────────────────
+  # Instancia separada de `redis` (colas, sesiones, locks): una caché que crece no puede dejar sin espacio a las colas.
+  # volatile-lru: al llenarse expulsa solo claves con caducidad (la caché normal); las claves sin caducidad
+  # (cursores, Cache::forever) no se tocan. Se activa con REDIS_CACHE_HOST=redis-cache en .env.prod; sin esa
+  # variable la app sigue usando `redis`. Los locks siguen en la instancia principal (REDIS_CACHE_LOCK_CONNECTION).
+  redis-cache:
+    image: redis:7-alpine
+    container_name: playrke_redis_cache
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory ${REDIS_CACHE_MAXMEMORY:-256mb} --maxmemory-policy volatile-lru --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_cache_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks:
+      - playrke_network
+    restart: unless-stopped
+    logging: *default-logging
+
   # ─── Reverb — WebSocket ────────────────────────────────────────────────────
   reverb:
     build:
@@ -651,6 +672,7 @@ volumes:
   mysql_data:
     driver: local
   redis_data:
+  redis_cache_data:
     driver: local
   letsencrypt:
     driver: local
