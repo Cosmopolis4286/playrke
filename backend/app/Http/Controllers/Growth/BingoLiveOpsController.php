@@ -58,6 +58,7 @@ final class BingoLiveOpsController extends Controller
                 'live_rooms' => $live,
                 'starting_in_15_min' => $soon,
                 'draw_workers' => $workers,
+                'draw_mode' => (string) config('bingo.draw_mode', 'worker'),
                 'at_risk' => ($live + $soon) > $workers,
             ],
             'alert_after_seconds' => (int) config('bingo.start_delay_alert_seconds', 30),

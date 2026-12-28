@@ -125,17 +125,12 @@ class BingoRoomPrizePoolEditGuardTest extends TestCase
     }
 
     #[Test]
-    public function una_sala_in_progress_se_considera_bloqueada_aunque_no_se_consulte_la_ronda() : void
+    public function reenviar_el_formulario_sin_cambios_pasa() : void
     {
-        $room = $this->room();
-        $status = new GameStatus;
-        $status->setAttribute('code', 'IN_PROGRESS');
-        $room->setRelation('status', $status);
-
-        $locked = (new ReflectionMethod(BingoRoomCrudService::class, 'hasStartedDraw'))
-            ->invoke(app(BingoRoomCrudService::class), $room);
-
-        $this->assertTrue($locked);
+        // Incluye cambios en campos editables (comisión) y datos que solo son de
+        // presentación (prizeName, prizeValue del premio físico).
+        $this->guard($this->room(), $this->dto());
+        $this->addToAssertionCount(1);
     }
 
     #[Test]
@@ -149,19 +144,24 @@ class BingoRoomPrizePoolEditGuardTest extends TestCase
         $round = new BingoRound(['round' => 1, 'status' => 'IN_PROGRESS']);
         $room->setRelation('rounds', collect([$round]));
 
-        $locked = (new ReflectionMethod(BingoRoomCrudService::class, 'hasStartedDraw'))
-            ->invoke(app(BingoRoomCrudService::class), $room);
+        $locked = (new ReflectionMethod(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class, 'hasStartedDraw'))
+            ->invoke(app(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class), $room);
 
         $this->assertTrue($locked);
     }
 
     #[Test]
-    public function reenviar_el_formulario_sin_cambios_pasa() : void
+    public function una_sala_in_progress_se_considera_bloqueada_aunque_no_se_consulte_la_ronda() : void
     {
-        // Incluye cambios en campos editables (comisión) y datos que solo son de
-        // presentación (prizeName, prizeValue del premio físico).
-        $this->guard($this->room(), $this->dto());
-        $this->addToAssertionCount(1);
+        $room = $this->room();
+        $status = new GameStatus;
+        $status->setAttribute('code', 'IN_PROGRESS');
+        $room->setRelation('status', $status);
+
+        $locked = (new ReflectionMethod(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class, 'hasStartedDraw'))
+            ->invoke(app(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class), $room);
+
+        $this->assertTrue($locked);
     }
 
     /** DTO equivalente a reenviar el formulario sin cambios, con overrides. */
@@ -188,8 +188,8 @@ class BingoRoomPrizePoolEditGuardTest extends TestCase
 
     private function guard(BingoRoom $room, BingoRoomUpdateDTO $dto) : void
     {
-        (new ReflectionMethod(BingoRoomCrudService::class, 'guardSalesLockedFields'))
-            ->invoke(app(BingoRoomCrudService::class), $room, $dto);
+        (new ReflectionMethod(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class, 'guardSalesLockedFields'))
+            ->invoke(app(\App\Domains\Games\Bingo\Services\Room\BingoRoomEditGuard::class), $room, $dto);
     }
 
     /** Sala FIXED con 2 rondas (60% / premio físico), seriales y precio manual por moneda. */

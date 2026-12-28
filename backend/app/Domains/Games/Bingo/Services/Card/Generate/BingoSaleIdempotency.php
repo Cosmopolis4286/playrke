@@ -6,6 +6,7 @@ use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Idempotencia en base de datos de la venta del punto de venta.
@@ -18,10 +19,19 @@ use Illuminate\Support\Facades\DB;
  */
 class BingoSaleIdempotency
 {
-    public const TABLE = 'bingo_sale_idempotency';
-
     /** Contador diario de ventas repetidas que se respondieron sin duplicar (para Negocio › Sorteos en vivo). */
     public const REPLAY_COUNTER = 'bingo_sale_idem:replays:';
+    public const TABLE = 'bingo_sale_idempotency';
+
+    public static function replays(string $date) : int
+    {
+        return (int) Cache::get(self::REPLAY_COUNTER . $date, 0);
+    }
+
+    public function abandon(int $id) : void
+    {
+        DB::table(self::TABLE)->where('id', $id)->where('status', 'PROCESSING')->delete();
+    }
 
     /**
      * @return array{state: 'new', id: int}|array{state: 'replay', response: array<string, mixed>}
@@ -76,19 +86,9 @@ class BingoSaleIdempotency
         DB::table(self::TABLE)->where('id', $id)->update(['status' => 'DONE', 'response' => json_encode($response), 'updated_at' => now()]);
     }
 
-    public function abandon(int $id) : void
-    {
-        DB::table(self::TABLE)->where('id', $id)->where('status', 'PROCESSING')->delete();
-    }
-
     public function prune(int $days) : int
     {
         return DB::table(self::TABLE)->where('created_at', '<', now()->subDays($days))->delete();
-    }
-
-    public static function replays(string $date) : int
-    {
-        return (int) Cache::get(self::REPLAY_COUNTER . $date, 0);
     }
 
     private function countReplay() : void
@@ -97,7 +97,7 @@ class BingoSaleIdempotency
             $key = self::REPLAY_COUNTER . now()->format('Y-m-d');
             Cache::add($key, 0, now()->addDays(35));
             Cache::increment($key);
-        } catch (\Throwable) {
+        } catch (Throwable) {
             // las métricas nunca bloquean una venta
         }
     }

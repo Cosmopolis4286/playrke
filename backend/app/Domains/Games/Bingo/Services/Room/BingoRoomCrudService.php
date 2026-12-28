@@ -17,7 +17,6 @@ use App\Domains\Games\Bingo\Models\Room\BingoRoomConfig;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
 use App\Domains\Games\Bingo\Models\Round\BingoRoundPrize;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomMetricsSynchronizer;
-use App\Domains\Games\Bingo\ValueObjects\BingoRoomPrizeRules;
 use App\Domains\Wallet\Services\WalletService;
 use App\Http\Resources\Games\Bingo\Room\BingoRoomResource;
 use App\Models\Games\Common\PrizePool\PrizePoolType;
@@ -26,8 +25,6 @@ use App\Models\Games\Common\Utils\GameStatus;
 use App\Services\ExchangeRate\ExchangeRateDomainService;
 use App\Services\Utils\Snowflake\SnowflakeBatchService;
 use Carbon\Carbon;
-use Closure;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -57,13 +54,9 @@ class BingoRoomCrudService
      * Registra un evento de dominio delegando al BingoRoomAuditLogger centralizado.
      */
     /** Campos de la configuración que no se auditan (internos/derivados). */
-    private const CONFIG_AUDIT_IGNORED = ['id', 'room_id', 'created_at', 'updated_at', 'deleted_at', 'unix_date'];
+    private readonly BingoRoomAuditRecorder $audit;
 
-    /** Campos sensibles: se audita que cambiaron, nunca su valor. */
-    private const CONFIG_AUDIT_MASKED = ['access_code', 'room_password'];
-
-    /** Cache de rol admin por userId dentro de la request actual (evita doble query). */
-    private array $adminRoleCache = [];
+    private readonly BingoRoomEditGuard $guard;
 
     public function __construct(
         private readonly \App\Domains\Games\Bingo\Contracts\Room\BingoRoomRepositoryInterface $bingoRooms,
@@ -72,7 +65,12 @@ class BingoRoomCrudService
         private readonly WalletService $walletService,
         private readonly BingoRoomAuditLogger $auditLogger,
         private readonly SnowflakeBatchService $snowflakeService,
+        ?BingoRoomAuditRecorder $audit = null,
+        ?BingoRoomEditGuard $guard = null,
     ) {
+        // Opcionales al final: la subclase de generación automática construye el servicio con los seis primeros.
+        $this->audit = $audit ?? new BingoRoomAuditRecorder($auditLogger);
+        $this->guard = $guard ?? new BingoRoomEditGuard;
     }
 
     /**
@@ -93,7 +91,7 @@ class BingoRoomCrudService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($this->hasStartedDraw($room)) {
+            if ($this->guard->hasStartedDraw($room)) {
                 throw BingoRoomException::activationInvalidState();
             }
 
@@ -104,7 +102,7 @@ class BingoRoomCrudService
 
             $userId = Auth::id();
             $isCreator = $userId !== null && (string) $room->creator_user_id === (string) $userId;
-            $isAdmin = $userId !== null && $this->isUserAdmin((int) $userId);
+            $isAdmin = $userId !== null && $this->audit->isUserAdmin((int) $userId);
 
             if (! $isCreator && ! $isAdmin) {
                 throw BingoRoomException::activationForbidden();
@@ -139,7 +137,7 @@ class BingoRoomCrudService
 
             StartBingoDrawJob::dispatch((string) $room->id)->onQueue('bingo-draw');
 
-            $this->recordAudit(
+            $this->audit->recordAudit(
                 $room,
                 BingoRoomAuditLogger::EVENT_MANUALLY_ACTIVATED,
                 'Sala activada manualmente por ' . ($isCreator ? 'el anfitrión' : 'un administrador') . '.',
@@ -190,7 +188,7 @@ class BingoRoomCrudService
                 throw BingoRoomException::invalidStatusChange();
             }
 
-            if ($this->hasStartedDraw($locked)) {
+            if ($this->guard->hasStartedDraw($locked)) {
                 throw BingoRoomException::roomNotEditableStatus();
             }
 
@@ -302,7 +300,7 @@ class BingoRoomCrudService
             ->map(fn ($price) => (float) $price)
             ->toArray();
 
-        $roundsConfig = $this->roundsConfigFromRoom($room);
+        $roundsConfig = $this->guard->roundsConfigFromRoom($room);
 
         // La copia se crea sin fecha/hora para evitar que quede con unix_date en el
         // pasado (si la sala original ya expiró) y sea inmediatamente expirada por el cron.
@@ -384,7 +382,7 @@ class BingoRoomCrudService
                 throw BingoRoomException::alreadyDeleted();
             }
 
-            if ($this->hasStartedDraw($locked)) {
+            if ($this->guard->hasStartedDraw($locked)) {
                 throw BingoRoomException::roomNotEditableStatus();
             }
 
@@ -423,7 +421,7 @@ class BingoRoomCrudService
                 throw BingoRoomException::notFound();
             }
 
-            $hasFinancialTrace = $this->hasStartedDraw($locked)
+            $hasFinancialTrace = $this->guard->hasStartedDraw($locked)
                 || app(BingoRoomMetricsSynchronizer::class)->countPlayers($locked) > 0
                 || BingoCardLot::query()->where('room_id', $locked->id)->exists()
                 || ($locked->prize_pool ?? 0) > 0;
@@ -632,7 +630,7 @@ class BingoRoomCrudService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($this->hasStartedDraw($room)) {
+            if ($this->guard->hasStartedDraw($room)) {
                 throw BingoRoomException::activationInvalidState();
             }
 
@@ -643,7 +641,7 @@ class BingoRoomCrudService
 
             $userId = Auth::id();
             $isCreator = $userId !== null && (string) $room->creator_user_id === (string) $userId;
-            $isAdmin = $userId !== null && $this->isUserAdmin((int) $userId);
+            $isAdmin = $userId !== null && $this->audit->isUserAdmin((int) $userId);
 
             if (! $isCreator && ! $isAdmin) {
                 throw BingoRoomException::activationForbidden();
@@ -670,7 +668,7 @@ class BingoRoomCrudService
                 'start_mode' => 'SCHEDULED',
             ]);
 
-            $this->recordAudit(
+            $this->audit->recordAudit(
                 $room,
                 BingoRoomAuditLogger::EVENT_START_MODE_CHANGED,
                 'Inicio programado para el ' . $scheduled->format('d/m/Y H:i') . ' por ' . ($isCreator ? 'el anfitrión' : 'un administrador') . ' — la sala pasó de inicio manual a horario programado.',
@@ -735,7 +733,7 @@ class BingoRoomCrudService
                 throw BingoRoomException::invalidStatusChange();
             }
 
-            if ($this->hasStartedDraw($locked)) {
+            if ($this->guard->hasStartedDraw($locked)) {
                 throw BingoRoomException::roomNotEditableStatus();
             }
 
@@ -844,7 +842,7 @@ class BingoRoomCrudService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($locked->status?->code !== 'IN_PROGRESS' && ! $this->hasStartedDraw($locked)) {
+            if ($locked->status?->code !== 'IN_PROGRESS' && ! $this->guard->hasStartedDraw($locked)) {
                 throw BingoRoomException::voidDrawNotStarted();
             }
             if (in_array($locked->status?->code, ['FINISHED', 'CANCELLED', 'DELETED'], true)) {
@@ -1258,53 +1256,6 @@ class BingoRoomCrudService
         return $base;
     }
 
-    /**
-     * Precio del cartón: en modo base USD se compara el precio USD y su
-     * redondeo (los precios locales se recalculan con la tasa vigente); en modo
-     * manual, el precio de cada moneda que ya existía (agregar una moneda nueva
-     * con su precio sí está permitido: todavía no tiene compradores).
-     */
-    private function cardPriceChanged(BingoRoom $room, BingoRoomUpdateDTO $dto, Closure $num) : bool
-    {
-        $current = $room->config;
-        if ($dto->useBaseUsd !== null && (bool) $current->use_base_usd !== $dto->useBaseUsd) {
-            return true;
-        }
-
-        $useBaseUsd = $dto->useBaseUsd ?? (bool) $current->use_base_usd;
-        if ($useBaseUsd) {
-            return ($dto->cardPriceUsd !== null && $num($current->card_price_usd) !== $num($dto->cardPriceUsd))
-                || $num($current->usd_exchange_round_step) !== $num($dto->usdExchangeRoundStep);
-        }
-
-        if ($dto->cardPriceByCurrency === null) {
-            return false;
-        }
-        foreach ($room->cardPrices as $price) {
-            $key = (string) $price->currency_id;
-            if (array_key_exists($key, $dto->cardPriceByCurrency)
-                && $num($price->card_price) !== $num($dto->cardPriceByCurrency[$key])
-            ) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Foto de la configuración editable de la sala (más el bote) para comparar antes/después.
-     *
-     * @return array<string, mixed>
-     */
-    private function configSnapshot(BingoRoom $room, ?BingoRoomConfig $config) : array
-    {
-        $data = $config ? Arr::except($config->getAttributes(), self::CONFIG_AUDIT_IGNORED) : [];
-        $data['prize_pool'] = $room->prize_pool;
-
-        return $data;
-    }
-
     private function createRefundFailure(BingoCardLot $lot, BingoRoom $room, float $amount, string $reason) : void
     {
         BingoLotRefundFailure::create([
@@ -1316,206 +1267,6 @@ class BingoRoomCrudService
             'error_message' => $reason,
             'status' => 'PENDING',
         ]);
-    }
-
-    /**
-     * Diferencias {campo: {from, to}}; compara numéricos por valor ("10.00" == "10").
-     *
-     * @return array<string, array{from: mixed, to: mixed}>
-     */
-    private function diffSnapshots(array $before, array $after) : array
-    {
-        $changes = [];
-        foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $key) {
-            $from = $before[$key] ?? null;
-            $to = $after[$key] ?? null;
-            $same = is_numeric($from) && is_numeric($to) ? (float) $from === (float) $to : $from == $to;
-            if ($same) {
-                continue;
-            }
-            $changes[$key] = in_array($key, self::CONFIG_AUDIT_MASKED, true)
-                ? ['from' => '***', 'to' => '***']
-                : ['from' => $from, 'to' => $to];
-        }
-
-        return $changes;
-    }
-
-    /**
-     * Impide quitar de "monedas permitidas" una moneda que ya tenga cartones
-     * vendidos (BingoCardLot activo) en la sala — dejaría esas ventas sin
-     * precio de cartón asociado tras el sync de syncCardPrices().
-     *
-     * @param array $newAllowedCurrencies IDs de monedas que quedarán permitidas tras el update
-     *
-     * @throws BingoRoomException Si alguna moneda con ventas quedaría excluida
-     */
-    private function guardAgainstRemovingSoldCurrencies(string $roomId, array $newAllowedCurrencies) : void
-    {
-        $soldCurrencyIds = BingoCardLot::where('room_id', $roomId)
-            ->where('status', 'ACTIVE')
-            ->distinct()
-            ->pluck('currency_id');
-
-        $newAllowedSet = array_map('strval', $newAllowedCurrencies);
-        $removedSoldIds = $soldCurrencyIds->reject(fn ($id) => in_array((string) $id, $newAllowedSet, true));
-
-        if ($removedSoldIds->isEmpty()) {
-            return;
-        }
-
-        $labels = \App\Models\Currency::whereIn('id', $removedSoldIds)->pluck('iso_code')->implode(', ');
-
-        throw BingoRoomException::currencyRemovalWithSalesNotAllowed($labels ?: $removedSoldIds->implode(', '));
-    }
-
-    /**
-     * Con cartones vendidos no se puede cambiar lo que el jugador "compró":
-     *  - Tipo de bote y "Valor Fijo/Extra": prize_pool ya incluye los aportes
-     *    de esas ventas sobre el monto inicial.
-     *  - Rondas (cantidad, tipo, patrón, % / montos / premio) y %Rondas: son
-     *    los premios anunciados al momento de la compra. Además syncRounds()
-     *    borra y recrea las rondas en cada guardado.
-     *  - Seriales, variante (los cartones ya se generaron con ese formato) y
-     *    precio del cartón (mismo cartón, mismo precio para todos).
-     * Siguen editables: comisión, jackpot, horario, capacidad, cartón
-     * personalizado/especial, acceso privado. Quitar monedas vendidas ya tiene
-     * su propio guard (guardAgainstRemovingSoldCurrencies).
-     *
-     * Un campo en null en el DTO se trata como "no enviado" y no se compara.
-     *
-     * @throws BingoRoomException Con la lista de campos que se intentó cambiar
-     */
-    private function guardSalesLockedFields(BingoRoom $room, BingoRoomUpdateDTO $dto) : void
-    {
-        $room->loadMissing(['config', 'cardPrices', 'rounds.prizes']);
-        $current = $room->config;
-        if (! $current) {
-            return;
-        }
-
-        $num = fn ($v) => $v === null ? null : round((float) $v, 2);
-        $diff = fn ($old, $new) => $new !== null && $old !== $new;
-        $changed = [];
-
-        // Bote
-        if ($diff((string) $current->prize_pool_type_id, $dto->prizePoolType !== null ? (string) $dto->prizePoolType : null)) {
-            $changed[] = 'el tipo de bote';
-        } else {
-            // En acumulativo / Premio puro el monto no aplica (el request lo descarta),
-            // así que no se compara: una sala vieja con monto residual no queda bloqueada.
-            $type = PrizePoolType::find($current->prize_pool_type_id);
-            $roundTypes = BingoRoomPrizeRules::roundTypes($dto->roundsConfig ?? $this->roundsConfigFromRoom($room));
-            if ($type && BingoRoomPrizeRules::usesInitialAmount($type->code, $roundTypes)
-                && ($num($current->amount_added_prize_pool) ?? 0.0) !== ($num($dto->amountAddedPrizePool) ?? 0.0)
-            ) {
-                $changed[] = 'el valor fijo/extra';
-            }
-        }
-
-        // Rondas
-        if ($diff((int) $current->rounds, $dto->rounds)
-            || ($dto->roundsConfig !== null
-                && $this->normalizeRounds($this->roundsConfigFromRoom($room)) !== $this->normalizeRounds($dto->roundsConfig))
-        ) {
-            $changed[] = 'las rondas y sus premios';
-        }
-        if ($diff($num($current->rounds_pct), $num($dto->roundsPct))) {
-            $changed[] = 'el % de rondas';
-        }
-
-        // Seriales
-        if ($diff((bool) $current->use_serials, $dto->useSerials)
-            || ($dto->useSerials && ($num($current->serials_pct) !== $num($dto->serialsPct) || (int) $current->num_serials !== (int) $dto->numSerials))
-        ) {
-            $changed[] = 'los seriales';
-        }
-
-        // Variante
-        if ($diff($current->game_variant ?? 'BINGO_75', $dto->gameVariant)) {
-            $changed[] = 'la variante de bingo';
-        }
-
-        // Precio del cartón
-        if ($this->cardPriceChanged($room, $dto, $num)) {
-            $changed[] = 'el precio del cartón';
-        }
-
-        if ($changed) {
-            throw BingoRoomException::fieldsLockedBySales($changed);
-        }
-    }
-
-    /**
-     * Regla única del ciclo de vida: una sala queda protegida desde IN_PROGRESS,
-     * incluso si el status global quedó desincronizado con las rondas.
-     * Los callers deben tomar primero lockForUpdate sobre la sala.
-     */
-    private function hasStartedDraw(BingoRoom $room) : bool
-    {
-        if (in_array($room->status?->code, ['IN_PROGRESS', 'FINISHED'], true)) {
-            return true;
-        }
-
-        if ($room->relationLoaded('rounds')) {
-            return $room->rounds->contains(
-                fn ($round) => in_array($round->status, ['IN_PROGRESS', 'FINISHED'], true),
-            );
-        }
-
-        return BingoRound::where('room_id', (string) $room->id)
-            ->whereIn('status', ['IN_PROGRESS', 'FINISHED'])
-            ->exists();
-    }
-
-    /**
-     * Determina si el usuario tiene rol admin o superadmin vigente.
-     */
-    private function isUserAdmin(int $userId) : bool
-    {
-        return $this->resolveAdminRole($userId) !== null;
-    }
-
-    /**
-     * Forma canónica de roundsConfig para comparar: solo los campos que definen
-     * el premio de cada ronda según su tipo (ignora prizeName, claves de más, etc.).
-     */
-    private function normalizeRounds(array $roundsConfig) : array
-    {
-        return array_values(array_map(function($r) {
-            $type = $r['prizeType'] ?? 'percentage';
-            $fixed = [];
-            if ($type === 'fixed') {
-                foreach (($r['prizeValueByCurrency'] ?? []) as $cur => $v) {
-                    $fixed[(string) $cur] = $v === null || $v === '' ? null : round((float) $v, 2);
-                }
-                ksort($fixed);
-            }
-
-            return [
-                'type' => $type,
-                'pattern' => (string) ($r['bingoPattern'] ?? ''),
-                // 0 y null = "sin %" (BingoRoomResource manda 0 cuando la ronda no tiene fila PCT)
-                'pct' => $type === 'percentage' && (float) ($r['prizeValue'] ?? 0) > 0 ? round((float) $r['prizeValue'], 2) : null,
-                'fixed' => $fixed,
-                'prizeId' => $type === 'prize' ? (string) ($r['prizeId'] ?? '') : '',
-            ];
-        }, $roundsConfig));
-    }
-
-    private function recordAudit(BingoRoom $room, string $event, ?string $description = null, array $metadata = []) : void
-    {
-        $userId = Auth::id();
-        $actorRole = $userId ? $this->resolveActorRole((int) $userId, $room) : 'system';
-
-        $this->auditLogger->log(
-            $room,
-            $event,
-            $actorRole,
-            $description ?? '',
-            $metadata,
-            $userId ? (string) $userId : null,
-        );
     }
 
     /**
@@ -1535,45 +1286,6 @@ class BingoRoomCrudService
                         ->onQueue('bingo-refunds');
                 }
             });
-    }
-
-    /**
-     * Resuelve el rol bajo el cual el usuario actúa sobre la sala,
-     * para fines de auditoría: 'creator' | 'admin' | 'superadmin' | null
-     */
-    private function resolveActorRole(int $userId, BingoRoom $room) : ?string
-    {
-        if ((string) $room->creator_user_id === (string) $userId) {
-            return 'creator';
-        }
-
-        return $this->resolveAdminRole($userId);
-    }
-
-    /**
-     * Devuelve el prefijo del rol admin/superadmin activo del usuario, o null si no tiene.
-     * Resultado cacheado en memoria para la duración de la request (evita doble query
-     * cuando isUserAdmin() y resolveActorRole() se llaman en el mismo flujo).
-     */
-    private function resolveAdminRole(int $userId) : ?string
-    {
-        if (array_key_exists($userId, $this->adminRoleCache)) {
-            return $this->adminRoleCache[$userId];
-        }
-
-        // orderBy con CASE en lugar de FIELD() para compatibilidad con SQLite en tests.
-        $role = \DB::table('role_user')
-            ->join('roles', 'role_user.role_id', '=', 'roles.id')
-            ->where('role_user.user_id', $userId)
-            ->whereIn('roles.prefix', ['admin', 'superadmin'])
-            ->where(function($q) {
-                $q->whereNull('role_user.expires_at')
-                    ->orWhere('role_user.expires_at', '>', now());
-            })
-            ->orderByRaw("CASE roles.prefix WHEN 'superadmin' THEN 0 ELSE 1 END")
-            ->value('roles.prefix');
-
-        return $this->adminRoleCache[$userId] = $role;
     }
 
     /**
@@ -1600,7 +1312,7 @@ class BingoRoomCrudService
      */
     private function resolveFromHouse(int $userId) : string
     {
-        return $this->isUserAdmin($userId) ? 'Y' : 'N';
+        return $this->audit->isUserAdmin($userId) ? 'Y' : 'N';
     }
 
     /**
@@ -1630,51 +1342,6 @@ class BingoRoomCrudService
         $prizePool = ! $type->isAccumulative() ? ($amountAddedPrizePool ?? 0) : 0;
 
         return compact('rkeCommission', 'prizePool');
-    }
-
-    /**
-     * roundsConfig (formato del request) reconstruido desde las rondas guardadas.
-     * Requiere rounds.prizes cargado (y rounds.prizes.prize si se usa prizeName).
-     *
-     * El valor de cada ronda vive en bingo_round_prizes, no en bingo_rounds
-     * (ver syncRounds()): PCT → fila con currency_id null; FIXED → una fila por
-     * moneda; OTHER → fila con prize_id. Antes copyRoom() leía
-     * $round->prize_value / $round->prize_id (columnas inexistentes → null), así
-     * que "copiar sala" perdía los % de las rondas y los premios físicos.
-     */
-    private function roundsConfigFromRoom(BingoRoom $room) : array
-    {
-        return $room->rounds
-            ->sortBy('round')
-            ->values()
-            ->map(function($r) {
-                $prizeType = match ($r->prize_type) {
-                    'PCT' => 'percentage',
-                    'FIXED' => 'fixed',
-                    default => 'prize',
-                };
-
-                $pctEntry = $r->prizes->first(fn ($p) => $p->currency_id === null && $p->prize_id === null);
-                $prizeEntry = $r->prizes->first(fn ($p) => $p->prize_id !== null);
-
-                $config = [
-                    'prizeType' => $prizeType,
-                    'bingoPattern' => $r->bingo_pattern_id,
-                    'prizeValue' => $prizeType === 'percentage' && $pctEntry ? (float) $pctEntry->prize_value : null,
-                    'prizeId' => $prizeType === 'prize' ? $prizeEntry?->prize_id : null,
-                    'prizeName' => $prizeType === 'prize' ? ($prizeEntry?->prize?->name ?? null) : null,
-                ];
-
-                if ($prizeType === 'fixed') {
-                    $config['prizeValueByCurrency'] = $r->prizes
-                        ->filter(fn ($p) => $p->currency_id !== null)
-                        ->mapWithKeys(fn ($p) => [(string) $p->currency_id => (float) $p->prize_value])
-                        ->toArray();
-                }
-
-                return $config;
-            })
-            ->toArray();
     }
 
     /**
@@ -1724,7 +1391,7 @@ class BingoRoomCrudService
 
             // Defensa adicional ante datos históricos/inconsistentes: aun si por
             // algún fallo no se actualizó status_id, una ronda iniciada impide editar.
-            $hasStartedRound = ! $isCreate && $this->hasStartedDraw($room);
+            $hasStartedRound = ! $isCreate && $this->guard->hasStartedDraw($room);
 
             if ($hasStartedRound) {
                 throw BingoRoomException::roomNotEditableStatus();
@@ -1739,7 +1406,7 @@ class BingoRoomCrudService
             // que ya tenga cartones vendidos (ventas reales) — evita dejar huérfanas
             // compras existentes sin precio de cartón asociado tras syncCardPrices().
             if (! $isCreate && $dto->allowedCurrencies !== null) {
-                $this->guardAgainstRemovingSoldCurrencies($room->id, $dto->allowedCurrencies);
+                $this->guard->guardAgainstRemovingSoldCurrencies($room->id, $dto->allowedCurrencies);
             }
 
             // Una sola query cacheada para todos los status IDs necesarios
@@ -1776,7 +1443,7 @@ class BingoRoomCrudService
             //   compró (bote, rondas, seriales, variante, precio — ver guardSalesLockedFields).
             $hasSales = ! $isCreate && BingoCardLot::query()->where('room_id', $room->id)->where('status', 'ACTIVE')->exists();
             if ($hasSales) {
-                $this->guardSalesLockedFields($room, $dto);
+                $this->guard->guardSalesLockedFields($room, $dto);
             }
             $dataToUpdate = $hasSales ? [] : ['prize_pool' => $prizePool];
 
@@ -1786,7 +1453,7 @@ class BingoRoomCrudService
             }
 
             // Auditoría de cambios: foto de la configuración (y del bote) antes de guardar.
-            $configBefore = $isCreate ? null : $this->configSnapshot($room, $room->config);
+            $configBefore = $isCreate ? null : $this->audit->configSnapshot($room, $room->config);
 
             // Actualizar sala
             $this->bingoRooms->update($room->id, $dataToUpdate);
@@ -1803,9 +1470,9 @@ class BingoRoomCrudService
             );
 
             if ($configBefore !== null) {
-                $changes = $this->diffSnapshots($configBefore, $this->configSnapshot($room->fresh(), $config->fresh()));
+                $changes = $this->audit->diffSnapshots($configBefore, $this->audit->configSnapshot($room->fresh(), $config->fresh()));
                 if ($changes !== []) {
-                    $this->recordAudit(
+                    $this->audit->recordAudit(
                         $room,
                         BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
                         'Configuración de la sala modificada: ' . implode(', ', array_keys($changes)),
@@ -1822,7 +1489,7 @@ class BingoRoomCrudService
 
             // Auditoría: registrar la creación de salas sin horario (requieren activación manual)
             if ($isCreate && ($configData['start_mode'] ?? 'SCHEDULED') === 'MANUAL') {
-                $this->recordAudit(
+                $this->audit->recordAudit(
                     $room,
                     BingoRoomAuditLogger::EVENT_CREATED_UNSCHEDULED,
                     'Sala creada sin horario de inicio — requiere activación manual del anfitrión o un administrador.',
@@ -1837,7 +1504,7 @@ class BingoRoomCrudService
                     ? 'La sala pasó de horario programado a inicio manual — ahora requiere activación manual del anfitrión o un administrador.'
                     : 'La sala pasó de inicio manual a horario programado — su sorteo se iniciará automáticamente según la fecha y hora configuradas.';
 
-                $this->recordAudit(
+                $this->audit->recordAudit(
                     $room,
                     BingoRoomAuditLogger::EVENT_START_MODE_CHANGED,
                     $description,

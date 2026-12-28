@@ -204,8 +204,29 @@ Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento po
 - Narración opcional de la ficha cantada con la voz del navegador (botón en la cabecera del juego; se recuerda en `localStorage`; respeta el silencio y el volumen).
 - Liga semanal (`/bingo/league`, datos en `/bingo/league/data`): top 20 de la semana (lunes a hoy) por salas ganadas y, a igualdad, jugadas; solo `username` y conteos. La racha cuenta días seguidos (hasta hoy o ayer) con alguna sala jugada. Sin premios propios.
 
+## Venta del punto de venta idempotente (base de datos)
+
+- El POS envía una cabecera `Idempotency-Key` (el cliente genera un UUID por intento y lo **reutiliza al reintentar la misma venta**; si el formulario cambia, genera otra). También se acepta `idempotency_key` en el cuerpo.
+- `bingo_sale_idempotency` (única por vendedor + hash de la clave) se reserva `PROCESSING` antes de vender y pasa a `DONE` **dentro de la transacción de la venta**, guardando la respuesta: "vendida" y "marcada" son atómicas.
+- Mismo intento repetido → devuelve la respuesta de la venta ya hecha (sin cobrar ni crear cartones; contador `sale_replays` en Negocio › Sorteos en vivo). Misma clave con otra venta → 422 `BINGO_CARD_IDEMPOTENCY_KEY_REUSED`. Venta fallida → la reserva se borra y el reintento se vende. Reserva `PROCESSING` abandonada (proceso caído) más vieja que `BINGO_SALE_IDEMPOTENCY_STALE_SECONDS` (60) → se retoma.
+- Sin cabecera (clientes antiguos) se mantiene el rechazo por caché de 8 s. `bingo:prune-sale-idempotency` (04:30) borra las claves de más de `BINGO_SALE_IDEMPOTENCY_KEEP_DAYS` (2) días.
+
+## Sorteo por pasos (varias salas por worker)
+
+- Por defecto cada sorteo ocupa un worker de `bingo-draw` de principio a fin (`BINGO_DRAW_MODE=worker`).
+- Con `BINGO_DRAW_MODE=stepped`, las salas de ritmo **automático** cantan **una ficha por paso**: el job devuelve el worker y se vuelve a encolar con el intervalo de la sala (`delay`), así 3 workers atienden muchas salas. Es compatible con la retoma por caída: el estado vive en `bingo_draws`.
+- Garantías: un paso nunca canta antes de que pase el intervalo desde la última ficha (si el cron encola un job de más, este espera lo que falte); el candado de la sala se suelta entre pasos y el latido se conserva; la unicidad del job (`ShouldBeUniqueUntilProcessing`) evita pasos duplicados.
+- Costo: más consultas por ficha (se recargan los cartones en cada paso, hoy cada 5 fichas). Las salas con presentador en vivo siguen reteniendo un worker (esperan su señal).
+- Cómo activarlo: poner `BINGO_DRAW_MODE=stepped` en `.env.prod`, reiniciar los workers y vigilar Negocio › Sorteos en vivo (retraso de inicio) durante unas salas. Para volver atrás, `worker`; las salas en curso se retoman solas.
+
+## Estructura del código (servicios divididos)
+
+- `BingoDrawService` delega en `BingoDrawPrizeResolver` (premios y tasas), `BingoDrawHeartbeat` (latido del worker), `BingoDrawPacing` (intervalo, presentador, cancelación) y `BingoRoundCloser` (cierre de ronda/sala, XP, ronda siguiente).
+- `BingoCardGenerateService` conserva la venta del POS; la compra del jugador con billetera (precio, validaciones, cobro) vive en `BingoPlayerCardPurchaseService` (los métodos públicos antiguos delegan, nadie fuera cambia).
+- `BingoRoomCrudService` delega la auditoría en `BingoRoomAuditRecorder` y las reglas de edición con ventas en `BingoRoomEditGuard`.
+
 ## Pendiente (decisiones)
 
-Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto), premios de la liga, dividir `BingoDrawService`/`BingoRoomCrudService`/`BingoCardGenerateService`, sorteo multi-sala por proceso e idempotencia en base de datos de la venta en efectivo.
+Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. Quedan grandes `BingoDrawService.runDraw`/`claimCardWin` y `BingoRoomCrudService.saveRoomTransact`: se parten mejor con el modo por pasos ya probado en producción.
 
-Despliegue: migración `bingo/2027_01_19_100000` (columnas de equidad). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`.
+Despliegue: migraciones `bingo/2027_01_19_100000` (equidad) y `bingo/2027_01_24_100000` (idempotencia de venta). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`, `BINGO_DRAW_MODE`, `BINGO_SALE_IDEMPOTENCY_STALE_SECONDS`, `BINGO_SALE_IDEMPOTENCY_KEEP_DAYS`.

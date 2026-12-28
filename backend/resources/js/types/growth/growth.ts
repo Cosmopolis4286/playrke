@@ -400,7 +400,7 @@ export interface PerformanceOverview {
 export interface BingoLiveOps {
   generated_at: string
   by_day: { date: string; starts: number; avg_delay_seconds: number | null; max_delay_seconds: number; over_15s: number; over_60s: number; sale_replays: number }[]
-  now: { live_rooms: number; starting_in_15_min: number; draw_workers: number; at_risk: boolean }
+  now: { live_rooms: number; starting_in_15_min: number; draw_workers: number; draw_mode: string; at_risk: boolean }
   alert_after_seconds: number
 }
 

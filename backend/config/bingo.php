@@ -69,6 +69,13 @@ return [
     'start_delay_alert_seconds' => (int) env('BINGO_START_DELAY_ALERT_SECONDS', 90),
 
     /* Réplicas del worker 'bingo-draw' (mismo valor que BINGO_DRAW_WORKERS del compose); solo informativo en los avisos. */
+    /*
+     * 'worker' (por defecto): un sorteo ocupa un worker de la cola bingo-draw de principio a fin.
+     * 'stepped': cada ficha es un paso corto y el job se re-encola con el intervalo; un worker atiende muchas salas
+     * a la vez (más consultas por ficha). Las salas con presentador en vivo siguen en modo 'worker'.
+     */
+    'draw_mode' => env('BINGO_DRAW_MODE', 'worker'),
+
     'draw_workers' => (int) env('BINGO_DRAW_WORKERS', 3),
 
     /* Idempotencia de la venta del punto de venta: una reserva PROCESSING más vieja que esto se considera abandonada. */

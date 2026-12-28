@@ -40,7 +40,7 @@ onMounted(load)
         </div>
         <div class="col-4">
           <h4>{{ data.now.draw_workers }}</h4><p class="mb-0 small">
-            Workers de sorteo
+            Workers de sorteo · modo {{ data.now.draw_mode === 'stepped' ? 'por pasos' : 'un worker por sala' }}
           </p>
         </div>
       </div>

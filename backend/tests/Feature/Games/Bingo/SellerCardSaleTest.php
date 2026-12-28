@@ -229,6 +229,31 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function a_retry_with_the_same_idempotency_key_returns_the_same_sale_without_selling_twice() : void
+    {
+        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
+
+        $first = $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', [
+            'card_count' => 2, 'country_id' => (string) $this->country->id,
+            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
+            'payment_method' => 'cash', 'expected_card_price' => $this->expectedCardPriceForSeller($this->sellerA),
+        ], ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0001-abcdef'])->assertOk();
+
+        // El cliente perdió la respuesta y reintenta MÁS TARDE (fuera de la ventana de 8 s de la caché).
+        \Illuminate\Support\Facades\Cache::flush();
+
+        $retry = $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', [
+            'card_count' => 2, 'country_id' => (string) $this->country->id,
+            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
+            'payment_method' => 'cash', 'expected_card_price' => $this->expectedCardPriceForSeller($this->sellerA),
+        ], ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0001-abcdef'])->assertOk();
+
+        $this->assertSame($first->json('playerLink'), $retry->json('playerLink'));
+        $this->assertSame(1, BingoCardLot::count(), 'Una sola venta registrada');
+        $this->assertSame(1, \App\Domains\Games\Bingo\Services\Card\Generate\BingoSaleIdempotency::replays(now()->format('Y-m-d')));
+    }
+
+    /** @test */
     public function a_seller_over_the_unreviewed_cap_cannot_register_more_sales_until_they_are_reviewed() : void
     {
         config(['bingo.seller_max_unreviewed_usd' => 25.0]);
@@ -289,6 +314,26 @@ class SellerCardSaleTest extends TestCase
     }
 
     /** @test */
+    public function an_abandoned_reservation_is_retaken_and_old_keys_are_pruned() : void
+    {
+        $idem = app(\App\Domains\Games\Bingo\Services\Card\Generate\BingoSaleIdempotency::class);
+        $begin = $idem->begin('77', 'clave-abandonada', 'fp');
+        $this->assertSame('new', $begin['state']);
+
+        // En curso (reciente): un segundo intento recibe 409 de venta duplicada.
+        $this->expectException(\App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::class);
+
+        try {
+            $idem->begin('77', 'clave-abandonada', 'fp');
+        } finally {
+            // Tras el tiempo de gracia, la reserva abandonada se retoma y la vieja se limpia.
+            \Illuminate\Support\Facades\DB::table('bingo_sale_idempotency')->update(['updated_at' => now()->subMinutes(5), 'created_at' => now()->subDays(5)]);
+            $this->assertSame('new', $idem->begin('77', 'clave-abandonada', 'fp')['state']);
+            $this->assertSame(1, $idem->prune(2));
+        }
+    }
+
+    /** @test */
     public function an_agency_cannot_validate_payments_of_other_agencies_or_of_direct_sellers() : void
     {
         [$agencyA] = $this->makeAgency('Agencia A');
@@ -333,70 +378,6 @@ class SellerCardSaleTest extends TestCase
             ->assertJsonFragment(['message' => __('errors.BINGO_CARD_DUPLICATE_SUBMISSION')]);
 
         $this->assertSame(1, BingoCardLot::count());
-    }
-
-    /** @test */
-    public function a_retry_with_the_same_idempotency_key_returns_the_same_sale_without_selling_twice() : void
-    {
-        $cash = ['payment_method' => 'cash', 'receipt_number' => null, 'receipt_image' => null];
-
-        $first = $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', [
-            'card_count' => 2, 'country_id' => (string) $this->country->id,
-            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
-            'payment_method' => 'cash', 'expected_card_price' => $this->expectedCardPriceForSeller($this->sellerA),
-        ], ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0001-abcdef'])->assertOk();
-
-        // El cliente perdió la respuesta y reintenta MÁS TARDE (fuera de la ventana de 8 s de la caché).
-        \Illuminate\Support\Facades\Cache::flush();
-
-        $retry = $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', [
-            'card_count' => 2, 'country_id' => (string) $this->country->id,
-            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
-            'payment_method' => 'cash', 'expected_card_price' => $this->expectedCardPriceForSeller($this->sellerA),
-        ], ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0001-abcdef'])->assertOk();
-
-        $this->assertSame($first->json('playerLink'), $retry->json('playerLink'));
-        $this->assertSame(1, BingoCardLot::count(), 'Una sola venta registrada');
-        $this->assertSame(1, \App\Domains\Games\Bingo\Services\Card\Generate\BingoSaleIdempotency::replays(now()->format('Y-m-d')));
-    }
-
-    /** @test */
-    public function the_same_key_with_a_different_sale_is_rejected_and_a_failed_sale_frees_its_key() : void
-    {
-        $body = fn (int $count, float $price) => [
-            'card_count' => $count, 'country_id' => (string) $this->country->id,
-            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
-            'payment_method' => 'cash', 'expected_card_price' => $price,
-        ];
-        $post = fn (array $data) => $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', $data, ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0002-abcdef']);
-        $price = $this->expectedCardPriceForSeller($this->sellerA);
-
-        // Venta fallida (precio cambiado): libera la clave y el reintento correcto se vende.
-        $post($body(2, 1.23))->assertStatus(409);
-        $post($body(2, $price))->assertOk();
-
-        // La misma clave con otra venta (otra cantidad) se rechaza.
-        $post($body(3, $price))->assertStatus(422)->assertJsonFragment(['message' => __('errors.BINGO_CARD_IDEMPOTENCY_KEY_REUSED')]);
-        $this->assertSame(1, BingoCardLot::count());
-    }
-
-    /** @test */
-    public function an_abandoned_reservation_is_retaken_and_old_keys_are_pruned() : void
-    {
-        $idem = app(\App\Domains\Games\Bingo\Services\Card\Generate\BingoSaleIdempotency::class);
-        $begin = $idem->begin('77', 'clave-abandonada', 'fp');
-        $this->assertSame('new', $begin['state']);
-
-        // En curso (reciente): un segundo intento recibe 409 de venta duplicada.
-        $this->expectException(\App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException::class);
-        try {
-            $idem->begin('77', 'clave-abandonada', 'fp');
-        } finally {
-            // Tras el tiempo de gracia, la reserva abandonada se retoma y la vieja se limpia.
-            \Illuminate\Support\Facades\DB::table('bingo_sale_idempotency')->update(['updated_at' => now()->subMinutes(5), 'created_at' => now()->subDays(5)]);
-            $this->assertSame('new', $idem->begin('77', 'clave-abandonada', 'fp')['state']);
-            $this->assertSame(1, $idem->prune(2));
-        }
     }
 
     /** @test */
@@ -1874,6 +1855,26 @@ class SellerCardSaleTest extends TestCase
 
         $this->actingAs($agencyUser)->get(route('bingo-remittances.index'))->assertOk();
         $this->actingAs($this->commerceC)->get(route('bingo-remittances.index'))->assertOk();
+    }
+
+    /** @test */
+    public function the_same_key_with_a_different_sale_is_rejected_and_a_failed_sale_frees_its_key() : void
+    {
+        $body = fn (int $count, float $price) => [
+            'card_count' => $count, 'country_id' => (string) $this->country->id,
+            'player' => ['phone' => '+584141112233', 'first_name' => 'Ana', 'last_name' => 'Pérez'],
+            'payment_method' => 'cash', 'expected_card_price' => $price,
+        ];
+        $post = fn (array $data) => $this->actingAs($this->sellerA)->post('/bingo-card/' . $this->roomR1->getRouteKey() . '/generate', $data, ['Accept' => 'application/json', 'Idempotency-Key' => 'venta-0002-abcdef']);
+        $price = $this->expectedCardPriceForSeller($this->sellerA);
+
+        // Venta fallida (precio cambiado): libera la clave y el reintento correcto se vende.
+        $post($body(2, 1.23))->assertStatus(409);
+        $post($body(2, $price))->assertOk();
+
+        // La misma clave con otra venta (otra cantidad) se rechaza.
+        $post($body(3, $price))->assertStatus(422)->assertJsonFragment(['message' => __('errors.BINGO_CARD_IDEMPOTENCY_KEY_REUSED')]);
+        $this->assertSame(1, BingoCardLot::count());
     }
 
     /** @test */
