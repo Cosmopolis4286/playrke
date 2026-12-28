@@ -7,7 +7,6 @@ use App\Domains\Games\Bingo\Events\BingoGameStarted;
 use App\Domains\Games\Bingo\Events\BingoNumberCalled;
 use App\Domains\Games\Bingo\Events\BingoWinnerDeclared;
 use App\Domains\Games\Bingo\Models\Card\BingoCard;
-use App\Domains\Games\Bingo\Models\Card\CardPayment\BingoCardPayment;
 use App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize;
 use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Draw\BingoDrawCode;
@@ -19,7 +18,6 @@ use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Domains\Games\Bingo\Services\Winner\BingoPrizePayoutService;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Domains\Platform\WinEvent\Services\WinEventService;
-use App\Models\Games\Common\Utils\GameStatus;
 use App\Models\User;
 use App\Services\Games\GameCompletionService;
 use App\Services\User\UserLevelService;
@@ -84,6 +82,7 @@ final class BingoDrawService
         private readonly BingoRoundCloser $closer,
         private readonly BingoDrawPrizeResolver $prizes,
         private readonly BingoWinnerClaimer $claimer,
+        private readonly BingoRoundStarter $starter,
         private readonly BingoDrawHeartbeat $heartbeat,
         private readonly GameCompletionService $gameCompletionService,
         private readonly UserLevelService $userLevelService,
@@ -348,6 +347,64 @@ final class BingoDrawService
         }
     }
 
+    /** Todas las fichas ya estaban cantadas pero la ronda no se cerró (p. ej. el worker murió tras la última): se cierra sin re-sortear. */
+    private function closeCompletedDraw(BingoDrawContext $ctx, \Illuminate\Support\Collection $alreadyDrawn, array $drawnChips) : array
+    {
+        $room = $ctx->room;
+        $round = $ctx->round;
+        $pattern = $ctx->pattern;
+        $patternPositions = $ctx->patternPositions;
+        $roomId = $ctx->room->id;
+        $roundId = (string) $ctx->round->id;
+
+        // Todos los chips ya están en bingo_draws pero la ronda/sala no se cerró.
+        // Cerrar directamente sin re-sortear ni borrar el historial.
+        $drawnSoFar = $drawnChips;
+        $lastDraw = $alreadyDrawn->last();
+
+        Log::warning('[BingoDrawService] Sorteo completo sin cierre detectado — cerrando ronda', [
+            'room_id' => $roomId,
+            'round_id' => $roundId,
+            'total_drawn' => count($drawnSoFar),
+        ]);
+
+        Cache::put("bingo:draw-state:draw:{$roomId}:{$roundId}", $drawnSoFar, max($this->currentInterval + 2, 6));
+
+        // Verificar si ya hay ganadores registrados antes de llamar detectWinnerAndEnd.
+        // Si existen BingoCardPrize para esta ronda, sólo cerramos sin re-declarar.
+        $hasExistingPrizes = \App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists();
+
+        if ($hasExistingPrizes) {
+            Log::info('[BingoDrawService] All-done: ganadores ya registrados — cerrando sin re-declarar', [
+                'room_id' => $roomId,
+                'round_id' => $roundId,
+            ]);
+            $this->closer->closeRoundAndRoom($round, $room);
+
+            return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
+        }
+
+        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
+            return $result;
+        }
+
+        // Sin ganador tras revisar todos los chips
+        $this->closer->closeRoundAndRoom($round, $room);
+        $this->closer->alertRoundWithoutWinner($room, $round);
+        broadcast(new BingoGameEnded(
+            roomId: (int) $roomId,
+            drawId: (int) ($lastDraw->id ?? 0),
+            hasWinner: false,
+            totalDrawn: count($drawnSoFar),
+            winners: [],
+            prize: (float) ($room->prize_pool ?? 0),
+            endTime: now()->toISOString(),
+        ));
+        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo completado sin ganador (all-done recovery)', ['total_drawn' => count($drawnSoFar)]);
+
+        return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null];
+    }
+
     private function createDrawRecord(string $roomId, string $roundId, int $chip, int $time, string $variant, array $allDrawnSoFar) : BingoDraw
     {
         $attempt = $this->lastPickAttempt;
@@ -552,469 +609,17 @@ final class BingoDrawService
         return $remaining[random_int(0, count($remaining) - 1)];
     }
 
-    /**
-     * Cierra ronda/sala cuando el ganador ya fue declarado por otro proceso
-     * (reclamo manual vía check-bingo). No crea ni re-paga premios: solo cierra
-     * y emite el fin de juego con los premios ya registrados en la ronda.
-     *
-     * @param \Illuminate\Support\Collection<int, BingoCardPrize> $prizes
-     */
-    private function endWithExistingPrizes(
-        BingoRoom $room,
-        BingoRound $round,
-        BingoPattern $pattern,
-        \Illuminate\Support\Collection $prizes,
-        array $drawnNumbers,
-        int $lastDrawId,
-    ) : array {
-        $this->closer->closeRoundAndRoom($round, $room);
-
-        $winners = $prizes->map(fn (BingoCardPrize $prize) => [
-            'user_id' => (int) $prize->creator_user_id,
-            'card_id' => (string) $prize->winning_card_id,
-            'card_prize_id' => (string) $prize->id,
-            'prize' => (float) $prize->usd_amount,
-            'pattern' => $prize->winning_pattern ?? $pattern->name,
-            'round' => $round->round,
-        ])->values()->all();
-
-        $totalPrize = array_sum(array_column($winners, 'prize'));
-
-        try {
-            broadcast(new BingoGameEnded(
-                roomId: (int) $room->id,
-                drawId: $lastDrawId,
-                hasWinner: true,
-                totalDrawn: count($drawnNumbers),
-                winners: $winners,
-                prize: $totalPrize,
-                endTime: now()->toISOString(),
-            ));
-        } catch (Throwable $e) {
-            Log::error('[BingoDrawService] Error al emitir BingoGameEnded (ganador previo) — sorteo ya cerrado en BD', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo finalizado: ganador ya declarado por reclamo manual', [
-            'round_id' => (string) $round->id,
-            'total_drawn' => count($drawnNumbers),
-            'prize_ids' => array_column($winners, 'card_prize_id'),
-        ]);
-
-        Log::info('[BingoDrawService] Ganador ya declarado por otro proceso — sorteo detenido', [
-            'room_id' => $room->id,
-            'round_id' => (string) $round->id,
-            'drawn' => count($drawnNumbers),
-            'prizes' => count($winners),
-        ]);
-
-        return [
-            'success' => true,
-            'room_id' => $room->id,
-            'total_chips' => count($drawnNumbers),
-            'winners' => $winners,
-            'alreadyFinished' => true,
-        ];
-    }
-
-    /** Invalida el cache de cartones activos — usar tras cambiar el status de un cartón. */
-    private function invalidateActiveCardsCache() : void
+    /** Fichas restantes: espera el ritmo, canta, emite, revisa ganadores y, si se agotan, cierra sin ganador. */
+    private function drawRemainingChips(BingoDrawContext $ctx, array $drawnSoFar, int $startIndex) : array
     {
-        $this->activeCardsCache = [];
-        // No resetear currentChipIndex — lo actualiza el draw loop por chip.
-    }
-
-    /**
-     * Resuelve el monto del premio (USD y moneda local) para un cartón ganador.
-     *
-     * Si la ronda es de tipo FIXED y existe un valor configurado por moneda
-     * (`bingo_round_prizes`) para la moneda del cartón, se usa ese valor
-     * (en moneda local), derivando el equivalente en USD mediante la tasa activa.
-     * En cualquier otro caso, se usa el bote de la sala (`prize_pool`, en USD).
-     */
-    private function maskName(string $name) : string
-    {
-        $parts = preg_split('/\s+/', trim($name));
-        $first = $parts[0] ?? '';
-        $visible = mb_substr($first, 0, 4);
-
-        return $visible . str_repeat('*', max(0, mb_strlen($first) - 4))
-            . (isset($parts[1]) ? ' ' . mb_substr($parts[1], 0, 1) . '.' : '');
-    }
-
-    /**
-     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
-     * Es solo métrica: nunca debe afectar el cierre de la ronda.
-     *
-     * @param iterable<BingoCard> $nearCards
-     * @param string[]            $winningCardIds
-     */
-    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
-    {
-        try {
-            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
-                ->with('roomUser')
-                ->get()
-                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
-                ->all();
-
-            $perUser = [];
-            foreach ($nearCards as $card) {
-                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
-                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
-                    continue;
-                }
-                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
-            }
-
-            foreach ($perUser as $userId => $count) {
-                BingoRoundNearWinner::updateOrCreate(
-                    ['round_id' => (string) $round->id, 'user_id' => $userId],
-                    [
-                        'room_id' => (string) $round->room_id,
-                        'cards_count' => $count,
-                        'balls_drawn' => $ballsDrawn,
-                        'winners_count' => count($winningCardIds),
-                    ],
-                );
-            }
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
-                'round_id' => (string) $round->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-
-    private function runDraw(BingoRoom $room) : array
-    {
-        // Limpiar caches de instancia al inicio de cada sorteo para que los datos
-        // de una sala no se filtren a sorteos posteriores en el mismo worker process.
-        $this->prizes->reset();
-        $this->invalidateActiveCardsCache();
-
-        $roomId = $room->id;
-        Cache::forget(BingoPresenterService::undoKey((string) $roomId)); // una señal vieja no debe deshacer nada
-
-        // Asegurar que config esté cargada
-        if (! $room->relationLoaded('config')) {
-            $room->load('config');
-        }
-
-        $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
-        $totalChips = BingoVariant::totalChips($variant);
-
-        Log::info('[BingoDrawService] Iniciando sorteo', ['room_id' => $roomId, 'variant' => $variant]);
-
-        // 1. Resolver ronda activa, crear si no existe
-        $round = BingoRound::where('room_id', (string) $roomId)
-            ->whereIn('status', ['ACTIVE', 'IN_PROGRESS'])
-            ->orderBy('round')
-            ->first();
-
-        // Si no hay ronda ACTIVE/IN_PROGRESS pero ya existen rondas FINISHED, la sala
-        // completó su sorteo (con o sin ganador) y no debe volver a sortear — esto
-        // pasaba cuando el cron bingo:start-pending-draws seguía despachando la sala
-        // porque closeRoomIfFinalRound() no logró cerrarla (p.ej. falta el GameStatus
-        // 'FINISHED'), generando un BingoCardPrize y un pago nuevos en cada corrida.
-        if (! $round && BingoRound::where('room_id', (string) $roomId)->where('status', 'FINISHED')->exists()) {
-            Log::warning('[BingoDrawService] Sorteo ya completado — se omite re-sorteo', ['room_id' => $roomId]);
-
-            return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'alreadyFinished' => true];
-        }
-
-        // Pausa entre rondas (scheduleNextRound): la ronda siguiente no arranca
-        // antes de su start_time aunque el cron despache el sorteo antes.
-        if ($round && $round->status === 'ACTIVE' && (int) $round->round > 1
-            && $round->start_time && $round->start_time->isFuture()) {
-            return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'waiting_next_round' => true];
-        }
-
-        if (! $round) {
-            $round = BingoRound::where('room_id', (string) $roomId)
-                ->orderBy('round')
-                ->first();
-        }
-
-        if (! $round) {
-            $config = $room->relationLoaded('config') ? $room->config : $room->load('config')->config;
-            if (! $config) {
-                throw new DomainException('La sala no tiene configuración ni rondas.');
-            }
-            $defaultPattern = \App\Domains\Games\Bingo\Models\Pattern\BingoPattern::where('default_pattern', 'Y')->first()
-                ?? \App\Domains\Games\Bingo\Models\Pattern\BingoPattern::first();
-            if (! $defaultPattern) {
-                throw new DomainException('No hay patrones de bingo configurados.');
-            }
-            $round = BingoRound::create([
-                'room_id' => (string) $roomId,
-                'room_config_id' => (string) $config->id,
-                'round' => 1,
-                'bingo_pattern_id' => (string) $defaultPattern->id,
-                'prize_type' => 'PCT',
-                'status' => 'ACTIVE',
-            ]);
-        }
-
-        // Persistir el inicio antes de emitir la primera ficha. La sala y la ronda
-        // cambian dentro de la misma transacción, incluso al recuperar un sorteo que
-        // quedó IN_PROGRESS en la ronda pero ACTIVE en la sala por datos históricos.
-        DB::transaction(function() use ($roomId, $round) {
-            // El lock de la sala es el mutex del ciclo de vida: edición,
-            // eliminación y comienzo del sorteo adquieren primero esta misma fila.
-            $lockedRoom = BingoRoom::whereKey((string) $roomId)
-                ->with('status')
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! in_array($lockedRoom->status?->code, ['ACTIVE', 'IN_PROGRESS'], true)) {
-                throw new DomainException(
-                    "No se puede iniciar el sorteo de la sala {$roomId} desde el estado {$lockedRoom->status?->code}.",
-                );
-            }
-
-            $inProgressStatusId = GameStatus::codeToId('IN_PROGRESS');
-            if (! $inProgressStatusId) {
-                throw new DomainException('No existe GameStatus con code=IN_PROGRESS.');
-            }
-
-            // Mantener el orden de locks de approve()/claimCardWin(): primero
-            // pagos pendientes y después la ronda. El lock de la sala ya serializa
-            // a los workers de esta sala, por lo que el estado leído del modelo sirve
-            // para decidir si hay que adquirir los locks de pagos en este inicio.
-            if ($round->status !== 'IN_PROGRESS') {
-                BingoCardPayment::where('room_id', (string) $roomId)
-                    ->where('payment_status', 'PENDING')
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get(['id']);
-            }
-
-            $lockedRound = BingoRound::whereKey($round->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($lockedRound->status !== 'IN_PROGRESS') {
-                $lockedRound->forceFill([
-                    'status' => 'IN_PROGRESS',
-                    'start_time' => $lockedRound->start_time ?? now(),
-                ])->save();
-            }
-
-            // Estado global definitivo desde la primera ronda. Se conserva durante
-            // todas las rondas siguientes y cualquier reintento del worker.
-            if ($lockedRoom->status?->code === 'ACTIVE') {
-                $lockedRoom->forceFill(['status_id' => $inProgressStatusId])->save();
-            }
-
-            $round->refresh();
-        });
-
-        $roundId = (string) $round->id;
-
-        // 3. Cargar el patrón de la ronda (determina qué celdas deben completarse)
-        $pattern = BingoPattern::find($round->bingo_pattern_id);
-        if (! $pattern) {
-            throw new DomainException("La ronda #{$round->round} no tiene patrón de bingo asociado.");
-        }
-
-        // Precalcular las posiciones del patrón una sola vez
-        $patternPositions = $this->patternResolver->resolve($pattern, $variant);
-
-        Log::info('[BingoDrawService] Patrón de la ronda cargado', [
-            'round_id' => $roundId,
-            'pattern_id' => $pattern->id,
-            'pattern' => $pattern->name,
-            'type' => $pattern->type_pattern,
-            'positions' => $patternPositions,
-        ]);
-
-        // 2. ¿Hay un sorteo previo interrumpido para esta sala/ronda? (p.ej. el worker
-        // se reinició a mitad del sorteo). La fuente de verdad son las fichas ya
-        // cantadas (bingo_draws): no existe una secuencia pre-generada — cada
-        // ficha se elige al momento de cantarla (ver drawNextChip), así nadie con
-        // acceso a la BD puede conocer las fichas futuras.
-        $alreadyDrawn = BingoDraw::where('room_id', (string) $roomId)
-            ->where('round_id', $roundId)
-            ->orderBy('time')
-            ->orderBy('created_at')
-            ->get();
-
-        $drawnChips = $alreadyDrawn->pluck('chip')->map(fn ($c) => (int) $c)->all();
-
-        // Defensa en profundidad: lo cantado debe ser un subconjunto sin repetidos
-        // de 1..totalChips antes de confiar en ello para retomar — cubre
-        // corrupción manual de la tabla o un cambio de variante a mitad de sala.
-        $drawnIsValid = count($drawnChips) <= $totalChips
-            && count(array_unique($drawnChips)) === count($drawnChips)
-            && ! array_diff($drawnChips, range(1, $totalChips));
-
-        if ($drawnChips !== [] && ! $drawnIsValid) {
-            Log::error('[BingoDrawService] Fichas cantadas inválidas — se descartan y se reinicia el sorteo', [
-                'room_id' => $roomId,
-                'round_id' => $roundId,
-                'found' => count($drawnChips),
-                'expected_max' => $totalChips,
-            ]);
-        }
-
-        // Caso especial: todos los chips ya fueron cantados pero closeRound() no se ejecutó
-        // (p.ej. el worker murió justo después de crear el último BingoDraw).
-        // Se cierra directamente en vez de borrar el historial y re-sortear.
-        $allDone = $drawnIsValid && count($drawnChips) === $totalChips;
-
-        $resuming = $drawnIsValid && $drawnChips !== [] && count($drawnChips) < $totalChips;
-
-        // Resolver el intervalo aquí — antes del bloque if($resuming) — para que
-        // el TTL del cache de resume y el lock distribuido usen el mismo valor.
-        $this->currentInterval = $this->pacing->resolveChipInterval($room);
-
-        if ($allDone) {
-            // Todos los chips ya están en bingo_draws pero la ronda/sala no se cerró.
-            // Cerrar directamente sin re-sortear ni borrar el historial.
-            $drawnSoFar = $drawnChips;
-            $lastDraw = $alreadyDrawn->last();
-
-            Log::warning('[BingoDrawService] Sorteo completo sin cierre detectado — cerrando ronda', [
-                'room_id' => $roomId,
-                'round_id' => $roundId,
-                'total_drawn' => count($drawnSoFar),
-            ]);
-
-            Cache::put("bingo:draw-state:draw:{$roomId}:{$roundId}", $drawnSoFar, max($this->currentInterval + 2, 6));
-
-            // Verificar si ya hay ganadores registrados antes de llamar detectWinnerAndEnd.
-            // Si existen BingoCardPrize para esta ronda, sólo cerramos sin re-declarar.
-            $hasExistingPrizes = \App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists();
-
-            if ($hasExistingPrizes) {
-                Log::info('[BingoDrawService] All-done: ganadores ya registrados — cerrando sin re-declarar', [
-                    'room_id' => $roomId,
-                    'round_id' => $roundId,
-                ]);
-                $this->closer->closeRoundAndRoom($round, $room);
-
-                return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
-            }
-
-            if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
-                return $result;
-            }
-
-            // Sin ganador tras revisar todos los chips
-            $this->closer->closeRoundAndRoom($round, $room);
-            $this->closer->alertRoundWithoutWinner($room, $round);
-            broadcast(new BingoGameEnded(
-                roomId: (int) $roomId,
-                drawId: (int) ($lastDraw->id ?? 0),
-                hasWinner: false,
-                totalDrawn: count($drawnSoFar),
-                winners: [],
-                prize: (float) ($room->prize_pool ?? 0),
-                endTime: now()->toISOString(),
-            ));
-            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo completado sin ganador (all-done recovery)', ['total_drawn' => count($drawnSoFar)]);
-
-            return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null];
-        }
-        if ($resuming) {
-            $drawnSoFar = $drawnChips;
-            $lastDraw = $alreadyDrawn->last();
-            $startIndex = count($drawnSoFar);
-
-            Log::warning('[BingoDrawService] Retomando sorteo interrumpido', [
-                'room_id' => $roomId,
-                'round_id' => $roundId,
-                'ya_cantadas' => $startIndex,
-                'total' => $totalChips,
-            ]);
-
-            // Refrescar cache antes del broadcast: clientes que hagan resync HTTP
-            // justo durante el resume recibirán el snapshot correcto en lugar de
-            // un cache expirado o del crash anterior. TTL provisional hasta que el
-            // loop de fichas lo refresque con el intervalo correcto.
-            Cache::put("bingo:draw-state:draw:{$roomId}:{$roundId}", $drawnSoFar, max($this->currentInterval + 2, 6));
-
-            // Reemitir GameStarted al recuperar: el intento anterior pudo haber
-            // persistido la primera bola y fallado antes de entregar este evento.
-            // Los clientes deben tratar GameStarted como idempotente por draw_id.
-            $firstDraw = $alreadyDrawn->first();
-            $this->broadcastReliably(new BingoGameStarted((int) $roomId, (int) $firstDraw->id));
-            $this->broadcastReliably(new BingoNumberCalled((int) $lastDraw->chip, $roomId, count($drawnChips)));
-
-            // Verificar si ya hay ganadores antes de llamar detectWinnerAndEnd en resume,
-            // para evitar re-declarar un ganador ya procesado y re-emitir BingoWinnerDeclared.
-            // IMPORTANTE: si hay premios existentes y el resume termina sin detectar un nuevo
-            // ganador, el loop de fichas restantes caería al bloque "sin ganador" y emitiría
-            // BingoGameEnded(hasWinner:false) — incorrecto. Por eso retornamos aquí directamente
-            // para que el draw job finalice correctamente y el payout sea retomado por el cron.
-            $hasExistingPrizes = \App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists();
-
-            if ($hasExistingPrizes) {
-                Log::info('[BingoDrawService] Resume: ganadores ya registrados — cerrando ronda sin re-declarar', [
-                    'room_id' => $roomId,
-                    'round_id' => $roundId,
-                ]);
-                $this->closer->closeRoundAndRoom($round, $room);
-
-                return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
-            }
-            if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
-                return $result;
-            }
-        } else {
-            // Limpiar sorteos previos de la ronda activa únicamente — no tocar
-            // draws de rondas ya FINISHED para no destruir el historial de auditoría
-            // en juegos multi-ronda.
-            DB::transaction(function() use ($roomId, $roundId) {
-                BingoDraw::where('room_id', $roomId)->where('round_id', $roundId)->delete();
-                // Filas legadas: antes se pre-generaba la secuencia completa aquí.
-                BingoDrawCode::where('room_id', $roomId)->where('round_id', $roundId)->delete();
-            });
-
-            // En vivo: la primera bola también la da el presentador.
-            $hostChip = null;
-            if ($this->pacing->isHostPaced($room)) {
-                $hostChip = $this->pacing->awaitHostSignal($room, first: true);
-
-                if ($this->pacing->roomWasCancelled((string) $roomId)) {
-                    return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'cancelled' => true];
-                }
-            }
-
-            // Retraso real de inicio (hora programada → primera ficha) para la vista de sorteos en vivo.
-            if ((int) ($round->round ?? 1) <= 1) {
-                BingoStartStats::record($room);
-            }
-
-            // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
-            $firstChip = $this->pacing->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, [], (string) $roundId);
-            $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
-
-            try {
-                $this->broadcastReliably(new BingoGameStarted((int) $roomId, (int) $firstDraw->id));
-                $this->broadcastReliably(new BingoNumberCalled($firstChip, $roomId, 1));
-            } catch (Throwable $e) {
-                Log::error('[BingoDrawService] Falló la emisión inicial — se detiene para reintentar desde la ficha persistida', [
-                    'room_id' => $roomId,
-                    'draw_id' => $firstDraw->id,
-                    'error' => $e->getMessage(),
-                ]);
-
-                throw $e;
-            }
-            $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_STARTED, 'system', 'Sorteo iniciado', ['round_id' => (string) $roundId, 'variant' => $variant]);
-
-            $drawnSoFar = [$firstChip];
-            $this->drewThisRun = true;
-            $startIndex = 1;
-
-            if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, $firstDraw->id)) {
-                return $result;
-            }
-        }
+        $room = $ctx->room;
+        $round = $ctx->round;
+        $pattern = $ctx->pattern;
+        $patternPositions = $ctx->patternPositions;
+        $variant = $ctx->variant;
+        $totalChips = $ctx->totalChips;
+        $roomId = $ctx->room->id;
+        $roundId = (string) $ctx->round->id;
 
         // 6. Fichas restantes
         // $this->currentInterval ya fue resuelto antes del bloque resume (arriba).
@@ -1104,6 +709,85 @@ final class BingoDrawService
             }
         }
 
+        return $this->finishWithoutWinner($ctx, $drawnSoFar);
+    }
+
+    /**
+     * Cierra ronda/sala cuando el ganador ya fue declarado por otro proceso
+     * (reclamo manual vía check-bingo). No crea ni re-paga premios: solo cierra
+     * y emite el fin de juego con los premios ya registrados en la ronda.
+     *
+     * @param \Illuminate\Support\Collection<int, BingoCardPrize> $prizes
+     */
+    private function endWithExistingPrizes(
+        BingoRoom $room,
+        BingoRound $round,
+        BingoPattern $pattern,
+        \Illuminate\Support\Collection $prizes,
+        array $drawnNumbers,
+        int $lastDrawId,
+    ) : array {
+        $this->closer->closeRoundAndRoom($round, $room);
+
+        $winners = $prizes->map(fn (BingoCardPrize $prize) => [
+            'user_id' => (int) $prize->creator_user_id,
+            'card_id' => (string) $prize->winning_card_id,
+            'card_prize_id' => (string) $prize->id,
+            'prize' => (float) $prize->usd_amount,
+            'pattern' => $prize->winning_pattern ?? $pattern->name,
+            'round' => $round->round,
+        ])->values()->all();
+
+        $totalPrize = array_sum(array_column($winners, 'prize'));
+
+        try {
+            broadcast(new BingoGameEnded(
+                roomId: (int) $room->id,
+                drawId: $lastDrawId,
+                hasWinner: true,
+                totalDrawn: count($drawnNumbers),
+                winners: $winners,
+                prize: $totalPrize,
+                endTime: now()->toISOString(),
+            ));
+        } catch (Throwable $e) {
+            Log::error('[BingoDrawService] Error al emitir BingoGameEnded (ganador previo) — sorteo ya cerrado en BD', [
+                'room_id' => $room->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_FINISHED, 'system', 'Sorteo finalizado: ganador ya declarado por reclamo manual', [
+            'round_id' => (string) $round->id,
+            'total_drawn' => count($drawnNumbers),
+            'prize_ids' => array_column($winners, 'card_prize_id'),
+        ]);
+
+        Log::info('[BingoDrawService] Ganador ya declarado por otro proceso — sorteo detenido', [
+            'room_id' => $room->id,
+            'round_id' => (string) $round->id,
+            'drawn' => count($drawnNumbers),
+            'prizes' => count($winners),
+        ]);
+
+        return [
+            'success' => true,
+            'room_id' => $room->id,
+            'total_chips' => count($drawnNumbers),
+            'winners' => $winners,
+            'alreadyFinished' => true,
+        ];
+    }
+
+    /** Sorteo completo sin ganador — cierra la ronda y la sala si es la final. */
+    private function finishWithoutWinner(BingoDrawContext $ctx, array $drawnSoFar) : array
+    {
+        $room = $ctx->room;
+        $round = $ctx->round;
+        $pattern = $ctx->pattern;
+        $roomId = $ctx->room->id;
+        $roundId = (string) $ctx->round->id;
+
         // 7. Sorteo completo sin ganador — cerrar ronda y sala si es la final
         $lastDraw = BingoDraw::where('room_id', (string) $roomId)
             ->where('round_id', $roundId)
@@ -1135,6 +819,235 @@ final class BingoDrawService
         return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null];
     }
 
+    /** Invalida el cache de cartones activos — usar tras cambiar el status de un cartón. */
+    private function invalidateActiveCardsCache() : void
+    {
+        $this->activeCardsCache = [];
+        // No resetear currentChipIndex — lo actualiza el draw loop por chip.
+    }
+
+    /**
+     * Resuelve el monto del premio (USD y moneda local) para un cartón ganador.
+     *
+     * Si la ronda es de tipo FIXED y existe un valor configurado por moneda
+     * (`bingo_round_prizes`) para la moneda del cartón, se usa ese valor
+     * (en moneda local), derivando el equivalente en USD mediante la tasa activa.
+     * En cualquier otro caso, se usa el bote de la sala (`prize_pool`, en USD).
+     */
+    private function maskName(string $name) : string
+    {
+        $parts = preg_split('/\s+/', trim($name));
+        $first = $parts[0] ?? '';
+        $visible = mb_substr($first, 0, 4);
+
+        return $visible . str_repeat('*', max(0, mb_strlen($first) - 4))
+            . (isset($parts[1]) ? ' ' . mb_substr($parts[1], 0, 1) . '.' : '');
+    }
+
+    /**
+     * Guarda quién estuvo a 1 ficha de ganar (excluye a quien ganó la ronda).
+     * Es solo métrica: nunca debe afectar el cierre de la ronda.
+     *
+     * @param iterable<BingoCard> $nearCards
+     * @param string[]            $winningCardIds
+     */
+    private function recordNearWinners(BingoRound $round, iterable $nearCards, array $winningCardIds, int $ballsDrawn) : void
+    {
+        try {
+            $winnerUsers = BingoCard::whereIn('id', $winningCardIds)
+                ->with('roomUser')
+                ->get()
+                ->map(fn ($c) => (string) ($c->roomUser?->user_id ?? $c->creator_user_id))
+                ->all();
+
+            $perUser = [];
+            foreach ($nearCards as $card) {
+                $userId = (string) ($card->roomUser?->user_id ?? $card->creator_user_id);
+                if ($userId === '' || in_array($userId, $winnerUsers, true)) {
+                    continue;
+                }
+                $perUser[$userId] = ($perUser[$userId] ?? 0) + 1;
+            }
+
+            foreach ($perUser as $userId => $count) {
+                BingoRoundNearWinner::updateOrCreate(
+                    ['round_id' => (string) $round->id, 'user_id' => $userId],
+                    [
+                        'room_id' => (string) $round->room_id,
+                        'cards_count' => $count,
+                        'balls_drawn' => $ballsDrawn,
+                        'winners_count' => count($winningCardIds),
+                    ],
+                );
+            }
+        } catch (Throwable $e) {
+            Log::warning('[BingoDrawService] No se pudieron registrar los cuasi-ganadores', [
+                'round_id' => (string) $round->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** Retoma un sorteo interrumpido desde la última ficha persistida. @return array{done: ?array, drawn?: array, startIndex?: int} */
+    private function resumeInterruptedDraw(BingoDrawContext $ctx, \Illuminate\Support\Collection $alreadyDrawn, array $drawnChips) : array
+    {
+        $room = $ctx->room;
+        $round = $ctx->round;
+        $pattern = $ctx->pattern;
+        $patternPositions = $ctx->patternPositions;
+        $totalChips = $ctx->totalChips;
+        $roomId = $ctx->room->id;
+        $roundId = (string) $ctx->round->id;
+
+        $drawnSoFar = $drawnChips;
+        $lastDraw = $alreadyDrawn->last();
+        $startIndex = count($drawnSoFar);
+
+        Log::warning('[BingoDrawService] Retomando sorteo interrumpido', [
+            'room_id' => $roomId,
+            'round_id' => $roundId,
+            'ya_cantadas' => $startIndex,
+            'total' => $totalChips,
+        ]);
+
+        // Refrescar cache antes del broadcast: clientes que hagan resync HTTP
+        // justo durante el resume recibirán el snapshot correcto en lugar de
+        // un cache expirado o del crash anterior. TTL provisional hasta que el
+        // loop de fichas lo refresque con el intervalo correcto.
+        Cache::put("bingo:draw-state:draw:{$roomId}:{$roundId}", $drawnSoFar, max($this->currentInterval + 2, 6));
+
+        // Reemitir GameStarted al recuperar: el intento anterior pudo haber
+        // persistido la primera bola y fallado antes de entregar este evento.
+        // Los clientes deben tratar GameStarted como idempotente por draw_id.
+        $firstDraw = $alreadyDrawn->first();
+        $this->broadcastReliably(new BingoGameStarted((int) $roomId, (int) $firstDraw->id));
+        $this->broadcastReliably(new BingoNumberCalled((int) $lastDraw->chip, $roomId, count($drawnChips)));
+
+        // Verificar si ya hay ganadores antes de llamar detectWinnerAndEnd en resume,
+        // para evitar re-declarar un ganador ya procesado y re-emitir BingoWinnerDeclared.
+        // IMPORTANTE: si hay premios existentes y el resume termina sin detectar un nuevo
+        // ganador, el loop de fichas restantes caería al bloque "sin ganador" y emitiría
+        // BingoGameEnded(hasWinner:false) — incorrecto. Por eso retornamos aquí directamente
+        // para que el draw job finalice correctamente y el payout sea retomado por el cron.
+        $hasExistingPrizes = \App\Domains\Games\Bingo\Models\Card\CardPrize\BingoCardPrize::where('round_id', $roundId)->exists();
+
+        if ($hasExistingPrizes) {
+            Log::info('[BingoDrawService] Resume: ganadores ya registrados — cerrando ronda sin re-declarar', [
+                'room_id' => $roomId,
+                'round_id' => $roundId,
+            ]);
+            $this->closer->closeRoundAndRoom($round, $room);
+
+            return ['done' => ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true]];
+        }
+        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, (int) $lastDraw->id)) {
+            return ['done' => $result];
+        }
+
+        return ['done' => null, 'drawn' => $drawnSoFar, 'startIndex' => $startIndex];
+    }
+
+    private function runDraw(BingoRoom $room) : array
+    {
+        // Limpiar caches de instancia al inicio de cada sorteo para que los datos
+        // de una sala no se filtren a sorteos posteriores en el mismo worker process.
+        $this->prizes->reset();
+        $this->invalidateActiveCardsCache();
+
+        $roomId = $room->id;
+        Cache::forget(BingoPresenterService::undoKey((string) $roomId)); // una señal vieja no debe deshacer nada
+
+        // Asegurar que config esté cargada
+        if (! $room->relationLoaded('config')) {
+            $room->load('config');
+        }
+
+        $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
+        $totalChips = BingoVariant::totalChips($variant);
+
+        Log::info('[BingoDrawService] Iniciando sorteo', ['room_id' => $roomId, 'variant' => $variant]);
+
+        $prep = $this->starter->prepare($room);
+        if (is_array($prep)) {
+            return $prep;
+        }
+        $round = $prep;
+
+        $roundId = (string) $round->id;
+
+        // 3. Cargar el patrón de la ronda (determina qué celdas deben completarse)
+        $pattern = BingoPattern::find($round->bingo_pattern_id);
+        if (! $pattern) {
+            throw new DomainException("La ronda #{$round->round} no tiene patrón de bingo asociado.");
+        }
+
+        // Precalcular las posiciones del patrón una sola vez
+        $patternPositions = $this->patternResolver->resolve($pattern, $variant);
+
+        Log::info('[BingoDrawService] Patrón de la ronda cargado', [
+            'round_id' => $roundId,
+            'pattern_id' => $pattern->id,
+            'pattern' => $pattern->name,
+            'type' => $pattern->type_pattern,
+            'positions' => $patternPositions,
+        ]);
+
+        // 2. ¿Hay un sorteo previo interrumpido para esta sala/ronda? (p.ej. el worker
+        // se reinició a mitad del sorteo). La fuente de verdad son las fichas ya
+        // cantadas (bingo_draws): no existe una secuencia pre-generada — cada
+        // ficha se elige al momento de cantarla (ver drawNextChip), así nadie con
+        // acceso a la BD puede conocer las fichas futuras.
+        $alreadyDrawn = BingoDraw::where('room_id', (string) $roomId)
+            ->where('round_id', $roundId)
+            ->orderBy('time')
+            ->orderBy('created_at')
+            ->get();
+
+        $drawnChips = $alreadyDrawn->pluck('chip')->map(fn ($c) => (int) $c)->all();
+
+        // Defensa en profundidad: lo cantado debe ser un subconjunto sin repetidos
+        // de 1..totalChips antes de confiar en ello para retomar — cubre
+        // corrupción manual de la tabla o un cambio de variante a mitad de sala.
+        $drawnIsValid = count($drawnChips) <= $totalChips
+            && count(array_unique($drawnChips)) === count($drawnChips)
+            && ! array_diff($drawnChips, range(1, $totalChips));
+
+        if ($drawnChips !== [] && ! $drawnIsValid) {
+            Log::error('[BingoDrawService] Fichas cantadas inválidas — se descartan y se reinicia el sorteo', [
+                'room_id' => $roomId,
+                'round_id' => $roundId,
+                'found' => count($drawnChips),
+                'expected_max' => $totalChips,
+            ]);
+        }
+
+        // Caso especial: todos los chips ya fueron cantados pero closeRound() no se ejecutó
+        // (p.ej. el worker murió justo después de crear el último BingoDraw).
+        // Se cierra directamente en vez de borrar el historial y re-sortear.
+        $allDone = $drawnIsValid && count($drawnChips) === $totalChips;
+
+        $resuming = $drawnIsValid && $drawnChips !== [] && count($drawnChips) < $totalChips;
+
+        // Resolver el intervalo aquí — antes del bloque if($resuming) — para que
+        // el TTL del cache de resume y el lock distribuido usen el mismo valor.
+        $this->currentInterval = $this->pacing->resolveChipInterval($room);
+
+        $ctx = new BingoDrawContext($room, $round, $pattern, $patternPositions, $variant, $totalChips);
+
+        if ($allDone) {
+            return $this->closeCompletedDraw($ctx, $alreadyDrawn, $drawnChips);
+        }
+
+        $phase = $resuming
+            ? $this->resumeInterruptedDraw($ctx, $alreadyDrawn, $drawnChips)
+            : $this->startFreshDraw($ctx);
+        if ($phase['done'] !== null) {
+            return $phase['done'];
+        }
+
+        return $this->drawRemainingChips($ctx, $phase['drawn'], $phase['startIndex']);
+    }
+
     /** Segundos que faltan para que toque la siguiente ficha (modo por pasos); 0 si ya toca o no hay fichas aún. */
     private function secondsUntilNextChip(string $roomId, string $roundId, int $interval) : int
     {
@@ -1145,6 +1058,71 @@ final class BingoDrawService
         }
 
         return max(0, $interval - (int) \Illuminate\Support\Carbon::parse($last)->diffInSeconds(now(), true));
+    }
+
+    /** Arranque de la ronda: limpia lo previo, canta la primera ficha y emite GameStarted. @return array{done: ?array, drawn?: array, startIndex?: int} */
+    private function startFreshDraw(BingoDrawContext $ctx) : array
+    {
+        $room = $ctx->room;
+        $round = $ctx->round;
+        $pattern = $ctx->pattern;
+        $patternPositions = $ctx->patternPositions;
+        $variant = $ctx->variant;
+        $totalChips = $ctx->totalChips;
+        $roomId = $ctx->room->id;
+        $roundId = (string) $ctx->round->id;
+
+        // Limpiar sorteos previos de la ronda activa únicamente — no tocar
+        // draws de rondas ya FINISHED para no destruir el historial de auditoría
+        // en juegos multi-ronda.
+        DB::transaction(function() use ($roomId, $roundId) {
+            BingoDraw::where('room_id', $roomId)->where('round_id', $roundId)->delete();
+            // Filas legadas: antes se pre-generaba la secuencia completa aquí.
+            BingoDrawCode::where('room_id', $roomId)->where('round_id', $roundId)->delete();
+        });
+
+        // En vivo: la primera bola también la da el presentador.
+        $hostChip = null;
+        if ($this->pacing->isHostPaced($room)) {
+            $hostChip = $this->pacing->awaitHostSignal($room, first: true);
+
+            if ($this->pacing->roomWasCancelled((string) $roomId)) {
+                return ['done' => ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'cancelled' => true]];
+            }
+        }
+
+        // Retraso real de inicio (hora programada → primera ficha) para la vista de sorteos en vivo.
+        if ((int) ($round->round ?? 1) <= 1) {
+            BingoStartStats::record($room);
+        }
+
+        // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
+        $firstChip = $this->pacing->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, [], (string) $roundId);
+        $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
+
+        try {
+            $this->broadcastReliably(new BingoGameStarted((int) $roomId, (int) $firstDraw->id));
+            $this->broadcastReliably(new BingoNumberCalled($firstChip, $roomId, 1));
+        } catch (Throwable $e) {
+            Log::error('[BingoDrawService] Falló la emisión inicial — se detiene para reintentar desde la ficha persistida', [
+                'room_id' => $roomId,
+                'draw_id' => $firstDraw->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
+        $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_STARTED, 'system', 'Sorteo iniciado', ['round_id' => (string) $roundId, 'variant' => $variant]);
+
+        $drawnSoFar = [$firstChip];
+        $this->drewThisRun = true;
+        $startIndex = 1;
+
+        if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, $firstDraw->id)) {
+            return ['done' => $result];
+        }
+
+        return ['done' => null, 'drawn' => $drawnSoFar, 'startIndex' => $startIndex];
     }
 
     /**
