@@ -8,6 +8,8 @@ use App\Http\Requests\Roles\Admin\User\AdminUserUpdateRequest;
 use App\Models\User;
 use App\Policies\Roles\Admin\AdminUserPolicy;
 use App\Services\Roles\Admin\User\AdminUserService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -90,12 +92,11 @@ final class AdminUserController extends Controller
 
         $filters = $request->only(['search', 'role_name', 'country_name', 'status', 'has_specific_permissions']);
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Nombre', 'Apellido', 'Username', 'Email', 'Rol', 'País', 'Estado', 'Permisos individuales', 'Registrado', 'Última conexión']);
+        return CsvExport::download($request, 'usuarios', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Nombre', 'Apellido', 'Username', 'Email', 'Rol', 'País', 'Estado', 'Permisos individuales', 'Registrado', 'Última conexión']);
 
             foreach ($this->service->exportForCsv($filters) as $user) {
-                \App\Support\SafeText::putCsv($handle, [
+                $csv->row([
                     $user->first_name,
                     $user->last_name,
                     $user->username,
@@ -103,16 +104,12 @@ final class AdminUserController extends Controller
                     $user->roles->first()?->name,
                     $user->country?->name,
                     $user->status,
-                    $user->specificPermissionGrants()->active()->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))->count(),
+                    (int) $user->export_active_grants_count,
                     $user->created_at?->format('Y-m-d H:i:s'),
                     $user->last_login_at?->format('Y-m-d H:i:s') ?? 'Nunca',
                 ]);
             }
-
-            fclose($handle);
-        }, 'usuarios-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     /**

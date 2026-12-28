@@ -167,7 +167,7 @@ Route::middleware('auth')->group(function() {
         'delete' => ['middleware' => 'multiPermission:commerces.delete'],
         'destroy' => ['middleware' => 'multiPermission:commerces.delete'],
     ]) + [
-        'export' => ['method' => 'get', 'uri' => 'export',      'action' => 'export', 'middleware' => 'multiPermission:commerces.view'],
+        'export' => ['method' => 'get', 'uri' => 'export',      'action' => 'export', 'middleware' => ['multiPermission:commerces.view', 'multiPermission:commerces.export']],
         'toggleStatusBulk' => ['method' => 'put',  'uri' => 'bulk/status', 'action' => 'toggleStatusBulk', 'middleware' => ['throttle:admin-users-bulk', 'multiPermission:commerces.edit']],
         'deleteBulk' => ['method' => 'put',  'uri' => 'bulk/delete', 'action' => 'deleteBulk', 'middleware' => ['throttle:admin-users-bulk', 'multiPermission:commerces.delete']],
         // commerces.set-default es exclusivo de superadmin (declarado en
@@ -238,7 +238,7 @@ Route::middleware('auth')->group(function() {
     $userRoutes = [
         'index' => ['method' => 'get',    'uri' => '',              'action' => 'index', 'middleware' => 'multiPermission:users.view'],
         'fetch-list' => ['method' => 'get',    'uri' => 'fetch-list',     'action' => 'fetchList', 'middleware' => 'multiPermission:users.view'],
-        'export' => ['method' => 'get',    'uri' => 'export',        'action' => 'export', 'middleware' => 'multiPermission:users.view'],
+        'export' => ['method' => 'get',    'uri' => 'export',        'action' => 'export', 'middleware' => ['multiPermission:users.view', 'multiPermission:users.export']],
         'show' => ['method' => 'get',    'uri' => '{user}/show',   'action' => 'show', 'middleware' => 'multiPermission:users.view'],
         'auditHistory' => ['method' => 'get',    'uri' => '{user}/audit-history', 'action' => 'auditHistory', 'middleware' => 'multiPermission:users.view'],
         'walletHistory' => ['method' => 'get',    'uri' => '{user}/wallet-history', 'action' => 'walletHistory', 'middleware' => 'multiPermission:users.view'],
@@ -629,6 +629,8 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/missions/overview', [MissionOutcomesController::class, 'overview'])->name('admin.missions.overview');
         Route::get('admin/delivery-page', [DeliveryOutcomesController::class, 'page'])->name('admin.delivery.page');
         Route::get('admin/delivery/overview', [DeliveryOutcomesController::class, 'overview'])->name('admin.delivery.overview');
+        Route::get('admin/exports-page', [\App\Http\Controllers\Growth\ExportsOverviewController::class, 'page'])->middleware('multiPermission:audit.view')->name('admin.exports.page');
+        Route::get('admin/exports/overview', [\App\Http\Controllers\Growth\ExportsOverviewController::class, 'overview'])->middleware('multiPermission:audit.view')->name('admin.exports.overview');
         Route::get('admin/text-safety-page', [\App\Http\Controllers\Growth\TextSafetyController::class, 'page'])->name('admin.text-safety.page');
         Route::get('admin/text-safety/overview', [\App\Http\Controllers\Growth\TextSafetyController::class, 'overview'])->name('admin.text-safety.overview');
         Route::get('admin/rankings-page', [RankingOutcomesController::class, 'page'])->name('admin.rankings.page');

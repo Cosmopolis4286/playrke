@@ -112,8 +112,8 @@ Route::middleware(['auth', 'multiPermission:wallet.movements.view,wallet.movemen
     Route::get('wallet-movements/fetch', [WalletMovementController::class, 'fetchList'])->name('wallet-movements.fetch');
     Route::get('wallet-movements/stats', [WalletMovementController::class, 'stats'])->name('wallet-movements.stats');
     Route::get('wallet-movements/trend', [WalletMovementController::class, 'trend'])->name('wallet-movements.trend');
-    Route::get('wallet-movements/export', [WalletMovementController::class, 'export'])->name('wallet-movements.export');
-    Route::get('wallet-movements/export-pdf', [WalletMovementController::class, 'exportPdf'])->name('wallet-movements.export-pdf');
+    Route::get('wallet-movements/export', [WalletMovementController::class, 'export'])->middleware('multiPermission:wallet.movements.export')->name('wallet-movements.export');
+    Route::get('wallet-movements/export-pdf', [WalletMovementController::class, 'exportPdf'])->middleware('multiPermission:wallet.movements.export')->name('wallet-movements.export-pdf');
     // Rutas literales (trend/export/export-pdf) DEBEN declararse antes de
     // {movement} — Laravel resuelve en orden y {movement} capturaría
     // "trend"/"export"/"export-pdf" como un ID si fuera registrada primero.

@@ -365,3 +365,12 @@ export interface TextSafetyOverview {
   limits: Record<string, number>
   notification_data_string_max: number
 }
+
+export interface ExportsOverview {
+  generated_at: string
+  by_type: { type: string; format: 'csv' | 'pdf'; exports: number; rows: number; avg_ms: number; max_ms: number; truncated: number; failed: number; pending: number }[]
+  by_user: { username: string; exports: number; rows: number }[]
+  recent: { at: string | null; username: string | null; type: string; format: string; status: string; rows: number; duration_ms: number; filters: string[] }[]
+  throttled_by_day: { date: string; blocked: number }[]
+  limits: { per_minute: number; per_hour: number; max_rows: number; sync_max_rows: number }
+}

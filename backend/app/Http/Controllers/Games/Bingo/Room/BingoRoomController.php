@@ -9,6 +9,8 @@ use App\Domains\Games\Bingo\Models\Room\BingoRoomAudit;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Games\Bingo\Room\BingoRoomRequest;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -131,21 +133,20 @@ final class BingoRoomController extends Controller
 
         $query = $this->service->exportQuery($filters);
 
-        return response()->streamDownload(function() use ($query) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, [
+        return CsvExport::download($request, 'salas-bingo', function(CsvWriter $csv) use ($query) {
+            $csv->header([
                 'ID', 'Código', 'Estado', 'Tipo', 'Modo', 'Tipo Bote', 'Creador', 'Jugadores', 'Cartones',
                 'Premio', 'Creada', 'Última activación', 'Activada por', 'Última desactivación', 'Desactivada por',
             ]);
 
-            $query->chunk(500, function($rooms) use ($handle) {
+            $query->chunk(500, function($rooms) use ($csv) {
                 $statusEvents = $this->resolveStatusEventsForExport($rooms->pluck('id')->all());
 
                 foreach ($rooms as $room) {
                     $activated = $statusEvents[(string) $room->id]['ACTIVE'] ?? null;
                     $deactivated = $statusEvents[(string) $room->id]['INACTIVE'] ?? null;
 
-                    \App\Support\SafeText::putCsv($handle, [
+                    $csv->row([
                         $room->id,
                         $room->uuid_code,
                         $room->status?->code,
@@ -164,11 +165,7 @@ final class BingoRoomController extends Controller
                     ]);
                 }
             });
-
-            fclose($handle);
-        }, 'salas-bingo-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     /**

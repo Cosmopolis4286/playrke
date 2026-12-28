@@ -8,6 +8,8 @@ use App\Http\Requests\Roles\Admin\Player\AdminPlayerRequest;
 use App\Models\User;
 use App\Policies\Roles\Admin\AdminPlayerPolicy;
 use App\Services\Roles\Admin\Player\AdminPlayerService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -70,12 +72,11 @@ final class AdminPlayerController extends Controller
 
         $filters = $request->only(['search', 'country_name', 'status']);
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Nombre', 'Apellido', 'Username', 'Email', 'País', 'Teléfono', 'Estado', 'Registrado']);
+        return CsvExport::download($request, 'jugadores', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Nombre', 'Apellido', 'Username', 'Email', 'País', 'Teléfono', 'Estado', 'Registrado']);
 
             foreach ($this->service->exportForCsv($filters) as $user) {
-                \App\Support\SafeText::putCsv($handle, [
+                $csv->row([
                     $user->first_name,
                     $user->last_name,
                     $user->username,
@@ -86,11 +87,7 @@ final class AdminPlayerController extends Controller
                     $user->created_at?->format('Y-m-d H:i:s'),
                 ]);
             }
-
-            fclose($handle);
-        }, 'jugadores-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     /**

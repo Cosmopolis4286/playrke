@@ -125,7 +125,9 @@ final class AdminUserService
      */
     public function exportForCsv(array $filters = []) : \Illuminate\Support\LazyCollection
     {
-        return $this->context->buildFilteredQuery($filters)->cursor();
+        $query = $this->context->buildFilteredQuery($filters)->withCount(['specificPermissionGrants as export_active_grants_count' => fn ($q) => $q->active()->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', now()))]);
+
+        return $query->reorder()->orderByDesc($query->getModel()->getQualifiedKeyName())->lazy(500);
     }
 
     public function fetchList(array $filters = [], int $page = 1) : array

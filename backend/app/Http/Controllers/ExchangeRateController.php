@@ -8,6 +8,8 @@ use App\Http\Support\PublicTokenResolver;
 use App\Models\ExchangeRate;
 use App\Models\UserPreference;
 use App\Services\ExchangeRate\ExchangeRateService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -191,17 +193,13 @@ class ExchangeRateController extends Controller
         $rows = $context['exchangeRates'] ?? [];
         $isAdmin = in_array($context['roleUser'] ?? null, ['admin', 'superadmin'], true);
 
-        $filename = 'historico-tasa-cambio-' . now()->format('Y-m-d-His') . '.csv';
-
-        return response()->streamDownload(function() use ($rows, $isAdmin) {
-            $handle = fopen('php://output', 'w');
-
+        return CsvExport::download($request, 'historico-tasa-cambio', function(CsvWriter $csv) use ($rows, $isAdmin) {
             $header = ['Moneda', 'Cambio', 'Porcentaje', 'Estado', 'Fecha'];
             if ($isAdmin) {
                 $header[] = 'Origen';
                 $header[] = 'Registrado por';
             }
-            \App\Support\SafeText::putCsv($handle, $header);
+            $csv->header($header);
 
             foreach ($rows as $rate) {
                 $row = [
@@ -217,11 +215,9 @@ class ExchangeRateController extends Controller
                     $row[] = $rate->user_name ?? '-';
                 }
 
-                \App\Support\SafeText::putCsv($handle, $row);
+                $csv->row($row);
             }
-
-            fclose($handle);
-        }, $filename, ['Content-Type' => 'text/csv']);
+        });
     }
 
     /**

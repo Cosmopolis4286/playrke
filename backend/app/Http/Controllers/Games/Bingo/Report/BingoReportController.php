@@ -122,7 +122,7 @@ final class BingoReportController extends Controller
         return $this->streamCsvExport(
             'bingo-cartones-vendidos',
             ['ID', 'Número de Cartón', 'Sala', 'Jugador', 'Fecha de Venta', 'Monto', 'Moneda', 'Estado'],
-            $this->cardsSoldQuery($currency, $dateFilter)->cursor(),
+            $this->lazyExport($this->cardsSoldQuery($currency, $dateFilter)),
             fn ($card) => $this->mapCardsSoldRow($card, $cardStatusToLabel),
         );
     }
@@ -254,7 +254,7 @@ final class BingoReportController extends Controller
         return $this->streamCsvExport(
             'bingo-ventas-sala-' . $room->uuid_code,
             ['ID', 'Número de Cartón', 'Jugador', 'Precio Cartón', 'Moneda', 'Tasa (1 USD)', 'Fecha de Venta', 'Método de Pago', 'Estado'],
-            $this->salesByRoomQuery($room, $currency)->cursor(),
+            $this->lazyExport($this->salesByRoomQuery($room, $currency)),
             fn ($card) => $this->mapSalesByRoomRow($card, $paymentStatusToLabel),
         );
     }
@@ -315,7 +315,7 @@ final class BingoReportController extends Controller
                 return;
             }
 
-            foreach ($this->salesReportRoomsQuery($dateFilter)->cursor() as $room) {
+            foreach ($this->lazyExport($this->salesReportRoomsQuery($dateFilter)) as $room) {
                 foreach ($this->mapSalesReportRows(collect([$room]), $currency, $currenciesById) as $row) {
                     yield $row;
                 }
@@ -406,7 +406,7 @@ final class BingoReportController extends Controller
         return $this->streamCsvExport(
             'bingo-ganadores',
             ['ID', 'Ganador', 'Sala', 'Tipo de Premio', 'Monto del Premio', 'Moneda', 'Fecha de Ganancia', 'Estado'],
-            $this->winnersQuery($type, $currency, $dateFilter)->cursor(),
+            $this->lazyExport($this->winnersQuery($type, $currency, $dateFilter)),
             fn ($prize) => $this->mapWinnersRow($prize, $prizeStatusToLabel),
         );
     }
@@ -586,6 +586,19 @@ final class BingoReportController extends Controller
     private function isSellerView() : bool
     {
         return $this->activeRole() === 'seller';
+    }
+
+    /**
+     * Query base del reporte de Ventas por Sala, con los mismos filtros
+     * aplicados tanto en el render Inertia como en el refetch server-side.
+     */
+    /**
+     * Recorre la consulta por bloques de 500 con desempate por id: cursor() ignora los with() (N+1 por fila) y en MySQL
+     * carga el resultado completo en memoria; lazy() respeta el eager loading y mantiene la memoria plana.
+     */
+    private function lazyExport(\Illuminate\Database\Eloquent\Builder $query) : \Illuminate\Support\LazyCollection
+    {
+        return $query->orderByDesc($query->getModel()->getQualifiedKeyName())->lazy(500);
     }
 
     /**
@@ -936,10 +949,6 @@ final class BingoReportController extends Controller
         ];
     }
 
-    /**
-     * Query base del reporte de Ventas por Sala, con los mismos filtros
-     * aplicados tanto en el render Inertia como en el refetch server-side.
-     */
     private function salesByRoomQuery(BingoRoom $room, ?string $currency) : \Illuminate\Database\Eloquent\Builder
     {
         $query = BingoCard::query()

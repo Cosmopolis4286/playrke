@@ -7,6 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Roles\Admin\Commerce\AdminCommerceRequest;
 use App\Models\Roles\Commerce;
 use App\Services\Roles\Admin\Commerce\AdminCommerceService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -73,12 +75,11 @@ final class AdminCommerceController extends Controller
     {
         $filters = $request->only(['search', 'country_name', 'status']);
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Nombre', 'País', 'Teléfono', 'Email', 'Comisión', 'Estado']);
+        return CsvExport::download($request, 'comercios', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Nombre', 'País', 'Teléfono', 'Email', 'Comisión', 'Estado']);
 
             foreach ($this->service->exportForCsv($filters) as $commerce) {
-                \App\Support\SafeText::putCsv($handle, [
+                $csv->row([
                     $commerce->name,
                     $commerce->country?->name,
                     $commerce->phone,
@@ -87,11 +88,7 @@ final class AdminCommerceController extends Controller
                     $commerce->status,
                 ]);
             }
-
-            fclose($handle);
-        }, 'comercios-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     /**

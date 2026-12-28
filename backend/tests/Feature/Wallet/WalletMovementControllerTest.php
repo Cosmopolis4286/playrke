@@ -33,6 +33,7 @@ class WalletMovementControllerTest extends TestCase
         $this->admin = User::factory()->create();
         $this->admin->assignRole('admin');
         $this->admin->givePermissionTo('wallet.movements.view');
+        $this->admin->givePermissionTo('wallet.movements.export');
         $this->admin->givePermissionTo('wallet.movements.manage');
 
         $this->player = User::factory()->create();

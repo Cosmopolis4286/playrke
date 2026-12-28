@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Roles\Admin\ExternalPlayer\ExternalPlayerSearchRequest;
 use App\Models\Roles\Player\External\ExternalPlayer;
 use App\Services\Roles\Admin\ExternalPlayerAdminService;
+use App\Support\Exports\CsvExport;
+use App\Support\Exports\CsvWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -68,12 +70,11 @@ final class ExternalPlayerAdminController extends Controller
 
         $filters = $request->filters();
 
-        return response()->streamDownload(function() use ($filters) {
-            $handle = fopen('php://output', 'w');
-            \App\Support\SafeText::putCsv($handle, ['Nombre', 'Apellido', 'Teléfono', 'Identificación', 'Estado', 'Juego', 'País', 'Vendedor', 'Agencia', 'Comercio', 'Expira', 'Link', 'Código de compra']);
+        return CsvExport::download($request, 'jugadores-externos', function(CsvWriter $csv) use ($filters) {
+            $csv->header(['Nombre', 'Apellido', 'Teléfono', 'Identificación', 'Estado', 'Juego', 'País', 'Vendedor', 'Agencia', 'Comercio', 'Expira', 'Link', 'Código de compra']);
 
             foreach ($this->service->searchForExport($filters) as $player) {
-                \App\Support\SafeText::putCsv($handle, [
+                $csv->row([
                     $player->first_name,
                     $player->last_name,
                     $player->phone,
@@ -89,11 +90,7 @@ final class ExternalPlayerAdminController extends Controller
                     $player->purchaseCode?->purchase_code,
                 ]);
             }
-
-            fclose($handle);
-        }, 'jugadores-externos-' . now()->format('Y-m-d-His') . '.csv', [
-            'Content-Type' => 'text/csv',
-        ]);
+        });
     }
 
     public function fetchList(ExternalPlayerSearchRequest $request) : JsonResponse

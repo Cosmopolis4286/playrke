@@ -25,7 +25,9 @@ class AuditService
      */
     public function exportCursor(array $filters = []) : LazyCollection
     {
-        return $this->buildQuery($filters)->latest('audits.created_at')->cursor();
+        $query = $this->buildQuery($filters);
+
+        return $query->reorder()->orderByDesc('audits.id')->lazy(500);
     }
 
     /**

@@ -303,7 +303,9 @@ final class ExternalPlayerAdminService
      */
     public function searchForExport(array $filters) : \Illuminate\Support\LazyCollection
     {
-        return $this->buildQuery($this->applyOwnershipFilter($filters))->cursor();
+        $query = $this->buildQuery($this->applyOwnershipFilter($filters));
+
+        return $query->reorder()->orderByDesc($query->getModel()->getQualifiedKeyName())->lazy(500);
     }
 
     /**
