@@ -353,6 +353,7 @@ final class TriviaGameController extends Controller
             $timeLimit = (int) ($questionData['time_limit_seconds'] ?? $room->time_per_question ?? 20);
             $startedAtMs = isset($questionData['server_timestamp_ms']) ? (int) round((float) $questionData['server_timestamp_ms']) : null;
             $correctIndex = (int) ($questionData['correct_answer'] ?? $questionData['correct_option_index'] ?? 0);
+            $explanation = filled($questionData['explanation'] ?? null) ? (string) $questionData['explanation'] : null;
             $closedAtMs = ! empty($questionData['closed_at_ms']) ? (int) round((float) $questionData['closed_at_ms']) : null;
 
             $question = [
@@ -411,7 +412,8 @@ final class TriviaGameController extends Controller
                     'distribution' => $stats['distribution'],
                     'answered_count' => $stats['answered'],
                     'player_count' => count($gameState?->playerIds ?? []),
-                    'next_question_at_ms' => $closedAtMs + max(0, (int) config('trivia.game.reveal_seconds', 4)) * 1000,
+                    'next_question_at_ms' => $closedAtMs + \App\Domains\Games\Trivia\Services\GameEngineService::revealSecondsFor($explanation) * 1000,
+                    'explanation' => $explanation,
                 ];
             }
         }

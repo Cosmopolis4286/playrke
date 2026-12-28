@@ -14,6 +14,7 @@ import TriviaAnswerOption from '@js/Components/games/Trivia/Play/TriviaAnswerOpt
 import TriviaRoundFeedback from '@js/Components/games/Trivia/Play/TriviaRoundFeedback.vue'
 import TriviaRoundCounter from '@js/Components/games/Trivia/Play/TriviaRoundCounter.vue'
 import TriviaBattleTray from '@js/Components/games/Trivia/Play/TriviaBattleTray.vue'
+import TriviaQuestionReport from '@js/Components/games/Trivia/Play/TriviaQuestionReport.vue'
 import TriviaStateCard from '@js/Components/games/Trivia/Play/TriviaStateCard.vue'
 import { ANSWER_OPTIONS, type AnswerOptionState } from '@js/Components/games/Trivia/Play/answerPalette'
 import type { TriviaPlayProps, PowerUpType } from '@js/types/trivia'
@@ -269,6 +270,20 @@ const showQuestion = computed(() => question.value !== null && ['playing', 'answ
       </div>
 
       <TriviaRoundFeedback v-if="feedback" v-bind="feedback" />
+
+      <p
+        v-if="status === 'reveal' && reveal?.explanation"
+        class="mx-auto max-w-xl rounded-[0.5rem] border-[1px] border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-center text-sm text-slate-200"
+      >
+        <span class="font-bold text-cyan-300">¿Por qué? </span>{{ reveal.explanation }}
+      </p>
+
+      <TriviaQuestionReport
+        v-if="['answered', 'reveal'].includes(status)"
+        :key="question.id"
+        :game-id="props.game.id"
+        :question-id="question.id"
+      />
 
       <img
         v-if="question.image"

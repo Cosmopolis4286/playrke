@@ -189,6 +189,12 @@ final class TriviaQuestionController extends Controller
 
         $questions = $query->paginate(20)->withQueryString();
 
+        // Reportes de jugadores sin resolver por pregunta (solo las de esta página).
+        $reports = DB::connection('pgsql_trivia')->table('trivia_question_reports')
+            ->whereIn('question_id', $questions->pluck('id'))->whereNull('resolved_at')
+            ->selectRaw('question_id, COUNT(*) AS total')->groupBy('question_id')->pluck('total', 'question_id');
+        $questions->getCollection()->each(fn ($q) => $q->setAttribute('reports_count', (int) ($reports[(string) $q->id] ?? 0)));
+
         // Stats para cards
         // Un solo recorrido con conteos condicionales (antes eran cinco consultas).
         $counts = TriviaQuestion::query()->toBase()->selectRaw("COUNT(*) AS total, COUNT(*) FILTER (WHERE is_active) AS active, COUNT(*) FILTER (WHERE difficulty = 'easy') AS easy, COUNT(*) FILTER (WHERE difficulty = 'medium') AS medium, COUNT(*) FILTER (WHERE difficulty = 'hard') AS hard")->first();
@@ -324,6 +330,10 @@ final class TriviaQuestionController extends Controller
                 'image_url' => $validated['image_url'] ?? null,
                 'is_active' => $validated['is_active'] ?? true,
             ]);
+
+            // Revisada y guardada por un admin: los reportes pendientes de esta pregunta quedan atendidos.
+            DB::connection('pgsql_trivia')->table('trivia_question_reports')
+                ->where('question_id', $questionId)->whereNull('resolved_at')->update(['resolved_at' => now()]);
 
             return redirect()
                 ->route('trivia-questions.index', $roomId)

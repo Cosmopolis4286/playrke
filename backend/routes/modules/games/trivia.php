@@ -15,6 +15,7 @@ use App\Http\Controllers\Games\Trivia\Game\TriviaGameController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaGamesController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPowerUpController;
+use App\Http\Controllers\Games\Trivia\Game\TriviaQuestionReportController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaStartController;
 use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionController;
 use App\Http\Controllers\Games\Trivia\Report\TriviaMetricsController;
@@ -73,6 +74,9 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
 
     // Resultado propio de la pregunta recién cerrada (acierto, puntos, puntaje): cada cliente lo pide al recibir el cierre.
     Route::get('/game/{gameId}/my-result', [TriviaAnswerController::class, 'result'])->middleware('throttle:trivia-result')->name('game.my-result');
+
+    // Reportar una pregunta jugada (respuesta incorrecta, confusa, desactualizada…).
+    Route::post('/game/{gameId}/report-question', [TriviaQuestionReportController::class, 'store'])->middleware('throttle:trivia-report')->name('game.report-question');
 
     // Consumir un power-up durante una partida activa
     Route::post('/game/{gameId}/power-up', [TriviaPowerUpController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.power-up');

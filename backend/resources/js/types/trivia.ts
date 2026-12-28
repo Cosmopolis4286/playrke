@@ -215,6 +215,8 @@ export interface QuestionReveal {
   player_count: number
   next_question_at_ms: number
   is_last_question?: boolean
+  /** Por qué es esa la respuesta (si la pregunta la trae); solo llega con la pregunta cerrada. */
+  explanation?: string | null
 }
 
 export interface WsQuestionClosed extends QuestionReveal {

@@ -47,6 +47,7 @@ export const triviaRoutes = {
   startRoom: '/trivia-game/room/{id}/start',
   gameAnswer: '/trivia-game/game/{gameId}/answer',
   gameMyResult: '/trivia-game/game/{gameId}/my-result',
+  gameReportQuestion: '/trivia-game/game/{gameId}/report-question',
   gamePowerUp: '/trivia-game/game/{gameId}/power-up',
   gameBattleAbility: '/trivia-game/game/{gameId}/battle/ability',
   gamePause: '/trivia-game/game/{gameId}/pause',
