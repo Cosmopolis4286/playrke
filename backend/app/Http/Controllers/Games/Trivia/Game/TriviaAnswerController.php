@@ -103,6 +103,9 @@ final class TriviaAnswerController extends Controller
             'response_time_ms' => ['required', 'integer', 'min:0'],
             'client_id' => ['nullable', 'string', 'max:64'],
             'network_type' => ['nullable', 'string', 'max:10'],
+            // Señal débil anti-trampa (ver TriviaIntegrityService::TAB_AWAY). Un valor fuera de rango se ignora, no rechaza la respuesta.
+            'blur_count' => ['nullable', 'integer', 'min:0', 'max:50'],
+            'hidden_ms' => ['nullable', 'integer', 'min:0', 'max:600000'],
         ]);
 
         $pgsql = DB::connection('pgsql_trivia');
@@ -305,6 +308,8 @@ final class TriviaAnswerController extends Controller
                     'device' => TriviaClientContext::device($request->userAgent()),
                     'network_type' => TriviaClientContext::networkType($request->input('network_type')),
                     'client_response_ms' => (int) $request->input('response_time_ms'),
+                    'blur_count' => $request->filled('blur_count') ? (int) $request->input('blur_count') : null,
+                    'hidden_ms' => $request->filled('hidden_ms') ? (int) $request->input('hidden_ms') : null,
                     'net_delay_ms' => TriviaClientContext::netDelayMs((int) $timing['elapsed_ms'], (int) $request->input('response_time_ms')),
                     'created_at' => now(),
                     'updated_at' => now(),

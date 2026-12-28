@@ -440,6 +440,18 @@ final class NotificationService
         );
     }
 
+    /** Aviso a un admin de que una pregunta del banco acumula reportes de jugadores sin revisar. */
+    public function createTriviaQuestionReportedNotification(string $adminId, string $questionText, int $reports) : Notification
+    {
+        return $this->create(
+            userId: $adminId,
+            type: 'TRIVIA_QUESTION_REPORTED',
+            title: '⚑ Pregunta de Trivia reportada',
+            message: '«' . mb_strimwidth($questionText, 0, 80, '…') . "» tiene {$reports} reportes de jugadores sin revisar.",
+            data: ['reports' => $reports, 'url' => '/trivia-questions/reports'],
+        );
+    }
+
     /**
      * Crear notificación de inscripción a trivia
      */

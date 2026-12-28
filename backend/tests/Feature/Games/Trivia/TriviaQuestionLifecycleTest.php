@@ -131,6 +131,23 @@ class TriviaQuestionLifecycleTest extends TestCase
         $this->assertGreaterThanOrEqual(0, (int) $row->net_delay_ms);
     }
 
+    public function test_answer_records_tab_focus_telemetry_and_survives_out_of_range_values() : void
+    {
+        $questionId = (string) $this->currentQuestion()['question_id'];
+        usleep(350_000);
+
+        $this->actingAs($this->players[0])->postJson(route('trivia-games.game.answer', $this->gameId), [
+            'question_id' => $questionId, 'selected_option_index' => 2, 'response_time_ms' => 400, 'blur_count' => 3, 'hidden_ms' => 4200,
+        ])->assertOk();
+        $this->actingAs($this->players[1])->postJson(route('trivia-games.game.answer', $this->gameId), [
+            'question_id' => $questionId, 'selected_option_index' => 2, 'response_time_ms' => 400,
+        ])->assertOk();
+
+        $rows = \Illuminate\Support\Facades\DB::connection('pgsql_trivia')->table('trivia_answers')->where('game_id', $this->gameId)->get()->keyBy('player_id');
+        $this->assertSame([3, 4200], [(int) $rows[(string) $this->players[0]->id]->blur_count, (int) $rows[(string) $this->players[0]->id]->hidden_ms]);
+        $this->assertNull($rows[(string) $this->players[1]->id]->blur_count, 'sin dato no es «cero salidas»');
+    }
+
     public function test_answers_and_power_ups_are_rejected_once_the_question_is_closed() : void
     {
         $questionId = (string) $this->currentQuestion()['question_id'];

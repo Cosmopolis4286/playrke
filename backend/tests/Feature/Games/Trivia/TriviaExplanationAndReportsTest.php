@@ -14,6 +14,7 @@ use App\Domains\Games\Trivia\Models\TriviaRoom;
 use App\Domains\Games\Trivia\Services\GameEngineService;
 use App\Events\Games\Trivia\TriviaQuestionClosed;
 use App\Models\BaseModel;
+use App\Models\Notification;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,6 +78,41 @@ class TriviaExplanationAndReportsTest extends TestCase
         $this->actingAs($this->player)->postJson($url, ['question_id' => $this->questionId, 'reason' => 'inventado'])->assertStatus(422);
     }
 
+    public function test_admins_are_alerted_once_when_a_question_reaches_the_report_threshold() : void
+    {
+        config(['trivia.reports.notify_at' => 2]);
+        $admin = $this->roleUser('admin');
+        $other = $this->roleUser('player');
+        $third = $this->roleUser('player');
+        foreach ([$this->player, $other, $third] as $user) {
+            $this->answer($user);
+        }
+        $url = "/trivia-game/game/{$this->gameId}/report-question";
+        $payload = ['question_id' => $this->questionId, 'reason' => 'wrong_answer'];
+        $alerts = fn () => Notification::query()->where('user_id', $admin->id)->where('type', 'TRIVIA_QUESTION_REPORTED')->count();
+
+        $this->actingAs($this->player)->postJson($url, $payload)->assertOk();
+        $this->assertSame(0, $alerts(), 'un solo reporte no avisa');
+        $this->actingAs($other)->postJson($url, $payload)->assertOk();
+        $this->assertSame(1, $alerts(), 'al llegar al umbral avisa');
+        $this->actingAs($other)->postJson($url, $payload)->assertOk();
+        $this->actingAs($third)->postJson($url, $payload)->assertOk();
+        $this->assertSame(1, $alerts(), 'ni repetir reporte ni pasar el umbral avisan otra vez');
+        $this->assertSame(0, Notification::query()->where('user_id', $this->player->id)->where('type', 'TRIVIA_QUESTION_REPORTED')->count(), 'los jugadores no reciben el aviso');
+    }
+
+    public function test_the_alert_can_be_switched_off_and_never_blocks_the_report() : void
+    {
+        config(['trivia.reports.notify_at' => 0]);
+        $admin = $this->roleUser('admin');
+        $this->answer($this->player);
+
+        $this->actingAs($this->player)->postJson("/trivia-game/game/{$this->gameId}/report-question", ['question_id' => $this->questionId, 'reason' => 'unclear'])->assertOk();
+
+        $this->assertSame(0, Notification::query()->where('user_id', $admin->id)->count());
+        $this->assertSame(1, TriviaQuestionReport::query()->count());
+    }
+
     public function test_the_explanation_is_kept_server_side_and_revealed_only_on_close_with_extra_reading_time() : void
     {
         $current = app(GameStateRepositoryInterface::class)->getCurrentQuestion($this->gameId);
@@ -101,5 +137,19 @@ class TriviaExplanationAndReportsTest extends TestCase
             'selected_option_index' => 1, 'is_correct' => false, 'points_earned' => 0, 'response_time_ms' => 3000, 'is_late' => false,
             'created_at' => now(), 'updated_at' => now(),
         ]);
+    }
+
+    private function roleUser(string $name) : User
+    {
+        $role = Role::where('name', $name)->where('guard_name', 'web')->first();
+        if (! $role) {
+            $role = new Role(['name' => $name, 'guard_name' => 'web', 'prefix' => strtoupper($name), 'type' => 'web', 'status' => true]);
+            $role->id = (string) BaseModel::generateSnowflakeId();
+            $role->save();
+        }
+        $user = User::factory()->create();
+        $user->assignRole($name);
+
+        return $user;
     }
 }

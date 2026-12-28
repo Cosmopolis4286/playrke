@@ -4,6 +4,7 @@ import { getEchoInstance } from '@js/plugins/echo'
 import { getRoute } from '@js/routes/triviaRoutes'
 import { useServerClock } from './useServerClock'
 import { triviaPlayApi } from './triviaPlayApi'
+import { createFocusTracker } from './focusTracker'
 import type {
   Question, QuestionReveal, MyAnswer, PlayerQuestionResult, PowerUpsAvailable, PowerUpType, TriviaPlayProps,
   WsQuestionSent, WsQuestionClosed, WsGameCancelled, WsGameResumed
@@ -69,6 +70,8 @@ function toQuestion(raw: Record<string, any>): Question {
  */
 export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {}) {
   const clock = useServerClock(props.serverNowMs)
+  // Señal débil para revisión humana (no sanciona): cuántas veces sale de la pestaña con la pregunta abierta.
+  const focus = createFocusTracker(document)
 
   // ── Estado ──────────────────────────────────────────────────────────────────
   const status          = ref<TriviaPlayStatus>(props.game.isPaused ? 'paused' : 'waiting')
@@ -166,6 +169,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
       }
     }
     hooks.onQuestionLoaded?.(index)
+    focus.start()
     lastCountdownSecond      = null
     markProgress()
 
@@ -193,6 +197,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
 
   function applyReveal(data: QuestionReveal, notify = true): void {
     reveal.value      = data
+    focus.stop()
     hasAnswered.value = true
     status.value      = 'reveal'
     markProgress()
@@ -294,6 +299,8 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
   async function submitAnswer(optionIndex: number): Promise<void> {
     if (isSubmitting.value || !question.value) return
     isSubmitting.value = true
+    const focusSnapshot = focus.snapshot()
+    focus.stop()
 
     const current   = question.value
     const startedAt = current.startedAtMs ?? (deadlineMs.value ?? clock.serverNow()) - totalTime.value * 1000
@@ -305,7 +312,7 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
       // silencio y el jugador creía haber respondido.
       for (let attempt = 0; attempt <= SUBMIT_RETRIES; attempt++) {
         try {
-          const res = await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt)
+          const res = await triviaPlayApi.submitAnswer(props.game.id, current.id, optionIndex, clock.serverNow() - startedAt, focusSnapshot)
           // Cualquier respuesta del servidor que no sea 429/5xx es definitiva (aceptada, ya respondida, cerrada…).
           if (res.status !== 429 && res.status < 500) {
             if (res.ok && typeof res.data.answered_count === 'number' && question.value?.id === current.id) {
@@ -499,10 +506,14 @@ export function useTriviaPlay(props: TriviaPlayProps, hooks: TriviaPlayHooks = {
     subscribe()
     watchConnection()
     document.addEventListener('visibilitychange', onVisible)
+    focus.attach()
     initFromProps(props)
   })
 
-  onUnmounted(unsubscribe)
+  onUnmounted(() => {
+    unsubscribe()
+    focus.detach()
+  })
 
   return {
     // estado

@@ -29,6 +29,7 @@ return [
         'STOP_INVITATION',
         'BINGO_STARTING_SOON',
         'STOP_INVITATION_DECLINED',
+        'TRIVIA_QUESTION_REPORTED', // aviso a admins: pueden silenciarlo si les resulta ruidoso
     ],
 
     'page_size' => 20,

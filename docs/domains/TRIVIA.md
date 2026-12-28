@@ -168,6 +168,22 @@ El campo **puntos** de cada pregunta ya no se pide en el admin: no afectaba al p
 
 `php artisan trivia:loadtest` (solo `APP_ENV=testing`) mide el envío de respuestas con hasta 1000 jugadores y comprueba que ninguna se pierda ni se duplique. Cómo correrla, resultados y límites: `scripts/loadtest/README.md`. Con 1000 jugadores respondiendo en 1 s: 1000 de 1000 aceptadas, latencia p95 de ~108 ms, 6 consultas a Postgres y 1 a MySQL por respuesta; el techo medido (~215 resp/s) fue de la máquina de pruebas, no de la aplicación.
 
+## Señales anti-trampa y avisos de reportes
+
+Al terminar una partida, `TriviaIntegrityService` busca **indicios** (nunca sanciona, quita puntos ni premios: todos admiten explicaciones inocentes) y los guarda en `trivia_integrity_signals`. Se revisan con `php artisan trivia:signals`. Umbrales en `config/trivia.php` → `integrity`.
+
+| Señal | Qué significa |
+|---|---|
+| `uniform_timing` | Tiempos casi idénticos pregunta tras pregunta (un script, no una persona). |
+| `fast_perfect` | Todo correcto y más rápido que leer la pregunta. |
+| `shared_wrong` | Dos jugadores eligieron la misma opción incorrecta que nadie más, en varias preguntas. |
+| `shared_network` | Dos jugadores respondieron desde la misma red (la huella es un HMAC de la IP: la IP no se guarda). Una casa u oficina también lo produce. |
+| `tab_away` | Salió de la pestaña en ≥60 % de sus preguntas **y** acertó ≥85 %. |
+
+**`tab_away`**: el cliente cuenta cuántas veces la pestaña se oculta mientras la pregunta está abierta y cuánto tiempo (`blur_count`, `hidden_ms` en `trivia_answers`; `focusTracker.ts`). Solo cuenta con la pregunta abierta y no lee nada de la pestaña. Es la señal más débil: un aviso del móvil o cambiar de app también la produce, por eso no basta con salir: tiene que ir con aciertos casi perfectos. Un cliente que no informa (versión vieja, sin la API) queda en `null` y **no cuenta como «cero salidas»**. Un jugador que desactive el JavaScript o falsee los datos no la dispara: sirve para descuidos, no para un tramposo decidido.
+
+**Avisos a admins**: cuando una pregunta llega a `trivia.reports.notify_at` (3) reportes sin revisar, los admins reciben **una** notificación `TRIVIA_QUESTION_REPORTED` que enlaza a `/trivia-questions/reports`. No se avisa con cada reporte, y al revisar la pregunta la cuenta vuelve a empezar. Pueden silenciarla desde sus preferencias de notificaciones. `0` la desactiva.
+
 ## Mínimo de jugadores y anfitrión
 
 - **Mínimo para iniciar** (`TriviaRoomRules::minPlayers`, sin contar al anfitrión): 1 en salas sin premio (`trivia.game.min_players`) y 3 en salas con premio garantizado, de sponsor o pozo (`trivia.game.min_players_with_prize`, env `TRIVIA_MIN_PLAYERS_WITH_PRIZE`). Evita que un jugador (o dos cuentas de la misma persona) cobre un premio en solitario.

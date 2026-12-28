@@ -1,4 +1,5 @@
 import { getRoute } from '@js/routes/triviaRoutes'
+import type { FocusSnapshot } from './focusTracker'
 import type { BattleAbilityKey, PowerUpResponse, PowerUpType } from '@js/types/trivia'
 
 export type QuestionReportReason = 'wrong_answer' | 'unclear' | 'outdated' | 'offensive' | 'other'
@@ -66,14 +67,17 @@ async function getJson<T>(url: string): Promise<ApiResult<T>> {
 
 /** Endpoints del juego en vivo de Trivia. */
 export const triviaPlayApi = {
-  submitAnswer(gameId: string, questionId: string, optionIndex: number, responseTimeMs: number) {
+  submitAnswer(gameId: string, questionId: string, optionIndex: number, responseTimeMs: number, focus?: FocusSnapshot) {
     return postJson<AnswerAccepted>(getRoute('gameAnswer', { gameId }), {
       question_id: questionId,
       selected_option_index: optionIndex,
       // Informativo: el servidor mide el tiempo real con su propio reloj.
       response_time_ms: Math.max(0, Math.round(responseTimeMs)),
       // Tipo de conexión que expone el navegador (no todos lo hacen); el servidor solo guarda valores conocidos.
-      network_type: connectionType()
+      network_type: connectionType(),
+      // Salidas de la pestaña con la pregunta abierta (señal débil para revisión humana).
+      blur_count: focus ? Math.min(50, focus.blurCount) : undefined,
+      hidden_ms: focus ? Math.min(600_000, Math.round(focus.hiddenMs)) : undefined
     })
   },
 

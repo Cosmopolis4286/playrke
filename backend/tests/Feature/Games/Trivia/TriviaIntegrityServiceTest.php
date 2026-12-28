@@ -85,6 +85,24 @@ class TriviaIntegrityServiceTest extends TestCase
         $this->assertSame(0, TriviaIntegritySignal::query()->count());
     }
 
+    public function test_leaving_the_tab_is_only_flagged_when_combined_with_near_perfect_answers() : void
+    {
+        config(['trivia.integrity.tab_away_min_share' => 0.6, 'trivia.integrity.tab_away_min_accuracy' => 0.85]);
+        foreach ($this->questions as $i => $q) {
+            $this->answer($this->p[0], $q, 0, 4000 + $i * 900, true, 'a', blur: 1, hiddenMs: 3000);        // sale casi siempre y acierta todo
+            $this->answer($this->p[1], $q, $i < 2 ? 0 : 1, 3000 + $i * 700, $i < 2, 'b', blur: 2, hiddenMs: 5000); // sale siempre pero falla: no es indicio
+            $this->answer($this->p[2], $q, 0, 2500 + $i * 1100, true, 'c');                              // el cliente no informó (null): no cuenta
+        }
+
+        app(TriviaIntegrityService::class)->analyze($this->gameId);
+
+        $signals = TriviaIntegritySignal::query()->where('game_id', $this->gameId)->where('type', TriviaIntegrityService::TAB_AWAY)->get();
+        $this->assertCount(1, $signals);
+        $this->assertSame($this->p[0], (string) $signals->first()->user_id);
+        $this->assertSame(5, $signals->first()->count);
+        $this->assertSame(15000, $signals->first()->detail['hidden_ms']);
+    }
+
     public function test_players_answering_from_the_same_network_are_flagged_once_per_pair() : void
     {
         $net = TriviaIntegrityService::networkHash('203.0.113.9');
@@ -121,12 +139,12 @@ class TriviaIntegrityServiceTest extends TestCase
         $this->assertSame(4, $signals->first()['count']);
     }
 
-    private function answer(string $player, string $question, int $option, int $ms, bool $correct, ?string $net) : void
+    private function answer(string $player, string $question, int $option, int $ms, bool $correct, ?string $net, ?int $blur = null, ?int $hiddenMs = null) : void
     {
         DB::connection('pgsql_trivia')->table('trivia_answers')->insert([
             'id' => BaseModel::generateSnowflakeId(), 'game_id' => $this->gameId, 'player_id' => $player, 'question_id' => $question,
             'selected_option_index' => $option, 'is_correct' => $correct, 'points_earned' => $correct ? 1000 : 0, 'response_time_ms' => $ms,
-            'is_late' => false, 'ip_hash' => $net === null ? null : substr($net, 0, 16), 'created_at' => now(), 'updated_at' => now(),
+            'is_late' => false, 'ip_hash' => $net === null ? null : substr($net, 0, 16), 'blur_count' => $blur, 'hidden_ms' => $hiddenMs, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
 }
