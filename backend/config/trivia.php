@@ -74,6 +74,15 @@ return [
         'fast_perfect_mean_ms' => (int) env('TRIVIA_INTEGRITY_FAST_PERFECT_MS', 1500),
         // Preguntas en las que dos jugadores (de 3 o más) eligieron la misma opción incorrecta que nadie más eligió.
         'shared_wrong_min' => (int) env('TRIVIA_INTEGRITY_SHARED_WRONG_MIN', 3),
+        // Salió de la pestaña en al menos esta fracción de sus preguntas Y acertó al menos esta fracción de ellas.
+        'tab_away_min_share' => (float) env('TRIVIA_INTEGRITY_TAB_AWAY_SHARE', 0.6),
+        'tab_away_min_accuracy' => (float) env('TRIVIA_INTEGRITY_TAB_AWAY_ACCURACY', 0.85),
+    ],
+
+    // Avisos a los admins sobre preguntas reportadas por jugadores.
+    'reports' => [
+        // Se avisa cuando una pregunta llega a este número de reportes sin revisar (una sola vez por tanda). 0 = nunca.
+        'notify_at' => (int) env('TRIVIA_REPORTS_NOTIFY_AT', 3),
     ],
 
     // Reto diario: mismas preguntas para todos ese día, en solitario y sin dinero. Un intento por jugador y día.

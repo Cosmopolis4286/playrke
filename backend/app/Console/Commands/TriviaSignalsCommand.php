@@ -26,7 +26,7 @@ class TriviaSignalsCommand extends Command
         }
 
         $names = User::query()->whereIn('id', $byUser->keys()->merge($rows->pluck('other_user_id')->filter())->unique())->pluck('username', 'id');
-        $this->table(['Jugador', 'Partidas', 'Tiempos uniformes', 'Perfecto y veloz', 'Errores iguales', 'Misma red', 'Con'], $byUser->map(function($group, $userId) use ($names) {
+        $this->table(['Jugador', 'Partidas', 'Tiempos uniformes', 'Perfecto y veloz', 'Errores iguales', 'Misma red', 'Fuera de la pestaña', 'Con'], $byUser->map(function($group, $userId) use ($names) {
             $count = fn (string $type) => $group->where('type', $type)->count();
 
             return [
@@ -36,6 +36,7 @@ class TriviaSignalsCommand extends Command
                 $count(TriviaIntegrityService::FAST_PERFECT),
                 $count(TriviaIntegrityService::SHARED_WRONG),
                 $count(TriviaIntegrityService::SHARED_NETWORK),
+                $count(TriviaIntegrityService::TAB_AWAY),
                 $group->pluck('other_user_id')->filter()->unique()->map(fn ($id) => $names[(string) $id] ?? $id)->implode(', ') ?: '—',
             ];
         })->sortByDesc(fn ($r) => $r[1])->values()->all());

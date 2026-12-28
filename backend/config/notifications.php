@@ -28,6 +28,7 @@ return [
         'MISSION_COMPLETED',
         'STOP_INVITATION',
         'STOP_INVITATION_DECLINED',
+        'TRIVIA_QUESTION_REPORTED', // aviso a admins: pueden silenciarlo si les resulta ruidoso
     ],
 
     'page_size' => 20,

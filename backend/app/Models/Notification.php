@@ -45,6 +45,7 @@ class Notification extends Model
         'EXCHANGE_RATE' => 'Tasa de Cambio',
         'STOP_INVITATION' => 'Invitación a Stop',
         'STOP_INVITATION_DECLINED' => 'Invitación a Stop rechazada',
+        'TRIVIA_QUESTION_REPORTED' => 'Pregunta de Trivia reportada',
     ];
 
     /**
@@ -140,6 +141,7 @@ class Notification extends Model
             'BINGO_CARD_PURCHASE' => '🎟️',
             'STOP_INVITATION' => '🎮',
             'STOP_INVITATION_DECLINED' => '🎮',
+            'TRIVIA_QUESTION_REPORTED' => '⚑',
             default => '📢',
         };
     }
