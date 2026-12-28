@@ -92,6 +92,12 @@ final class BingoCardGenerateException extends DomainException
         return new self('BINGO_CARD_DUPLICATE_SUBMISSION', 409);
     }
 
+    /** La misma clave de idempotencia llegó con una venta distinta (otros datos). 422. */
+    public static function idempotencyKeyReused() : self
+    {
+        return new self('BINGO_CARD_IDEMPOTENCY_KEY_REUSED', 422);
+    }
+
     /** La venta llegó sin tasa de cambio válida: no se puede convertir a USD. */
     public static function exchangeRateMissing() : self
     {

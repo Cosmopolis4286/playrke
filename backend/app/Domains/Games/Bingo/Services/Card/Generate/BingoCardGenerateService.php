@@ -75,6 +75,36 @@ final class BingoCardGenerateService
      */
     public function generate(BingoCardGenerateDTO $dto) : array
     {
+        if ($dto->idempotencyKey === null) {
+            return $this->generateSale($dto, null);
+        }
+
+        // Idempotencia en base de datos: con clave, un reintento (cliente que perdió la respuesta) devuelve la venta
+        // ya hecha en vez de venderla de nuevo o rechazarla; la misma clave con otra venta se rechaza. Va ANTES de las
+        // validaciones: una venta ya hecha no debe fallar por el tope de exposición que ella misma consumió.
+        $idempotency = app(BingoSaleIdempotency::class);
+        $begin = $idempotency->begin(
+            (string) Auth::id(),
+            $dto->idempotencyKey,
+            hash('sha256', implode('|', [$dto->roomId, $dto->cardCount, preg_replace('/\D+/', '', $dto->playerPhone), $dto->paymentMethod, (string) $dto->expectedCardPrice, trim($dto->receiptNumber)])),
+        );
+
+        if ($begin['state'] === 'replay') {
+            return $begin['response'];
+        }
+
+        try {
+            return $this->generateSale($dto, $begin['id']);
+        } catch (Throwable $e) {
+            // La venta no se registró: se libera la clave para que el reintento pueda venderse.
+            $idempotency->abandon($begin['id']);
+
+            throw $e;
+        }
+    }
+
+    private function generateSale(BingoCardGenerateDTO $dto, ?int $idempotencyId) : array
+    {
         // 1. Obtener seller autenticado
         // resolveCommerce() resuelve el Commerce real sin importar si el
         // seller reporta directo (manager_user_id) o vía una agencia
@@ -184,12 +214,16 @@ final class BingoCardGenerateService
             $cardOrder['roomUser'] = $existingRoomUser;
         }
 
+        if ($idempotencyId !== null) {
+            $cardOrder['idempotencyId'] = $idempotencyId;
+        }
+
         // 7. Comprobante único por red comercial + transacción atómica.
         //    El lock serializa dos envíos con el mismo comprobante (doble clic,
         //    reintento, dos vendedores a la vez) — sin él ambos podían pasar el
         //    chequeo de duplicado antes de que ninguno comiteara. Sin
         //    comprobante (efectivo) no hay nada que deduplicar.
-        if ($receiptNumber === null) {
+    if ($receiptNumber === null) {
             // Efectivo: sin comprobante no hay dedupe natural, y un doble clic o
             // un reintento de red registraba (y cobraba comisión por) dos ventas.
             // Una venta idéntica dentro de la misma ventana se rechaza.
@@ -197,7 +231,7 @@ final class BingoCardGenerateService
                 Auth::id(), $room->id, preg_replace('/\D+/', '', (string) $dto->playerPhone), $dto->cardCount, $dto->paymentMethod,
             ]));
 
-            if (! Cache::add($dedupeKey, 1, 8)) {
+            if ($idempotencyId === null && ! Cache::add($dedupeKey, 1, 8)) {
                 throw BingoCardGenerateException::duplicateSubmission();
             }
 
@@ -1577,12 +1611,19 @@ final class BingoCardGenerateService
             // Venta a comprador externo: el pago nace PENDING y los cartones
             // no son jugables hasta que el comercio apruebe el comprobante —
             // el vendedor debe saberlo para avisarle al comprador.
-            return [
+            $response = [
                 'type' => 'success',
                 'message' => 'Cartones generados. El pago quedó en revisión: el comprador podrá jugar cuando el comercio apruebe el comprobante.',
                 'playerLink' => $playerLink,
                 'paymentStatus' => 'PENDING',
             ];
+
+            // "Vendida" y "marcada como hecha" en la misma transacción: si la venta se revierte, la marca también.
+            if (isset($cardOrder['idempotencyId'])) {
+                app(BingoSaleIdempotency::class)->complete((int) $cardOrder['idempotencyId'], $response);
+            }
+
+            return $response;
         });
     }
 

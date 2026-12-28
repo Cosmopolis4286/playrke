@@ -71,6 +71,10 @@ return [
     /* Réplicas del worker 'bingo-draw' (mismo valor que BINGO_DRAW_WORKERS del compose); solo informativo en los avisos. */
     'draw_workers' => (int) env('BINGO_DRAW_WORKERS', 3),
 
+    /* Idempotencia de la venta del punto de venta: una reserva PROCESSING más vieja que esto se considera abandonada. */
+    'sale_idempotency_stale_seconds' => (int) env('BINGO_SALE_IDEMPOTENCY_STALE_SECONDS', 60),
+    'sale_idempotency_keep_days' => (int) env('BINGO_SALE_IDEMPOTENCY_KEEP_DAYS', 2),
+
     /* Segundos de retraso de inicio a partir de los cuales se deja un error en el log (Sentry/Slack/Telegram). */
     'start_delay_alert_seconds' => (int) env('BINGO_START_DELAY_ALERT_SECONDS', 30),
 

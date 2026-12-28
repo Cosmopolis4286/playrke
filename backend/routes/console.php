@@ -66,6 +66,7 @@ schedule_dynamic('exchange-rates:alerts', fn (Event $e) => $e->everyFifteenMinut
 schedule_dynamic('trivia:start-scheduled-rooms', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('trivia:notify-starting-soon', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('bingo:notify-starting-soon', fn (Event $e) => $e->everyMinute());
+schedule_dynamic('bingo:prune-sale-idempotency', fn (Event $e) => $e->dailyAt('04:30'));
 schedule_dynamic('trivia:recover-stuck-games', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('stop:sweep', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('stop:prune', fn (Event $e) => $e->daily());

@@ -39,6 +39,7 @@ final class BingoLiveOpsController extends Controller
                 'max_delay_seconds' => BingoStartStats::get('delay_max', $date),
                 'over_15s' => BingoStartStats::get('over_15s', $date),
                 'over_60s' => BingoStartStats::get('over_60s', $date),
+                'sale_replays' => \App\Domains\Games\Bingo\Services\Card\Generate\BingoSaleIdempotency::replays($date),
             ];
         }
 

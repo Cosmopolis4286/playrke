@@ -59,6 +59,8 @@ class BingoCardGenerateRequest extends BaseRequest
             // Precio unitario que el vendedor vio y cobró — ver
             // BingoCardGenerateService::generate() (rechaza si cambió).
             'expected_card_price' => ['required', 'numeric', 'min:0'],
+            // Clave del intento de venta (también se acepta en la cabecera Idempotency-Key).
+            'idempotency_key' => ['nullable', 'string', 'min:8', 'max:100', 'regex:/^[A-Za-z0-9._:-]+$/'],
         ];
     }
 
@@ -72,6 +74,11 @@ class BingoCardGenerateRequest extends BaseRequest
 
         if ($room instanceof \App\Domains\Games\Bingo\Models\Room\BingoRoom) {
             $this->merge(['room_id' => (string) $room->id]);
+        }
+
+        // La clave de idempotencia viaja en la cabecera Idempotency-Key (o en el cuerpo); se valida igual.
+        if (! $this->filled('idempotency_key') && $this->headers->has('Idempotency-Key')) {
+            $this->merge(['idempotency_key' => $this->header('Idempotency-Key')]);
         }
     }
 }

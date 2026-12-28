@@ -184,6 +184,7 @@ return [
     'BINGO_CARD_DUPLICATE_PURCHASE' => 'Esta misma compra se acaba de enviar. Espera unos segundos y revisa «Mis cartones» antes de comprar de nuevo.',
     'BINGO_CARD_PRICE_CHANGED' => 'El precio del cartón cambió (antes :expected, ahora :current). Revisa el nuevo monto antes de cobrar.',
     'BINGO_CARD_SELLER_EXPOSURE_EXCEEDED' => 'Tienes demasiadas ventas pendientes de revisión. Pídele a tu comercializadora que las apruebe antes de registrar nuevas.',
+    'BINGO_CARD_IDEMPOTENCY_KEY_REUSED' => 'Esta venta cambió respecto al intento anterior. Vuelve a enviarla desde el formulario.',
     'BINGO_CARD_DUPLICATE_SUBMISSION' => 'Esta misma venta se acaba de registrar. Espera unos segundos y revisa las ventas del día antes de registrarla de nuevo.',
     'BINGO_CARD_DUPLICATE_RECEIPT' => 'Este número de comprobante ya fue usado en otra venta. Cada pago solo puede respaldar una venta.',
     'BINGO_CARD_PAYMENT_RECORD_FAILED' => 'No se pudo registrar el pago de la venta. No se generó ningún cartón; inténtalo de nuevo.',

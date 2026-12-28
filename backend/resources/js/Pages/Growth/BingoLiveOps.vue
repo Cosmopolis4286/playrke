@@ -62,6 +62,8 @@ onMounted(load)
               &gt; 15 s
             </th><th class="text-end">
               &gt; 60 s
+            </th><th class="text-end" title="Ventas del punto de venta reintentadas que se respondieron sin duplicar">
+              Ventas repetidas evitadas
             </th>
           </tr>
         </thead>
@@ -82,6 +84,9 @@ onMounted(load)
             </td>
             <td class="text-end">
               {{ d.over_60s }}
+            </td>
+            <td class="text-end">
+              {{ d.sale_replays }}
             </td>
           </tr>
         </tbody>
