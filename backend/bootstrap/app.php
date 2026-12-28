@@ -61,6 +61,7 @@ return Application::configure(
         $middleware->api(prepend: [
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             \App\Http\Middleware\SetUserTimezone::class,
+            \App\Http\Middleware\NormalizeFreeText::class,
         ]);
 
         /* Habiltar Middleware de Inetia */
@@ -71,6 +72,7 @@ return Application::configure(
             \App\Http\Middleware\HandleInertiaRequests::class,
             \App\Http\Middleware\ShareNotifications::class,
             \App\Http\Middleware\SetUserTimezone::class,
+            \App\Http\Middleware\NormalizeFreeText::class,
         ]);
 
         /*

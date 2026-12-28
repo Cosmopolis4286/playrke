@@ -55,10 +55,10 @@ class SystemLogController extends Controller
 
         return response()->streamDownload(function() use ($filters) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Fecha', 'Nivel', 'Mensaje', 'Contexto', 'Ocurrencias', 'Revisado']);
+            \App\Support\SafeText::putCsv($handle, ['Fecha', 'Nivel', 'Mensaje', 'Contexto', 'Ocurrencias', 'Revisado']);
 
             foreach ($this->service->exportCursor($filters) as $log) {
-                fputcsv($handle, [
+                \App\Support\SafeText::putCsv($handle, [
                     ($log->last_seen_at ?? $log->created_at)?->format('d/m/Y H:i:s'),
                     $log->level,
                     $log->message,

@@ -64,7 +64,12 @@ final class LandingSectionCrudService
 
     public function updateContent(LandingSection $section, LandingSectionDTO $dto) : LandingSection
     {
-        $section->update($dto->toArray());
+        $data = $dto->toArray();
+        // La portada pinta el título como HTML: solo formato en línea permitido.
+        if ($section->section_key === 'hero' && isset($data['content']) && is_array($data['content']) && isset($data['content']['title']) && is_string($data['content']['title'])) {
+            $data['content']['title'] = \App\Support\HtmlSanitizer::inline($data['content']['title']);
+        }
+        $section->update($data);
 
         return $section->refresh();
     }

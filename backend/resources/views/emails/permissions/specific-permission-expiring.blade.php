@@ -1,9 +1,9 @@
 @component('mail::message')
 # Un permiso de tu cuenta está por expirar
 
-Hola {{ $userName }},
+Hola {{ \App\Support\SafeText::markdown($userName) }},
 
-El permiso individual **{{ $permissionName }}** de tu cuenta expira el {{ $expiresAt }}.
+El permiso individual **{{ \App\Support\SafeText::markdown($permissionName) }}** de tu cuenta expira el {{ $expiresAt }}.
 
 Si todavía necesitas este acceso, pide a un administrador que lo renueve antes de esa fecha.
 

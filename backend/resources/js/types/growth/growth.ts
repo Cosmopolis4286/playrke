@@ -357,3 +357,11 @@ export interface DeliveryOutcomes {
   queue: { failed_jobs: number; oldest_failed_at: string | null; pending_jobs: number; failed_alert_threshold: number }
   config: { mailer: string; warnings: string[] }
 }
+
+export interface TextSafetyOverview {
+  generated_at: string
+  usernames: { total: number; non_compliant: number; non_compliant_pct: number; sample: string[] }
+  normalized_by_day: { date: string; normalized: number }[]
+  limits: Record<string, number>
+  notification_data_string_max: number
+}

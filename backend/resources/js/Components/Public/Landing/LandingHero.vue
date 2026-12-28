@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { sanitizeHtml } from '@js/utils/sanitizeHtml'
 import type { HeroContent } from '@js/types/content/landing-section'
 import type { PlatformWinEvent } from '@js/composables/platform/usePlatformWinEvents'
 
-defineProps<{
+const props = defineProps<{
   content: HeroContent | null
   onlineCount: number
   totalPaidFormatted: string | null
@@ -12,6 +14,8 @@ defineProps<{
 }>()
 
 defineEmits<{ register: [] }>()
+
+const heroTitle = computed(() => sanitizeHtml(props.content?.title ?? '') ?? 'Juega en vivo.<br/><em>Gana en serio.</em>')
 </script>
 
 <template>
@@ -21,12 +25,17 @@ defineEmits<{ register: [] }>()
         <span class="eyebrow hero-in" style="--stagger-index: 1">
           <i class="fas fa-circle" /> {{ content?.eyebrowPrefix }}{{ content?.eyebrowPrefix ? ' ' : '' }}{{ onlineCount }} {{ content?.eyebrowSuffix ?? 'jugadores en salas activas' }}
         </span>
-        <h1 class="landing__hero-title hero-in" style="--stagger-index: 2" v-html="content?.title ?? 'Juega en vivo.<br/><em>Gana en serio.</em>'" />
+        <h1 class="landing__hero-title hero-in" style="--stagger-index: 2" v-html="heroTitle" />
         <p class="landing__hero-sub hero-in" style="--stagger-index: 3">
           {{ content?.subtitle ?? 'Salas de bingo con premios reales, actualizadas en tiempo real. Ves el pozo, ves quién compró, ves quién ganó.' }}
         </p>
         <div class="landing__hero-actions hero-in" style="--stagger-index: 4">
-          <button v-if="register !== false" type="button" class="btn btn--primary btn--lg" @click="$emit('register')">
+          <button
+            v-if="register !== false"
+            type="button"
+            class="btn btn--primary btn--lg"
+            @click="$emit('register')"
+          >
             {{ content?.ctaPrimaryLabel ?? 'Crear cuenta gratis' }}
           </button>
           <a class="btn btn--ghost btn--lg" href="#salas">{{ content?.ctaSecondaryLabel ?? 'Ver salas activas' }}</a>
@@ -56,16 +65,28 @@ defineEmits<{ register: [] }>()
             class="ticker-row"
             :class="{ 'ticker-row--top': i === 0 }"
           >
-            <div class="ticker-avatar">{{ win.winner_name.slice(0, 2).toUpperCase() }}</div>
-            <div class="ticker-meta">
-              <div class="ticker-name">{{ win.winner_name }}</div>
-              <div class="ticker-game">{{ win.game }}</div>
+            <div class="ticker-avatar">
+              {{ win.winner_name.slice(0, 2).toUpperCase() }}
             </div>
-            <div class="ticker-amount">+{{ formatPrize(win) }}</div>
+            <div class="ticker-meta">
+              <div class="ticker-name">
+                {{ win.winner_name }}
+              </div>
+              <div class="ticker-game">
+                {{ win.game }}
+              </div>
+            </div>
+            <div class="ticker-amount">
+              +{{ formatPrize(win) }}
+            </div>
           </div>
         </div>
-        <p v-else class="ticker-empty">Aún no hay ganancias recientes — ¡sé el primero!</p>
-        <div class="ticker-card__foot">Actualizado automáticamente</div>
+        <p v-else class="ticker-empty">
+          Aún no hay ganancias recientes — ¡sé el primero!
+        </p>
+        <div class="ticker-card__foot">
+          Actualizado automáticamente
+        </div>
       </div>
     </div>
   </header>

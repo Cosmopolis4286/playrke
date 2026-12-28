@@ -21,10 +21,10 @@ trait StreamsCsvExport
     {
         return response()->streamDownload(function() use ($headers, $rows, $mapRow) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, $headers);
+            \App\Support\SafeText::putCsv($handle, $headers);
 
             foreach ($rows as $row) {
-                fputcsv($handle, array_values($mapRow($row)));
+                \App\Support\SafeText::putCsv($handle, array_values($mapRow($row)));
             }
 
             fclose($handle);

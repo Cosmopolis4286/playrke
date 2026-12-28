@@ -76,10 +76,10 @@ final class KycAdminController extends Controller
 
         return response()->streamDownload(function() use ($filters) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Jugador', 'Username', 'Email', 'Tipo documento', 'Número documento', 'Estado', 'Enviado', 'Revisado']);
+            \App\Support\SafeText::putCsv($handle, ['Jugador', 'Username', 'Email', 'Tipo documento', 'Número documento', 'Estado', 'Enviado', 'Revisado']);
 
             foreach ($this->service->exportForCsv($filters) as $document) {
-                fputcsv($handle, array_map([self::class, 'csvSafe'], [
+                \App\Support\SafeText::putCsv($handle, array_map([self::class, 'csvSafe'], [
                     trim("{$document->user?->first_name} {$document->user?->last_name}"),
                     $document->user?->username,
                     $document->user?->email,

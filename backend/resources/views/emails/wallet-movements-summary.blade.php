@@ -27,7 +27,7 @@ Período: {{ $periodLabel }}
 | Usuario | Tipo | Monto | Creado |
 | :------ | :--- | ----: | :----- |
 @foreach($oldestPending as $row)
-| {{ $row['user'] }} | {{ $row['type'] }} | {{ $row['amount'] }} | {{ $row['created_at'] }} |
+| {{ \App\Support\SafeText::markdown($row['user']) }} | {{ \App\Support\SafeText::markdown($row['type']) }} | {{ $row['amount'] }} | {{ $row['created_at'] }} |
 @endforeach
 @endcomponent
 @endif

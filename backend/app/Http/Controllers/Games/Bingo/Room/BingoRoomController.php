@@ -133,7 +133,7 @@ final class BingoRoomController extends Controller
 
         return response()->streamDownload(function() use ($query) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, [
+            \App\Support\SafeText::putCsv($handle, [
                 'ID', 'Código', 'Estado', 'Tipo', 'Modo', 'Tipo Bote', 'Creador', 'Jugadores', 'Cartones',
                 'Premio', 'Creada', 'Última activación', 'Activada por', 'Última desactivación', 'Desactivada por',
             ]);
@@ -145,7 +145,7 @@ final class BingoRoomController extends Controller
                     $activated = $statusEvents[(string) $room->id]['ACTIVE'] ?? null;
                     $deactivated = $statusEvents[(string) $room->id]['INACTIVE'] ?? null;
 
-                    fputcsv($handle, [
+                    \App\Support\SafeText::putCsv($handle, [
                         $room->id,
                         $room->uuid_code,
                         $room->status?->code,

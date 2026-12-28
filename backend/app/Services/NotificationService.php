@@ -6,11 +6,11 @@ use App\Contracts\NotificationRepositoryInterface;
 use App\Events\Notifications\NotificationCreated;
 use App\Jobs\SendTelegramNotificationJob;
 use App\Jobs\SendWebPushNotificationJob;
-use App\Models\PushSubscription;
-use App\Services\Push\WebPushGateway;
 use App\Models\MovementType;
 use App\Models\Notification;
+use App\Models\PushSubscription;
 use App\Models\TelegramLink;
+use App\Services\Push\WebPushGateway;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -70,17 +70,6 @@ final class NotificationService
         return $result;
     }
 
-    /**
-     * Crear una nueva notificación para un usuario
-     *
-     * @param string $userId  ID del usuario destinatario
-     * @param string $type    Tipo de notificación
-     * @param string $title   Título de la notificación
-     * @param string $message Mensaje de la notificación
-     * @param array  $data    Datos adicionales
-     *
-     * @throws InvalidArgumentException
-     */
     public function create(
         string $userId,
         string $type,
@@ -89,6 +78,7 @@ final class NotificationService
         array $data = [],
     ) : Notification {
         $this->validateNotificationData($userId, $type, $title, $message);
+        $data = $this->capData($data);
 
         // El jugador silenció este tipo (solo los de config('notifications.mutable_types')): no se guarda ni se envía.
         // Se devuelve una instancia sin persistir para no romper a quien usa el valor de retorno.
@@ -799,6 +789,39 @@ final class NotificationService
         unset($this->mutedCache[$userId]);
 
         return $types;
+    }
+
+    /**
+     * Crear una nueva notificación para un usuario
+     *
+     * @param string $userId  ID del usuario destinatario
+     * @param string $type    Tipo de notificación
+     * @param string $title   Título de la notificación
+     * @param string $message Mensaje de la notificación
+     * @param array  $data    Datos adicionales
+     *
+     * @throws InvalidArgumentException
+     */
+    /**
+     * Limita los textos de `data` (y los anidados) y quita caracteres invisibles o de control.
+     *
+     * @param array<int|string, mixed> $data
+     *
+     * @return array<int|string, mixed>
+     */
+    private function capData(array $data, int $depth = 0) : array
+    {
+        $max = (int) config('text.notification_data_string_max', 500);
+
+        foreach ($data as $key => $value) {
+            if (is_string($value)) {
+                $data[$key] = mb_substr(\App\Support\SafeText::clean($value), 0, $max);
+            } elseif (is_array($value) && $depth < 5) {
+                $data[$key] = $this->capData($value, $depth + 1);
+            }
+        }
+
+        return $data;
     }
 
     /**
