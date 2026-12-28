@@ -164,6 +164,10 @@ Se retiraron de `config/trivia.php` claves que ningún código leía y que suger
 
 El campo **puntos** de cada pregunta ya no se pide en el admin: no afectaba al puntaje. Sigue en la base (100 por defecto) y viaja en el payload de la pregunta, pero nada lo usa. La **dificultad** de la pregunta se usa para armar el reto diario, no el puntaje. Si se quisiera premiar la dificultad o las rachas, es un cambio de reglas (afecta salas con premio) y debe decidirse como producto, no como configuración.
 
+## Prueba de carga de la ruta de respuesta
+
+`php artisan trivia:loadtest` (solo `APP_ENV=testing`) mide el envío de respuestas con hasta 1000 jugadores y comprueba que ninguna se pierda ni se duplique. Cómo correrla, resultados y límites: `scripts/loadtest/README.md`. Con 1000 jugadores respondiendo en 1 s: 1000 de 1000 aceptadas, latencia p95 de ~108 ms, 6 consultas a Postgres y 1 a MySQL por respuesta; el techo medido (~215 resp/s) fue de la máquina de pruebas, no de la aplicación.
+
 ## Mínimo de jugadores y anfitrión
 
 - **Mínimo para iniciar** (`TriviaRoomRules::minPlayers`, sin contar al anfitrión): 1 en salas sin premio (`trivia.game.min_players`) y 3 en salas con premio garantizado, de sponsor o pozo (`trivia.game.min_players_with_prize`, env `TRIVIA_MIN_PLAYERS_WITH_PRIZE`). Evita que un jugador (o dos cuentas de la misma persona) cobre un premio en solitario.
