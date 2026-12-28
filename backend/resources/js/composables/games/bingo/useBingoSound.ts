@@ -33,6 +33,8 @@ function _readStorage(key: string, fallback: string): string {
 
 const _muted  = ref(_readStorage('bingo_sound_muted', '0') === '1')
 const _volume = ref(parseFloat(_readStorage('bingo_sound_vol', '0.7')))
+// Narración de la ficha cantada (voz del navegador), opt-in: ayuda a quien no ve bien la pantalla.
+const _narration = ref(_readStorage('bingo_narration', '0') === '1')
 
 function _getAudio(key: SoundKey): HTMLAudioElement {
   if (!_cache.has(key)) {
@@ -69,8 +71,33 @@ export function useBingoSound() {
 
   function toggleMute() { muted.value = !muted.value }
 
+  const narration = computed({
+    get: () => _narration.value,
+    set: (v) => {
+      _narration.value = v
+      localStorage.setItem('bingo_narration', v ? '1' : '0')
+    }
+  })
+
+  function toggleNarration() { narration.value = !narration.value }
+
+  /** Dice en voz alta la ficha cantada (solo si está activada y el navegador tiene síntesis de voz). */
+  function speak(chip: number) {
+    if (!_narration.value || _muted.value || typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    try {
+      window.speechSynthesis.cancel()
+      const u = new SpeechSynthesisUtterance(String(chip))
+      u.lang = document.documentElement.lang || 'es'
+      u.volume = Math.max(0, Math.min(1, _volume.value))
+      window.speechSynthesis.speak(u)
+    } catch { /* voz no disponible: el aviso visual basta */ }
+  }
+
   /** Número sorteado — reproducir next.mp3 */
-  function playNext()   { play('next') }
+  function playNext(chip?: number) {
+    play('next')
+    if (chip !== undefined) speak(chip)
+  }
 
   /** Celda marcada — reproducir select.mp3 a volumen reducido */
   function playSelect() { play('select', _volume.value * 0.65) }
@@ -111,5 +138,5 @@ export function useBingoSound() {
     for (const k of Object.keys(FILES) as SoundKey[]) _getAudio(k)
   }
 
-  return { muted, toggleMute, playNext, playSelect, playWinner, playTick, playNear, preload }
+  return { muted, toggleMute, narration, toggleNarration, speak, playNext, playSelect, playWinner, playTick, playNear, preload }
 }

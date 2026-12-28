@@ -27,6 +27,7 @@ interface Props {
   round?: number
   bingoPattern?: string
   muted: boolean
+  narration?: boolean
   isLocal: boolean
   devResetting: boolean
   /** Hasta 3 cartones activos más cerca de completar (serial + fichas faltantes). */
@@ -37,11 +38,12 @@ withDefaults(defineProps<Props>(), {
   rounds: 0,
   round: 1,
   bingoPattern: '',
-  topCards: () => [],
+  topCards: () => []
 })
 
 const emit = defineEmits<{
   toggleMute: []
+  toggleNarration: []
   openPlayers: []
   devReset: []
   focusCard: [id: string]
@@ -55,7 +57,6 @@ const emit = defineEmits<{
 
     <!-- ══ Main row ══ -->
     <div class="gh-main">
-
       <HeaderPrizeCountdown
         :prize-pool-type="prizePoolType"
         :currency-sym="currencySym"
@@ -87,8 +88,17 @@ const emit = defineEmits<{
         >
           <i :class="muted ? 'fas fa-volume-mute' : 'fas fa-volume-up'" />
         </button>
+        <button
+          class="gh-btn gh-btn--icon"
+          :class="{ 'gh-btn--muted': !narration }"
+          :title="narration ? 'Desactivar narración de fichas' : 'Narrar las fichas en voz alta'"
+          :aria-label="narration ? 'Desactivar narración de fichas' : 'Narrar las fichas en voz alta'"
+          :aria-pressed="!!narration"
+          @click="emit('toggleNarration')"
+        >
+          <i class="fas fa-comment-dots" />
+        </button>
       </div>
-
     </div>
 
     <!-- ── separator ── -->

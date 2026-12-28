@@ -629,6 +629,8 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/missions/overview', [MissionOutcomesController::class, 'overview'])->name('admin.missions.overview');
         Route::get('admin/delivery-page', [DeliveryOutcomesController::class, 'page'])->name('admin.delivery.page');
         Route::get('admin/delivery/overview', [DeliveryOutcomesController::class, 'overview'])->name('admin.delivery.overview');
+        Route::get('admin/bingo-live-ops-page', [\App\Http\Controllers\Growth\BingoLiveOpsController::class, 'page'])->name('admin.bingo-live-ops.page')->middleware('multiPermission:audit.view');
+        Route::get('admin/bingo-live-ops/overview', [\App\Http\Controllers\Growth\BingoLiveOpsController::class, 'overview'])->name('admin.bingo-live-ops.overview')->middleware('multiPermission:audit.view');
         Route::get('admin/performance-page', [\App\Http\Controllers\Growth\PerformanceOverviewController::class, 'page'])->name('admin.performance.page')->middleware('multiPermission:audit.view');
         Route::get('admin/performance/overview', [\App\Http\Controllers\Growth\PerformanceOverviewController::class, 'overview'])->name('admin.performance.overview')->middleware('multiPermission:audit.view');
         Route::get('admin/search-page', [\App\Http\Controllers\Growth\SearchOverviewController::class, 'page'])->name('admin.search.page');

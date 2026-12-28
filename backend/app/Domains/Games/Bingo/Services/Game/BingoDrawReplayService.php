@@ -15,6 +15,10 @@ use App\Domains\Games\Bingo\Models\Round\BingoRound;
  */
 final class BingoDrawReplayService
 {
+    public function __construct(private readonly BingoDrawFairness $fairness)
+    {
+    }
+
     /**
      * @return array{
      *   room_id: string,
@@ -60,6 +64,8 @@ final class BingoDrawReplayService
                 'status' => $round->status,
                 'pattern' => $round->bingoPattern?->name,
                 'chips' => $chips,
+                // Compromiso (siempre) y, al terminar la ronda, semilla y verificación de cada ficha.
+                'fairness' => $this->fairness->summary($round, (string) ($room->config?->game_variant ?? '')),
             ];
         }
 

@@ -71,6 +71,12 @@ return [
     /* Réplicas del worker 'bingo-draw' (mismo valor que BINGO_DRAW_WORKERS del compose); solo informativo en los avisos. */
     'draw_workers' => (int) env('BINGO_DRAW_WORKERS', 3),
 
+    /* Segundos de retraso de inicio a partir de los cuales se deja un error en el log (Sentry/Slack/Telegram). */
+    'start_delay_alert_seconds' => (int) env('BINGO_START_DELAY_ALERT_SECONDS', 30),
+
+    /* Aviso a quien tiene cartones: minutos antes del inicio (0 = apagado). */
+    'start_reminder_minutes' => (int) env('BINGO_START_REMINDER_MINUTES', 10),
+
     /* Máximo de jugadores que viajan en el evento PlayersProgress y en el resync (los más cercanos a ganar). */
     'players_progress_limit' => (int) env('BINGO_PLAYERS_PROGRESS_LIMIT', 20),
 

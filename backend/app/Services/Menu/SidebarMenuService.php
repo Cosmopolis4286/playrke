@@ -57,6 +57,12 @@ class SidebarMenuService
                     'route' => 'bingo.my-games',
                     'permission' => null,
                 ],
+                'bingo_league' => [
+                    'title' => 'Liga semanal',
+                    'group' => 'Jugar',
+                    'route' => 'bingo.league',
+                    'permission' => null,
+                ],
                 'responsible_gaming' => [
                     'title' => 'Juego responsable',
                     'group' => 'Jugar',
@@ -582,6 +588,12 @@ class SidebarMenuService
                     'group' => 'Negocio',
                     'route' => 'admin.delivery.page',
                     'permission' => 'users.view',
+                ],
+                'bingo_live_ops' => [
+                    'title' => 'Sorteos en vivo',
+                    'group' => 'Negocio',
+                    'route' => 'admin.bingo-live-ops.page',
+                    'permission' => 'audit.view',
                 ],
                 'performance_overview' => [
                     'title' => 'Rendimiento',

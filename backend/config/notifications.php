@@ -27,6 +27,7 @@ return [
         'ACHIEVEMENT_UNLOCKED',
         'MISSION_COMPLETED',
         'STOP_INVITATION',
+        'BINGO_STARTING_SOON',
         'STOP_INVITATION_DECLINED',
     ],
 

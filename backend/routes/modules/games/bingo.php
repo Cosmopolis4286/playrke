@@ -211,6 +211,14 @@ Route::get('bingo/my-games', [PlayerGameHistoryController::class, 'index'])
     ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
     ->name('bingo.my-games');
 
+// Liga semanal y racha de días jugando.
+Route::get('bingo/league', [PlayerGameHistoryController::class, 'leaguePage'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.league');
+Route::get('bingo/league/data', [PlayerGameHistoryController::class, 'league'])
+    ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])
+    ->name('bingo.league.data');
+
 // Juego responsable: límites de gasto propios y autoexclusión del jugador.
 Route::get('bingo/responsible-gaming', [ResponsibleGamingController::class, 'page'])
     ->middleware(['auth', 'multiPermission:games.bingo,games.bingo.game_rooms'])

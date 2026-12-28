@@ -11,6 +11,7 @@ use App\Traits\SnowflakeId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Throwable;
 
 class BingoRound extends Model
 {
@@ -33,9 +34,27 @@ class BingoRound extends Model
         'bingo_pattern_id',
         'prize_type',
         'status',
+        'draw_commitment',
+        'draw_seed',
     ];
 
+    protected $hidden = ['draw_seed'];
+
     protected $table = 'bingo_rounds';
+
+    protected static function booted() : void
+    {
+        // Al terminar la ronda se revela la semilla del sorteo verificable (BingoDrawFairness).
+        static::saved(function(self $round) {
+            if ($round->status === 'FINISHED' && $round->wasChanged('status')) {
+                try {
+                    app(\App\Domains\Games\Bingo\Services\Game\BingoDrawFairness::class)->reveal((string) $round->id);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
+        });
+    }
 
     public function bingoPattern() : BelongsTo
     {

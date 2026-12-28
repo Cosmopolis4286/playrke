@@ -30,7 +30,7 @@ class BingoDraw extends Model
         'updated_at' => 'datetime',
     ];
 
-    protected $fillable = ['room_id', 'round_id', 'chip', 'code', 'time', 'status'];
+    protected $fillable = ['room_id', 'round_id', 'chip', 'code', 'time', 'status', 'pick_attempt'];
 
     protected $table = 'bingo_draws';
 
