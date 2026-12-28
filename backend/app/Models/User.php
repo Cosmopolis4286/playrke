@@ -210,14 +210,6 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * Añade experiencia al usuario
-     */
-    public function addXp(int $amount) : bool
-    {
-        return $this->getOrCreateLevel()->addXp($amount);
-    }
-
-    /**
      * Limpiar todos los permisos específicos del usuario
      */
     public function clearSpecificPermissions() : void

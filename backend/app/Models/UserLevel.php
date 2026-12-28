@@ -65,7 +65,8 @@ class UserLevel extends Model
         $this->total_xp += $amount;
 
         $leveledUp = false;
-        while ($this->current_xp >= $this->xp_to_next_level) {
+        $max = (int) config('levels.max_level', 100);
+        while ($this->current_level < $max && $this->current_xp >= $this->xp_to_next_level) {
             $this->current_xp -= $this->xp_to_next_level;
             $this->current_level++;
             $this->xp_to_next_level = $this->calculateXpForNextLevel();

@@ -14,6 +14,7 @@ use App\Http\Controllers\Growth\ReferralConversionController;
 use App\Http\Controllers\Growth\RetentionController;
 use App\Http\Controllers\Growth\ReviewSlaController;
 use App\Http\Controllers\Growth\WalletLiabilityController;
+use App\Http\Controllers\Growth\XpOutcomesController;
 use App\Http\Controllers\Roles\Admin\AdminCommerceController;
 use App\Http\Controllers\Roles\Admin\AdminCustomerController;
 use App\Http\Controllers\Roles\Admin\AdminPlayerController;
@@ -624,6 +625,9 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/achievements/overview', [AchievementOutcomesController::class, 'overview'])->name('admin.achievements.overview');
         Route::get('admin/missions-page', [MissionOutcomesController::class, 'page'])->name('admin.missions.page');
         Route::get('admin/missions/overview', [MissionOutcomesController::class, 'overview'])->name('admin.missions.overview');
+        Route::get('admin/xp-page', [XpOutcomesController::class, 'page'])->name('admin.xp.page');
+        Route::get('admin/xp/overview', [XpOutcomesController::class, 'overview'])->name('admin.xp.overview');
+        Route::get('admin/xp/history', [XpOutcomesController::class, 'history'])->middleware('throttle:60,1')->name('admin.xp.history');
         Route::get('admin/referrals-page', [ReferralConversionController::class, 'page'])->name('admin.referrals.page');
         Route::get('admin/referrals/overview', [ReferralConversionController::class, 'overview'])->name('admin.referrals.overview');
         Route::get('admin/referrals/awards', [ReferralAwardController::class, 'index'])->name('admin.referrals.awards');

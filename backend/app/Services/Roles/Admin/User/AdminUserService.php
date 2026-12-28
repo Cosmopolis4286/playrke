@@ -308,6 +308,7 @@ final class AdminUserService
             $user,
             $amount,
             $reason ?: 'XP otorgado por administrador',
+            \App\Models\XpTransaction::SOURCE_ADMIN,
         );
 
         if (! $result['success']) {

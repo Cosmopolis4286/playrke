@@ -7,6 +7,7 @@ namespace App\Services\Games;
 use App\Models\DailyMission;
 use App\Models\User;
 use App\Models\UserDailyMissionProgress;
+use App\Models\XpTransaction;
 use App\Services\NotificationService;
 use App\Services\User\UserLevelService;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -145,6 +146,7 @@ final class DailyMissionService
                     $user,
                     $mission->xp_reward,
                     "Misión diaria completada: {$mission->name}",
+                    XpTransaction::SOURCE_MISSION,
                 );
             }
 

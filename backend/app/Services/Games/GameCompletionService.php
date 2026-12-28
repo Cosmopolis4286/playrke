@@ -6,6 +6,7 @@ namespace App\Services\Games;
 
 use App\Models\GameParticipation;
 use App\Models\User;
+use App\Models\XpTransaction;
 use App\Services\AchievementService;
 use App\Services\User\UserLevelService;
 use Illuminate\Support\Facades\DB;
@@ -70,7 +71,7 @@ final class GameCompletionService
 
             if ($xp > 0) {
                 $reason = $won ? "Victoria en {$game}" : "Partida jugada en {$game}";
-                $this->userLevelService->addXpToUser($user, $xp, $reason);
+                $this->userLevelService->addXpToUser($user, $xp, $reason, XpTransaction::SOURCE_GAME);
             }
         });
 

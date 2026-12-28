@@ -26,7 +26,7 @@ final class CrossGameBridgeService
     public function awardFirstTriviaBonus(User $user) : void
     {
         $xp = $this->userLevelService->calculateXpReward('first_trivia_after_bingo');
-        $this->userLevelService->addXpToUser($user, $xp, 'Primera partida de Trivia (ya jugabas Bingo)');
+        $this->userLevelService->addXpToUser($user, $xp, 'Primera partida de Trivia (ya jugabas Bingo)', \App\Models\XpTransaction::SOURCE_BRIDGE);
     }
 
     /**

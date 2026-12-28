@@ -317,3 +317,19 @@ export interface MissionOutcomes {
   missions: MissionOutcomeRow[]
   by_day: { day: string; started: number; completed: number }[]
 }
+
+export interface XpOutcomes {
+  range: { from: string; to: string }
+  totals: { players_with_level: number; xp_granted: number; xp_reverted: number; max_level_reached: number }
+  levels: { level: number; players: number }[]
+  by_source: { source: string; granted: number; reverted: number; movements: number }[]
+  by_day: { day: string; xp: number }[]
+  top_grants: { username: string; amount: number; source: string; reason: string | null; at: string }[]
+}
+
+export interface XpHistory {
+  username: string
+  level: number
+  total_xp: number
+  transactions: { amount: number; source: string; reason: string | null; total_after: number; level_after: number; at: string | null }[]
+}
