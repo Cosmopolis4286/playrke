@@ -72,6 +72,19 @@ return [
         'chunk' => (int) env('TRIVIA_RETENTION_CHUNK', 50),
     ],
 
+    // Señales de posible trampa (TriviaIntegrityService): indicios para revisar con `trivia:signals`; nunca sancionan.
+    'integrity' => [
+        'enabled' => filter_var(env('TRIVIA_INTEGRITY_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        // Respuestas válidas mínimas del jugador para evaluar sus tiempos.
+        'min_answers' => (int) env('TRIVIA_INTEGRITY_MIN_ANSWERS', 8),
+        // Desviación típica (ms) de sus tiempos por debajo de la cual no parece una persona.
+        'uniform_stddev_ms' => (int) env('TRIVIA_INTEGRITY_UNIFORM_STDDEV_MS', 120),
+        // Todas correctas con un tiempo medio (ms) menor a este: más rápido que leer la pregunta.
+        'fast_perfect_mean_ms' => (int) env('TRIVIA_INTEGRITY_FAST_PERFECT_MS', 1500),
+        // Preguntas en las que dos jugadores (de 3 o más) eligieron la misma opción incorrecta que nadie más eligió.
+        'shared_wrong_min' => (int) env('TRIVIA_INTEGRITY_SHARED_WRONG_MIN', 3),
+    ],
+
     // Reintento de premios sin pagar: solo se revisan las partidas terminadas en esta ventana (revisar toda la historia
     // cada 5 minutos crece sin límite). Un premio sin resolver pasada la ventana se atiende a mano desde el panel.
     'prizes' => [

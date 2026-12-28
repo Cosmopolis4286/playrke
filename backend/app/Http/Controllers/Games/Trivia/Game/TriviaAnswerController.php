@@ -11,6 +11,7 @@ use App\Domains\Games\Trivia\Services\TriviaAnswerScorer;
 use App\Domains\Games\Trivia\Services\TriviaAnswerTiming;
 use App\Domains\Games\Trivia\Services\TriviaBattleService;
 use App\Domains\Games\Trivia\Services\TriviaClientContext;
+use App\Domains\Games\Trivia\Services\TriviaIntegrityService;
 use App\Domains\Games\Trivia\Services\TriviaPowerUpService;
 use App\Enums\Games\Common\AntiCheatSignalType;
 use App\Enums\Games\Common\GameSlug;
@@ -300,6 +301,7 @@ final class TriviaAnswerController extends Controller
                     'response_time_ms' => $responseTimeMs,
                     'is_late' => $isLate,
                     'client_id' => $request->input('client_id'),
+                    'ip_hash' => TriviaIntegrityService::networkHash($request->ip()),
                     'device' => TriviaClientContext::device($request->userAgent()),
                     'network_type' => TriviaClientContext::networkType($request->input('network_type')),
                     'client_response_ms' => (int) $request->input('response_time_ms'),
