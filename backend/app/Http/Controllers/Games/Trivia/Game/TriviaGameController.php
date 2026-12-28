@@ -184,9 +184,9 @@ final class TriviaGameController extends Controller
 
         if ($search !== '') {
             $query->where(function($q) use ($search) {
-                $q->where('title', 'ilike', "%{$search}%")
-                    ->orWhere('code', 'ilike', "%{$search}%")
-                    ->orWhere('category', 'ilike', "%{$search}%");
+                $q->where('title', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search))
+                    ->orWhere('code', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search))
+                    ->orWhere('category', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search));
             });
         }
 

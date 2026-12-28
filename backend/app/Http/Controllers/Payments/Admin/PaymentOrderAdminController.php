@@ -55,8 +55,8 @@ class PaymentOrderAdminController extends Controller
                 $query->where(function($q) use ($search) {
                     $q->where('id', $search)
                         ->orWhere('deposit_address', $search)
-                        ->orWhereHas('user', fn ($u) => $u->where('email', 'like', "%{$search}%")
-                            ->orWhere('username', 'like', "%{$search}%"));
+                        ->orWhereHas('user', fn ($u) => $u->where('email', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                            ->orWhere('username', 'like', \App\Support\Search\SearchTerm::prefix((string) $search)));
                 });
             }
 

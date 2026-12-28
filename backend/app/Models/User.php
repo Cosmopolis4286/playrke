@@ -209,18 +209,6 @@ class User extends Authenticatable implements MustVerifyEmail
             ->withTimestamps();
     }
 
-    /** Recuperación de contraseña en cola (no bloquea la petición ni delata si el SMTP falla). */
-    public function sendPasswordResetNotification($token) : void
-    {
-        $this->notify(new \App\Notifications\QueuedResetPassword($token));
-    }
-
-    /** Verificación de correo en cola. */
-    public function sendEmailVerificationNotification() : void
-    {
-        $this->notify(new \App\Notifications\QueuedVerifyEmail);
-    }
-
     /**
      * Limpiar todos los permisos específicos del usuario
      */
@@ -792,10 +780,10 @@ class User extends Authenticatable implements MustVerifyEmail
     public function scopeSearch($query, string $search)
     {
         return $query->where(function($q) use ($search) {
-            $q->where('username', 'like', "%{$search}%")
-                ->orWhere('email', 'like', "%{$search}%")
-                ->orWhere('first_name', 'like', "%{$search}%")
-                ->orWhere('last_name', 'like', "%{$search}%");
+            $q->where('username', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                ->orWhere('email', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                ->orWhere('first_name', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                ->orWhere('last_name', 'like', \App\Support\Search\SearchTerm::prefix((string) $search));
         });
     }
 
@@ -821,6 +809,18 @@ class User extends Authenticatable implements MustVerifyEmail
     public function seller() : HasOne
     {
         return $this->hasOne(Seller::class, 'user_id');
+    }
+
+    /** Verificación de correo en cola. */
+    public function sendEmailVerificationNotification() : void
+    {
+        $this->notify(new \App\Notifications\QueuedVerifyEmail);
+    }
+
+    /** Recuperación de contraseña en cola (no bloquea la petición ni delata si el SMTP falla). */
+    public function sendPasswordResetNotification($token) : void
+    {
+        $this->notify(new \App\Notifications\QueuedResetPassword($token));
     }
 
     /**

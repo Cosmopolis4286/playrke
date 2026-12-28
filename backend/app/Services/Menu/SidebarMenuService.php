@@ -583,6 +583,12 @@ class SidebarMenuService
                     'route' => 'admin.delivery.page',
                     'permission' => 'users.view',
                 ],
+                'search_overview' => [
+                    'title' => 'Búsquedas',
+                    'group' => 'Negocio',
+                    'route' => 'admin.search.page',
+                    'permission' => 'users.view',
+                ],
                 'exports_overview' => [
                     'title' => 'Exportaciones',
                     'group' => 'Negocio',

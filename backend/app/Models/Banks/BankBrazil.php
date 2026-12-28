@@ -65,8 +65,8 @@ class BankBrazil extends Model
      */
     public function scopeByName($query, string $name)
     {
-        return $query->where('name', 'like', "%{$name}%")
-            ->orWhere('full_name', 'like', "%{$name}%");
+        return $query->where('name', 'like', \App\Support\Search\SearchTerm::contains((string) $name))
+            ->orWhere('full_name', 'like', \App\Support\Search\SearchTerm::contains((string) $name));
     }
 
     /**

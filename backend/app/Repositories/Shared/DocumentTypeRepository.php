@@ -128,7 +128,7 @@ class DocumentTypeRepository extends BaseRepository implements DocumentTypeRepos
     public function searchByDescription(string $searchTerm) : Collection
     {
         return $this->model
-            ->where('description', 'LIKE', "%{$searchTerm}%")
+            ->where('description', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
             ->get();
     }
 

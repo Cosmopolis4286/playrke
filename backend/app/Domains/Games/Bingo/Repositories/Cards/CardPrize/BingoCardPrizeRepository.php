@@ -439,7 +439,7 @@ class BingoCardPrizeRepository extends BaseRepository implements BingoCardPrizeR
      */
     public function getPrizesByWinningPattern(string $pattern, array $filters = []) : Collection
     {
-        $query = $this->model->where('winning_pattern', 'LIKE', "%{$pattern}%");
+        $query = $this->model->where('winning_pattern', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $pattern));
 
         // Aplicar filtros
         if (isset($filters['room_id'])) {

@@ -72,7 +72,7 @@ class CustomerRepository extends BaseRepository implements CustomerRepositoryInt
 
     public function searchByName(string $searchTerm) : Collection
     {
-        return $this->model->where('name', 'LIKE', "%{$searchTerm}%")->get();
+        return $this->model->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))->get();
     }
 
     public function updateStatus($customerId, string $status) : bool

@@ -390,7 +390,7 @@ class BingoRoomRepository extends BaseRepository implements BingoRoomRepositoryI
         // HTML/labels calculados en PHP tras traer los datos, sin equivalente
         // directo seguro en SQL.
         if (! empty($filters['search'])) {
-            $query->where('uuid_code', 'like', '%' . $filters['search'] . '%');
+            $query->where('uuid_code', 'like', \App\Support\Search\SearchTerm::prefix((string) \App\Support\Search\SearchTerm::clean($filters['search'])));
         }
 
         if (! empty($filters['status'])) {

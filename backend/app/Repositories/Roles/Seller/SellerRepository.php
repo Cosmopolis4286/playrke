@@ -156,7 +156,7 @@ class SellerRepository extends BaseRepository implements SellerRepositoryInterfa
      */
     public function getByName(string $name) : Collection
     {
-        return $this->model->where('name', 'LIKE', "%{$name}%")->get();
+        return $this->model->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $name))->get();
     }
 
     /**

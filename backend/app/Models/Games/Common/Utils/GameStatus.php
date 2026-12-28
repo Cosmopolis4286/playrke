@@ -124,6 +124,6 @@ class GameStatus extends Model
      */
     public function scopeByLabel(\Illuminate\Database\Eloquent\Builder $query, string $label) : \Illuminate\Database\Eloquent\Builder
     {
-        return $query->where('label', 'LIKE', "%{$label}%");
+        return $query->where('label', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $label));
     }
 }

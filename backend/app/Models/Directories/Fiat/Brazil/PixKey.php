@@ -263,7 +263,7 @@ class PixKey extends Model
      */
     public function scopeSearchByValue($query, string $searchTerm)
     {
-        return $query->where('pix_key_value', 'LIKE', "%{$searchTerm}%");
+        return $query->where('pix_key_value', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
     }
 
     /**

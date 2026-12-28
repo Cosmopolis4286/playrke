@@ -193,7 +193,7 @@ final class TriviaRoomAdminController extends Controller
         }
 
         if ($request->has('search') && $request->search !== '') {
-            $query->where('title', 'ilike', '%' . $request->search . '%');
+            $query->where('title', 'ilike', \App\Support\Search\SearchTerm::contains((string) $request->search));
         }
 
         $rooms = $query->paginate(15)->withQueryString();

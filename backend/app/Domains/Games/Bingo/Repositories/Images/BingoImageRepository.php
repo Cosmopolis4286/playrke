@@ -203,7 +203,7 @@ class BingoImageRepository extends BaseRepository implements BingoImageRepositor
      */
     public function getByFileExtension(string $extension) : Collection
     {
-        return $this->model->where('route', 'like', "%.{$extension}")->get();
+        return $this->model->where('route', 'like', '%.' . \App\Support\Search\SearchTerm::escape((string) $extension))->get();
     }
 
     /**
@@ -213,7 +213,7 @@ class BingoImageRepository extends BaseRepository implements BingoImageRepositor
      */
     public function getByNamePattern(string $pattern) : Collection
     {
-        return $this->model->where('route', 'like', "%{$pattern}%")->get();
+        return $this->model->where('route', 'like', \App\Support\Search\SearchTerm::contains((string) $pattern))->get();
     }
 
     /**
@@ -386,10 +386,10 @@ class BingoImageRepository extends BaseRepository implements BingoImageRepositor
     public function searchImages(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('type', 'like', "%{$searchTerm}%")
-                ->orWhere('param', 'like', "%{$searchTerm}%")
-                ->orWhere('route', 'like', "%{$searchTerm}%")
-                ->orWhere('code', 'like', "%{$searchTerm}%");
+            $query->where('type', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('param', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('route', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('code', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

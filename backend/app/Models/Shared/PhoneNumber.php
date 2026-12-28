@@ -199,7 +199,7 @@ class PhoneNumber extends Model
      */
     public function scopeSearchByPattern($query, string $pattern)
     {
-        return $query->where('phone_number', 'LIKE', "%{$pattern}%");
+        return $query->where('phone_number', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $pattern));
     }
 
     /**

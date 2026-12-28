@@ -124,8 +124,8 @@ class BankBrazilRepository extends BaseRepository implements BankBrazilRepositor
      */
     public function searchByName(string $searchTerm, array $columns = ['*']) : Collection
     {
-        return $this->model->where('name', 'like', "%{$searchTerm}%")
-            ->orWhere('full_name', 'like', "%{$searchTerm}%")
+        return $this->model->where('name', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+            ->orWhere('full_name', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
             ->orderBy('name')
             ->get($columns);
     }

@@ -371,9 +371,9 @@ class CurrencyRepository extends BaseRepository implements CurrencyRepositoryInt
     public function searchByName(string $searchTerm, array $columns = ['*']) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('name', 'like', "%{$searchTerm}%")
-                ->orWhere('description', 'like', "%{$searchTerm}%")
-                ->orWhere('iso_code', 'like', "%{$searchTerm}%");
+            $query->where('name', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('description', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('iso_code', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->orderBy('name')->get($columns);
     }
 }

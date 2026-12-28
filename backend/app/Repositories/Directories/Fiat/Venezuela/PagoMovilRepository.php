@@ -286,7 +286,7 @@ class PagoMovilRepository extends BaseRepository implements PagoMovilRepositoryI
      */
     public function searchByPartialDocument(string $partialDocument) : Collection
     {
-        return $this->model->where('document', 'LIKE', "%{$partialDocument}%")->get();
+        return $this->model->where('document', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $partialDocument))->get();
     }
 
     /**
@@ -294,7 +294,7 @@ class PagoMovilRepository extends BaseRepository implements PagoMovilRepositoryI
      */
     public function searchByPartialPhone(string $partialPhone) : Collection
     {
-        return $this->model->where('phone', 'LIKE', "%{$partialPhone}%")->get();
+        return $this->model->where('phone', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $partialPhone))->get();
     }
 
     /**

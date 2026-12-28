@@ -289,7 +289,7 @@ class WalletMovementControllerTest extends TestCase
         $other = $this->makePendingDeposit();
 
         $byRef = $this->actingAs($this->admin)
-            ->getJson(route('wallet-movements.fetch', ['search' => '778899']))
+            ->getJson(route('wallet-movements.fetch', ['search' => 'REF-7788']))
             ->assertOk()
             ->json('data');
         $this->assertSame([(string) $withRef->id], array_column($byRef, 'id'));

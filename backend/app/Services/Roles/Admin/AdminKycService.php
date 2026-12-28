@@ -195,10 +195,10 @@ final class AdminKycService
             ->when(! empty($filters['search']), function($q) use ($filters) {
                 $term = $filters['search'];
                 $q->whereHas('user', function($userQuery) use ($term) {
-                    $userQuery->where('first_name', 'LIKE', "%{$term}%")
-                        ->orWhere('last_name', 'LIKE', "%{$term}%")
-                        ->orWhere('username', 'LIKE', "%{$term}%")
-                        ->orWhere('email', 'LIKE', "%{$term}%");
+                    $userQuery->where('first_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                        ->orWhere('last_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                        ->orWhere('username', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                        ->orWhere('email', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term));
                 });
             });
     }

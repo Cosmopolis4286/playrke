@@ -74,8 +74,8 @@ final class PrizeService
             ->individual()
             ->where('user_id', Auth::id())
             ->where(function($q) use ($query) {
-                $q->where('name', 'like', "%{$query}%")
-                    ->orWhere('code', 'like', "%{$query}%");
+                $q->where('name', 'like', \App\Support\Search\SearchTerm::contains((string) $query))
+                    ->orWhere('code', 'like', \App\Support\Search\SearchTerm::contains((string) $query));
             })
             ->when($excludeId, fn ($q) => $q->where('id', '!=', $excludeId))
             ->when($rewardType, fn ($q) => $q->where('reward_type', $rewardType))

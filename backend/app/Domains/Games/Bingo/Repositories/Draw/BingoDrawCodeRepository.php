@@ -321,9 +321,9 @@ class BingoDrawCodeRepository extends BaseRepository implements BingoDrawCodeRep
     public function searchCodes(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('num', 'like', "%{$searchTerm}%")
-                ->orWhere('sym', 'like', "%{$searchTerm}%")
-                ->orWhere('room_id', 'like', "%{$searchTerm}%");
+            $query->where('num', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('sym', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('room_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

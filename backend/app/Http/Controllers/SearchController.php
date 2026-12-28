@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\Menu\SidebarMenuService;
+use App\Support\Search\SearchTerm;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -49,20 +50,24 @@ class SearchController extends Controller
 
         $userResults = [];
         $canSearchUsers = $user?->hasRole(['superadmin', 'admin', 'commerce', 'customer']) ?? false;
+        // Solo administración busca por correo y nombre real y los ve; el resto, solo por username.
+        $isStaff = $user?->hasRole(['superadmin', 'admin']) ?? false;
         if ($term !== '' && $canSearchUsers) {
             $userResults = User::query()
                 ->select(['id', 'username', 'first_name', 'last_name', 'email'])
-                ->where(function($query) use ($term) {
-                    $query->where('username', 'like', "%{$term}%")
-                        ->orWhere('email', 'like', "%{$term}%")
-                        ->orWhere('first_name', 'like', "%{$term}%")
-                        ->orWhere('last_name', 'like', "%{$term}%");
+                ->where(function($query) use ($term, $isStaff) {
+                    $query->where('username', 'like', SearchTerm::prefix($term));
+                    if ($isStaff) {
+                        $query->orWhere('email', 'like', SearchTerm::prefix($term))
+                            ->orWhere('first_name', 'like', SearchTerm::prefix($term))
+                            ->orWhere('last_name', 'like', SearchTerm::prefix($term));
+                    }
                 })
                 ->orderBy('username')
                 ->limit(15)
                 ->get()
                 ->map(fn (User $result) => [
-                    'title' => trim("{$result->username} ({$result->first_name} {$result->last_name})"),
+                    'title' => $isStaff ? trim("{$result->username} ({$result->first_name} {$result->last_name})") : $result->username,
                     'url' => route('admin.users'),
                 ])
                 ->values()

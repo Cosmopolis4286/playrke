@@ -98,7 +98,7 @@ class ConnectionTypeRepository extends BaseRepository implements ConnectionTypeR
 
     public function searchByLabel(string $searchTerm) : Collection
     {
-        return $this->model->where('label', 'LIKE', "%{$searchTerm}%")->get();
+        return $this->model->where('label', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))->get();
     }
 
     public function toggleConnectionTypeStatus($connectionTypeId) : bool

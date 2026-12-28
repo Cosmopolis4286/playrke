@@ -5,6 +5,7 @@ namespace App\Services\Roles\Admin\User;
 use App\DTOs\Roles\Admin\User\AdminUserContextDTO;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Search\SearchTerm;
 use App\Traits\HashedTableDataTrait;
 
 final class AdminUserContextService
@@ -46,14 +47,8 @@ final class AdminUserContextService
             }])
             ->excludeSystemAccounts();
 
-        if (! empty($filters['search'])) {
-            $term = $filters['search'];
-            $query->where(function($q) use ($term) {
-                $q->where('first_name', 'LIKE', "%{$term}%")
-                    ->orWhere('last_name', 'LIKE', "%{$term}%")
-                    ->orWhere('username', 'LIKE', "%{$term}%")
-                    ->orWhere('email', 'LIKE', "%{$term}%");
-            });
+        if ($term = SearchTerm::clean($filters['search'] ?? null)) {
+            SearchTerm::wherePrefixWords($query, $term, ['username', 'email'], ['first_name', 'last_name']);
         }
 
         if (! empty($filters['role_name'])) {

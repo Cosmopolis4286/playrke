@@ -219,10 +219,10 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
 
         $query->when($criteria['search'] ?? null, function($q, $value) {
             $q->where(function($inner) use ($value) {
-                $inner->where('username', 'like', "%{$value}%")
-                    ->orWhere('email', 'like', "%{$value}%")
-                    ->orWhere('first_name', 'like', "%{$value}%")
-                    ->orWhere('last_name', 'like', "%{$value}%");
+                $inner->where('username', 'like', \App\Support\Search\SearchTerm::prefix((string) $value))
+                    ->orWhere('email', 'like', \App\Support\Search\SearchTerm::prefix((string) $value))
+                    ->orWhere('first_name', 'like', \App\Support\Search\SearchTerm::prefix((string) $value))
+                    ->orWhere('last_name', 'like', \App\Support\Search\SearchTerm::prefix((string) $value));
             });
         });
 
