@@ -75,7 +75,8 @@ final class StopRoundService
                 $checked[$index] = [
                     'user_id' => (string) $answer->user_id,
                     'category_id' => (string) $answer->category_id,
-                    'normalized' => $answer->normalized,
+                    // Un plural aprobado puntúa como su singular: «gato» y «gatos» son la misma palabra (compartida).
+                    'normalized' => $result['canonical'] ?? $answer->normalized,
                     'valid' => $result['status'] === StopAnswerStatus::VALID,
                     'result' => $result,
                 ];
