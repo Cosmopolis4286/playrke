@@ -50,42 +50,6 @@ final class WalletMovementsReportService
         return $recipients->count();
     }
 
-    /**
-     * Escribe el CSV una sola vez en el disco local (reports/) y devuelve su ruta relativa. Se lee por bloques (no se
-     * cargan todos los movimientos en memoria) y solo lleva el nombre de usuario, nunca nombre ni correo reales.
-     * delivery:prune borra los archivos viejos.
-     */
-    private function writeCsv(Carbon $startDate) : string
-    {
-        $path = 'reports/wallet-movements-' . now()->format('Y-m-d-His') . '-' . Str::random(6) . '.csv';
-        Storage::disk('local')->makeDirectory('reports');
-        $handle = fopen(Storage::disk('local')->path($path), 'w');
-        fputcsv($handle, ['ID', 'Usuario', 'Tipo', 'Estado', 'Monto', 'Moneda', 'Referencia', 'Creado', 'Procesado']);
-
-        $this->movementRepository->queryForAdminPanel([])
-            ->where('created_at', '>=', $startDate)
-            ->reorder()
-            ->chunkById(1000, function($rows) use ($handle) {
-                foreach ($rows as $m) {
-                    fputcsv($handle, [
-                        $m->id,
-                        $m->user?->username,
-                        $m->type,
-                        $m->status,
-                        $m->amount,
-                        $m->wallet?->currency?->iso_code,
-                        $m->reference_id,
-                        $m->created_at?->format('Y-m-d H:i:s'),
-                        $m->processed_at?->format('Y-m-d H:i:s'),
-                    ]);
-                }
-            });
-
-        fclose($handle);
-
-        return $path;
-    }
-
     private function buildSummary(Carbon $startDate) : array
     {
         // Columnas calificadas: el cálculo por moneda hace JOIN con wallets/currencies, que también tienen created_at y
@@ -132,5 +96,41 @@ final class WalletMovementsReportService
             'oldestPending' => $oldestPending,
             'url' => url('/wallet-movements'),
         ];
+    }
+
+    /**
+     * Escribe el CSV una sola vez en el disco local (reports/) y devuelve su ruta relativa. Se lee por bloques (no se
+     * cargan todos los movimientos en memoria) y solo lleva el nombre de usuario, nunca nombre ni correo reales.
+     * delivery:prune borra los archivos viejos.
+     */
+    private function writeCsv(Carbon $startDate) : string
+    {
+        $path = 'reports/wallet-movements-' . now()->format('Y-m-d-His') . '-' . Str::random(6) . '.csv';
+        Storage::disk('local')->makeDirectory('reports');
+        $handle = fopen(Storage::disk('local')->path($path), 'w');
+        \App\Support\SafeText::putCsv($handle, ['ID', 'Usuario', 'Tipo', 'Estado', 'Monto', 'Moneda', 'Referencia', 'Creado', 'Procesado']);
+
+        $this->movementRepository->queryForAdminPanel([])
+            ->where('created_at', '>=', $startDate)
+            ->reorder()
+            ->chunkById(1000, function($rows) use ($handle) {
+                foreach ($rows as $m) {
+                    \App\Support\SafeText::putCsv($handle, [
+                        $m->id,
+                        $m->user?->username,
+                        $m->type,
+                        $m->status,
+                        $m->amount,
+                        $m->wallet?->currency?->iso_code,
+                        $m->reference_id,
+                        $m->created_at?->format('Y-m-d H:i:s'),
+                        $m->processed_at?->format('Y-m-d H:i:s'),
+                    ]);
+                }
+            });
+
+        fclose($handle);
+
+        return $path;
     }
 }

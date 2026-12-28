@@ -124,11 +124,11 @@ class ManagerSellerRequest extends BaseRequest
         // Reglas para username y email
         if ($isUpdate) {
             // En update: validar solo si se envían, excluyendo el usuario actual
-            $rules['username'] = ['sometimes', 'string', 'max:20', Rule::unique('users', 'username')->ignore($userId)];
+            $rules['username'] = ['sometimes', 'string', 'max:20', new \App\Rules\SafeUsername, Rule::unique('users', 'username')->ignore($userId)];
             $rules['email'] = ['sometimes', 'email', 'max:40', Rule::unique('users', 'email')->ignore($userId)];
         } else {
             // En creación: obligatorios y únicos
-            $rules['username'] = ['required', 'string', 'max:20', Rule::unique('users', 'username')];
+            $rules['username'] = ['required', 'string', 'max:20', new \App\Rules\SafeUsername, Rule::unique('users', 'username')];
             $rules['email'] = ['required', 'email', 'max:40', Rule::unique('users', 'email')];
         }
 

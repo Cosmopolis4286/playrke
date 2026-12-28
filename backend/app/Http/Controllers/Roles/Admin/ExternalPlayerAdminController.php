@@ -70,10 +70,10 @@ final class ExternalPlayerAdminController extends Controller
 
         return response()->streamDownload(function() use ($filters) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Nombre', 'Apellido', 'Teléfono', 'Identificación', 'Estado', 'Juego', 'País', 'Vendedor', 'Agencia', 'Comercio', 'Expira', 'Link', 'Código de compra']);
+            \App\Support\SafeText::putCsv($handle, ['Nombre', 'Apellido', 'Teléfono', 'Identificación', 'Estado', 'Juego', 'País', 'Vendedor', 'Agencia', 'Comercio', 'Expira', 'Link', 'Código de compra']);
 
             foreach ($this->service->searchForExport($filters) as $player) {
-                fputcsv($handle, [
+                \App\Support\SafeText::putCsv($handle, [
                     $player->first_name,
                     $player->last_name,
                     $player->phone,

@@ -583,6 +583,12 @@ class SidebarMenuService
                     'route' => 'admin.delivery.page',
                     'permission' => 'users.view',
                 ],
+                'text_safety' => [
+                    'title' => 'Texto libre',
+                    'group' => 'Negocio',
+                    'route' => 'admin.text-safety.page',
+                    'permission' => 'users.view',
+                ],
                 'ranking_outcomes' => [
                     'title' => 'Rankings',
                     'group' => 'Negocio',

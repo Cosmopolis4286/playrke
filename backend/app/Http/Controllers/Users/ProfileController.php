@@ -215,7 +215,8 @@ class ProfileController extends Controller
         $request->validate([
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['nullable', 'string', 'max:100'],
-            'username' => ['required', 'string', 'max:30', 'unique:users,username,' . $user->id],
+            // Quien ya tiene un username antiguo fuera de formato puede seguir editando el resto del perfil.
+            'username' => array_filter(['required', 'string', 'max:30', $request->input('username') !== $user->username ? new \App\Rules\SafeUsername : null, 'unique:users,username,' . $user->id]),
             'email' => ['required', 'email', 'max:320', 'unique:users,email,' . $user->id],
             'phone' => ['nullable', 'string', 'max:25'],
             'birth_date' => ['nullable', 'date', 'before:today'],

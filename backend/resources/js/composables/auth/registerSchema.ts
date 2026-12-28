@@ -18,7 +18,8 @@ export function buildRegisterSchema(isoCode2: string | null | undefined) {
       .string({ error: 'El nombre de usuario es obligatorio' })
       .trim()
       .min(3, 'Debe tener al menos 3 caracteres')
-      .max(30, 'Máximo 30 caracteres'),
+      .max(30, 'Máximo 30 caracteres')
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'Solo letras, números, punto, guion y guion bajo'),
     country: z.union([z.string(), z.number()]).refine(
       v => v !== '' && v !== null && v !== undefined,
       'Debe seleccionar un país'
@@ -42,10 +43,10 @@ export function buildRegisterSchema(isoCode2: string | null | undefined) {
         }
       }),
     password_confirmation: z.string({ error: 'Debe repetir la contraseña' }),
-    terms: z.literal(true, { error: 'Debe aceptar los términos y condiciones' }),
+    terms: z.literal(true, { error: 'Debe aceptar los términos y condiciones' })
   }).refine(data => data.password === data.password_confirmation, {
     message: 'Las contraseñas no coinciden',
-    path: ['password_confirmation'],
+    path: ['password_confirmation']
   })
 }
 

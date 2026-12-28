@@ -75,10 +75,10 @@ final class AdminCommerceController extends Controller
 
         return response()->streamDownload(function() use ($filters) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Nombre', 'País', 'Teléfono', 'Email', 'Comisión', 'Estado']);
+            \App\Support\SafeText::putCsv($handle, ['Nombre', 'País', 'Teléfono', 'Email', 'Comisión', 'Estado']);
 
             foreach ($this->service->exportForCsv($filters) as $commerce) {
-                fputcsv($handle, [
+                \App\Support\SafeText::putCsv($handle, [
                     $commerce->name,
                     $commerce->country?->name,
                     $commerce->phone,

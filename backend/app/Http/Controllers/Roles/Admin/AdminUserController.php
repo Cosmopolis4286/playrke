@@ -92,10 +92,10 @@ final class AdminUserController extends Controller
 
         return response()->streamDownload(function() use ($filters) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Nombre', 'Apellido', 'Username', 'Email', 'Rol', 'País', 'Estado', 'Permisos individuales', 'Registrado', 'Última conexión']);
+            \App\Support\SafeText::putCsv($handle, ['Nombre', 'Apellido', 'Username', 'Email', 'Rol', 'País', 'Estado', 'Permisos individuales', 'Registrado', 'Última conexión']);
 
             foreach ($this->service->exportForCsv($filters) as $user) {
-                fputcsv($handle, [
+                \App\Support\SafeText::putCsv($handle, [
                     $user->first_name,
                     $user->last_name,
                     $user->username,

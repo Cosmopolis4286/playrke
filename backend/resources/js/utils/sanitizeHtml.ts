@@ -1,28 +1,44 @@
-const BLOCKED_TAGS = 'script,style,iframe,object,embed,form'
+import DOMPurify from 'dompurify'
 
 /**
- * Sanitiza HTML de entrada eliminando tags peligrosos, event handlers
- * y hrefs javascript:. Usa DOMParser nativo, sin dependencias.
- *
- * Uso apropiado: contenido generado por admins antes de v-html.
- * NO usar para contenido de usuarios no confiables en producción —
- * usar una librería dedicada como DOMPurify en ese caso.
+ * Etiquetas y atributos permitidos para HTML editado por administradores
+ * (reglamento del Bingo, títulos de la portada). Lista cerrada: todo lo que
+ * no esté aquí se elimina, incluidos meta/base/svg/form/style y cualquier
+ * atributo `style`, `on*` o `formaction`.
  */
-export function sanitizeHtml(html: string): string | null {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
+const ALLOWED_TAGS = [
+  'p', 'br', 'hr', 'span', 'div', 'strong', 'b', 'em', 'i', 'u', 's', 'small', 'sub', 'sup',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'a', 'table', 'thead',
+  'tbody', 'tr', 'th', 'td'
+]
+const ALLOWED_ATTR = ['href', 'title', 'target', 'rel', 'colspan', 'rowspan']
 
-  doc.querySelectorAll(BLOCKED_TAGS).forEach(el => el.remove())
+let hooked = false
 
-  doc.querySelectorAll('*').forEach(el => {
-    for (const attr of Array.from(el.attributes)) {
-      if (
-        attr.name.startsWith('on') ||
-        (attr.name === 'href' && attr.value.trimStart().toLowerCase().startsWith('javascript'))
-      ) {
-        el.removeAttribute(attr.name)
-      }
+function ensureHooks(): void {
+  if (hooked) return
+  hooked = true
+  // Enlaces externos: nunca con acceso a window.opener.
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'A') {
+      node.setAttribute('rel', 'noopener noreferrer nofollow')
+      if (node.getAttribute('target')) node.setAttribute('target', '_blank')
     }
   })
+}
 
-  return doc.body.innerHTML || null
+/**
+ * Sanitiza HTML con DOMPurify y una lista cerrada de etiquetas.
+ * Solo se permiten enlaces http(s), mailto y tel.
+ */
+export function sanitizeHtml(html: string): string | null {
+  ensureHooks()
+  const clean = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS,
+    ALLOWED_ATTR,
+    ALLOWED_URI_REGEXP: /^(?:https?|mailto|tel):/i,
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false
+  })
+  return clean || null
 }

@@ -26,7 +26,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'username' => ['required', 'string', 'max:255', 'unique:users,username'],
+            'username' => ['required', 'string', new \App\Rules\SafeUsername, 'unique:users,username'],
             'country' => ['required', 'numeric', 'exists:countries,id'],
             // ValidPhoneForCountry no bloquea si el país no tiene patrón
             // configurado (ver PhonePatterns) — mismo criterio que el resto

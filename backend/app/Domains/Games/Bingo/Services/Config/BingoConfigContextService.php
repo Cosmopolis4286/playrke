@@ -101,6 +101,8 @@ final class BingoConfigContextService
      */
     public function saveOnlyRules(int $userId, string $rules) : void
     {
+        // El reglamento se muestra como HTML a todos los jugadores: se limpia al guardar.
+        $rules = \App\Support\HtmlSanitizer::rich($rules);
         $gameId = $this->resolveBingoGameId();
 
         DB::transaction(function() use ($userId, $gameId, $rules) {

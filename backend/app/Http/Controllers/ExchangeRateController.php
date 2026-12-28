@@ -201,7 +201,7 @@ class ExchangeRateController extends Controller
                 $header[] = 'Origen';
                 $header[] = 'Registrado por';
             }
-            fputcsv($handle, $header);
+            \App\Support\SafeText::putCsv($handle, $header);
 
             foreach ($rows as $rate) {
                 $row = [
@@ -217,7 +217,7 @@ class ExchangeRateController extends Controller
                     $row[] = $rate->user_name ?? '-';
                 }
 
-                fputcsv($handle, $row);
+                \App\Support\SafeText::putCsv($handle, $row);
             }
 
             fclose($handle);
