@@ -1,6 +1,8 @@
 import { getRoute } from '@js/routes/triviaRoutes'
 import type { BattleAbilityKey, PowerUpResponse, PowerUpType } from '@js/types/trivia'
 
+export type QuestionReportReason = 'wrong_answer' | 'unclear' | 'outdated' | 'offensive' | 'other'
+
 export interface ApiResult<T> {
   ok: boolean
   status: number
@@ -77,6 +79,14 @@ export const triviaPlayApi = {
 
   getMyResult(gameId: string, questionId: string) {
     return getJson<MyResultResponse>(`${getRoute('gameMyResult', { gameId })}?question_id=${encodeURIComponent(questionId)}`)
+  },
+
+  reportQuestion(gameId: string, questionId: string, reason: QuestionReportReason, note?: string) {
+    return postJson<{ success: boolean, already_reported?: boolean, message?: string }>(getRoute('gameReportQuestion', { gameId }), {
+      question_id: questionId,
+      reason,
+      note: note || undefined
+    })
   },
 
   usePowerUp(gameId: string, type: PowerUpType) {

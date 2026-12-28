@@ -44,6 +44,16 @@ use Throwable;
  */
 class GameEngineService implements GameEngineInterface
 {
+    /**
+     * Segundos de la revelación: los de la config, más unos extra si la pregunta trae explicación (para poder leerla).
+     */
+    public static function revealSecondsFor(?string $explanation) : int
+    {
+        $base = max(0, (int) config('trivia.game.reveal_seconds', 4));
+
+        return filled($explanation) ? $base + max(0, (int) config('trivia.game.explanation_extra_seconds', 4)) : $base;
+    }
+
     public function __construct(
         private readonly GameStateRepositoryInterface $stateRepository,
         private readonly ScoreService $scoreService,
@@ -102,7 +112,7 @@ class GameEngineService implements GameEngineInterface
             return false;
         }
 
-        $revealSeconds = max(0, (int) config('trivia.game.reveal_seconds', 4));
+        $revealSeconds = 0;
 
         try {
             $state = $this->stateRepository->getState($gameId);
@@ -133,6 +143,9 @@ class GameEngineService implements GameEngineInterface
                 $options = json_decode($options, true) ?? [];
             }
 
+            $explanation = filled($current['explanation'] ?? null) ? (string) $current['explanation'] : null;
+            $revealSeconds = self::revealSecondsFor($explanation);
+
             $stats = TriviaQuestionStats::forQuestion($gameId, $questionId, count($options));
             $correctOptionIndex = (int) ($current['correct_answer'] ?? $current['correct_option_index'] ?? 0);
             $this->recordQuestionClosed($gameId, $questionId, count($state->playerIds), $stats['answered'], (int) ($stats['distribution'][$correctOptionIndex] ?? 0));
@@ -150,6 +163,7 @@ class GameEngineService implements GameEngineInterface
                     playerCount: count($state->playerIds),
                     revealSeconds: $revealSeconds,
                     reason: $reason,
+                    explanation: $explanation,
                 ));
             } catch (Throwable $e) {
                 Log::warning('[GameEngine] broadcast TriviaQuestionClosed falló: ' . $e->getMessage());
@@ -938,6 +952,7 @@ class GameEngineService implements GameEngineInterface
             correctAnswer: (string) ($question->correct_option_index ?? 0),
             points: (int) ($question->points ?? 100),
             serverTimestampMs: microtime(true) * 1000,
+            explanation: filled($question->explanation) ? (string) $question->explanation : null,
         );
 
         // Guardar en Redis

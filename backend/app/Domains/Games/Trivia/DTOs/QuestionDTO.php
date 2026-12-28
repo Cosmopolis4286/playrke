@@ -87,6 +87,7 @@ class QuestionDTO
         public readonly ?string $correctAnswer = null,
         public readonly ?int $points = 100,
         public readonly ?float $serverTimestampMs = null,
+        public readonly ?string $explanation = null,
     ) {
     }
 
@@ -149,6 +150,8 @@ class QuestionDTO
             'correct_answer' => $this->correctAnswer,
             'points' => $this->points,
             'server_timestamp_ms' => $this->serverTimestampMs,
+            // Solo interno: llega a los clientes con el cierre de la pregunta (TriviaQuestionClosed), nunca antes.
+            'explanation' => $this->explanation,
         ];
     }
 }

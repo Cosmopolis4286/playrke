@@ -30,6 +30,8 @@ return [
         'reveal_seconds' => (int) env('TRIVIA_REVEAL_SECONDS', 4),
         // Margen tras el vencimiento antes de cerrar por tiempo: absorbe la
         // latencia de las respuestas enviadas justo en el último segundo.
+        // Segundos extra de revelación cuando la pregunta trae explicación (para leerla antes de la siguiente).
+        'explanation_extra_seconds' => (int) env('TRIVIA_EXPLANATION_EXTRA_SECONDS', 4),
         'close_grace_seconds' => (int) env('TRIVIA_CLOSE_GRACE_SECONDS', 1),
 
         // Puntuación

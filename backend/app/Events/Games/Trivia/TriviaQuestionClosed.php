@@ -34,6 +34,7 @@ class TriviaQuestionClosed implements ShouldBroadcast
         public readonly int $playerCount,
         public readonly int $revealSeconds,
         public readonly string $reason,
+        public readonly ?string $explanation = null,
     ) {
         $this->serverTimestamp = (int) round(microtime(true) * 1000);
     }
@@ -63,6 +64,8 @@ class TriviaQuestionClosed implements ShouldBroadcast
             'reveal_seconds' => $this->revealSeconds,
             'next_question_at_ms' => $this->serverTimestamp + $this->revealSeconds * 1000,
             'reason' => $this->reason,
+            // Por qué es esa la respuesta; solo se envía con la pregunta ya cerrada.
+            'explanation' => $this->explanation,
             // Hora al publicar (sincroniza el reloj del cliente); el inicio de la siguiente se calcula desde que se cerró.
             'server_timestamp' => (int) round(microtime(true) * 1000),
         ];

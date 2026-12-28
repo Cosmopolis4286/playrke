@@ -18,6 +18,8 @@ interface Question {
   difficulty: 'easy' | 'medium' | 'hard'
   is_active: boolean
   times_used: number
+  /** Reportes de jugadores sin resolver. */
+  reports_count?: number
   created_at: string
 }
 
@@ -380,6 +382,11 @@ const statsCards = computed(() => [
               <!-- Usos -->
               <td class="px-4 py-4 whitespace-nowrap text-sm qi-text-muted">
                 {{ q.times_used }}
+                <span
+                  v-if="q.reports_count"
+                  class="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-medium text-amber-400"
+                  :title="`${q.reports_count} reporte(s) de jugadores sin resolver`"
+                >⚑ {{ q.reports_count }}</span>
               </td>
               <!-- Estado -->
               <td class="px-4 py-4 whitespace-nowrap" @click.stop>
