@@ -156,6 +156,14 @@ Una sala tiene `visibility`: `public` (listada en el lobby) o `private`.
 
 ---
 
+## Puntaje y configuración retirada
+
+El puntaje de una respuesta lo fija **una sola fórmula** (`TriviaAnswerScorer`): correcta = 1000 + hasta 500 según la rapidez (relativa al plazo del jugador); doble puntaje ×2 si se activó; incorrecta o tardía = 0. Las salas en vivo, el reto diario y la práctica contra bots la comparten.
+
+Se retiraron de `config/trivia.php` claves que ningún código leía y que sugerían reglas que no existen: `game.base_points_per_question`, `time_bonus_multiplier`, `streak_bonus` (no hay bonus por racha), `default_question_count`, `default_time_per_question`, `max_players`, `max_response_time`, y los bloques `redis`, `websocket`, `rate_limits` (los límites reales están en `AppServiceProvider::RateLimiter::for('trivia-*')`), `microservice` y `features`.
+
+El campo **puntos** de cada pregunta ya no se pide en el admin: no afectaba al puntaje. Sigue en la base (100 por defecto) y viaja en el payload de la pregunta, pero nada lo usa. La **dificultad** de la pregunta se usa para armar el reto diario, no el puntaje. Si se quisiera premiar la dificultad o las rachas, es un cambio de reglas (afecta salas con premio) y debe decidirse como producto, no como configuración.
+
 ## Mínimo de jugadores y anfitrión
 
 - **Mínimo para iniciar** (`TriviaRoomRules::minPlayers`, sin contar al anfitrión): 1 en salas sin premio (`trivia.game.min_players`) y 3 en salas con premio garantizado, de sponsor o pozo (`trivia.game.min_players_with_prize`, env `TRIVIA_MIN_PLAYERS_WITH_PRIZE`). Evita que un jugador (o dos cuentas de la misma persona) cobre un premio en solitario.

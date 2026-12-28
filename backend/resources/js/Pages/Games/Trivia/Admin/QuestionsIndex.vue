@@ -13,7 +13,6 @@ interface Question {
   question_text: string
   options: string[]
   time_limit_seconds: number
-  points: number
   category: string | null
   difficulty: 'easy' | 'medium' | 'hard'
   is_active: boolean
@@ -316,7 +315,7 @@ const statsCards = computed(() => [
                 Dificultad
               </th>
               <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
-                Pts / Seg
+                Tiempo
               </th>
               <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
                 Usos
@@ -375,9 +374,9 @@ const statsCards = computed(() => [
                   {{ difficultyLabel(q.difficulty) }}
                 </span>
               </td>
-              <!-- Pts / Seg -->
+              <!-- Tiempo -->
               <td class="px-4 py-4 whitespace-nowrap text-sm qi-text-secondary">
-                {{ q.points }}pts / {{ q.time_limit_seconds }}s
+                {{ q.time_limit_seconds }}s
               </td>
               <!-- Usos -->
               <td class="px-4 py-4 whitespace-nowrap text-sm qi-text-muted">

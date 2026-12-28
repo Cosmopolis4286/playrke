@@ -72,6 +72,20 @@ class TriviaQuestionIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function points_are_no_longer_required_and_an_edit_keeps_the_stored_value() : void
+    {
+        $payload = ['question_text' => '¿Sin puntos?', 'options' => ['Sí', 'No'], 'correct_option_index' => 0, 'time_limit_seconds' => 15, 'difficulty' => 'easy', 'is_active' => true];
+
+        $this->actingAs($this->admin)->post('/trivia-questions/room/all', $payload)->assertSessionHasNoErrors();
+        $question = TriviaQuestion::query()->firstOrFail();
+        $this->assertSame(100, (int) $question->points);
+
+        $question->update(['points' => 250]);
+        $this->actingAs($this->admin)->put("/trivia-questions/room/all/{$question->id}", $payload)->assertSessionHasNoErrors();
+        $this->assertSame(250, (int) $question->refresh()->points, 'editar sin puntos no pisa el valor guardado');
+    }
+
+    #[Test]
     public function store_and_update_apply_the_same_rules_and_update_may_keep_its_own_text() : void
     {
         $payload = fn (array $over = []) => $over + ['question_text' => '¿Color del cielo?', 'options' => ['Azul', 'Rojo'], 'correct_option_index' => 0, 'time_limit_seconds' => 15, 'points' => 100, 'difficulty' => 'easy', 'is_active' => true];

@@ -11,7 +11,6 @@ interface Question {
   options: string[]
   correct_option_index: number
   time_limit_seconds: number
-  points: number
   difficulty: 'easy' | 'medium' | 'hard'
   category: string | null
   explanation: string | null
@@ -34,7 +33,6 @@ const form = useForm({
   options: initialOptions as string[],
   correct_option_index: props.question.correct_option_index,
   time_limit_seconds: props.question.time_limit_seconds,
-  points: props.question.points,
   difficulty: props.question.difficulty,
   category: props.question.category ?? '',
   explanation: props.question.explanation ?? '',
@@ -201,22 +199,6 @@ const difficultyOptions = [
               >
               <p v-if="form.errors.time_limit_seconds" class="mt-1 text-xs text-red-600">
                 {{ form.errors.time_limit_seconds }}
-              </p>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium qe-text-secondary mb-1">
-                Puntos <span class="text-red-500">*</span>
-              </label>
-              <input
-                v-model.number="form.points"
-                type="number"
-                min="1"
-                max="1000"
-                class="qe-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-              >
-              <p v-if="form.errors.points" class="mt-1 text-xs text-red-600">
-                {{ form.errors.points }}
               </p>
             </div>
 
