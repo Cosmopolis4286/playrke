@@ -79,6 +79,9 @@ final class BingoDrawService
     /** Intervalo entre fichas (segundos) de la corrida activa — usado para calcular el TTL del cache de draw-state. */
     private int $currentInterval = 5;
 
+    /** Intento de la semilla con que salió la última ficha elegida por el sistema (null = a mano). */
+    private ?int $lastPickAttempt = null;
+
     /** Quién pidió deshacer la bola (la deja awaitHostSignal para auditar en undoLastChip). */
     private ?string $pendingUndoBy = null;
 
@@ -996,7 +999,11 @@ final class BingoDrawService
 
     private function createDrawRecord(string $roomId, string $roundId, int $chip, int $time, string $variant, array $allDrawnSoFar) : BingoDraw
     {
+        $attempt = $this->lastPickAttempt;
+        $this->lastPickAttempt = null;
+
         $draw = BingoDraw::create([
+            'pick_attempt' => $attempt,
             'room_id' => $roomId,
             'round_id' => $roundId,
             'chip' => (string) $chip,
@@ -1173,8 +1180,22 @@ final class BingoDrawService
      *
      * @param int[] $drawn
      */
-    private function drawNextChip(int $totalChips, array $drawn) : int
+    private function drawNextChip(int $totalChips, array $drawn, ?string $roundId = null) : int
     {
+        // Sorteo verificable: derivada de una semilla comprometida al iniciar la ronda (BingoDrawFairness).
+        $this->lastPickAttempt = null;
+        if ($roundId !== null) {
+            try {
+                if ($picked = app(BingoDrawFairness::class)->pick($roundId, $totalChips, $drawn)) {
+                    $this->lastPickAttempt = $picked['attempt'];
+
+                    return $picked['chip'];
+                }
+            } catch (Throwable $e) {
+                Log::warning('[BingoDrawService] Sorteo verificable no disponible; se usa random_int', ['round_id' => $roundId, 'error' => $e->getMessage()]);
+            }
+        }
+
         $remaining = array_values(array_diff(range(1, $totalChips), $drawn));
 
         return $remaining[random_int(0, count($remaining) - 1)];
@@ -1863,8 +1884,13 @@ final class BingoDrawService
                 }
             }
 
+            // Retraso real de inicio (hora programada → primera ficha) para la vista de sorteos en vivo.
+            if ((int) ($round->round ?? 1) <= 1) {
+                BingoStartStats::record($room);
+            }
+
             // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
-            $firstChip = $this->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, []);
+            $firstChip = $this->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, [], (string) $roundId);
             $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
 
             try {
@@ -1927,7 +1953,7 @@ final class BingoDrawService
             }
 
             // La ficha se elige recién ahora, entre las que faltan.
-            $chip = $this->resolveHostChip($hostChip, $totalChips, $drawnSoFar, (string) $roomId) ?? $this->drawNextChip($totalChips, $drawnSoFar);
+            $chip = $this->resolveHostChip($hostChip, $totalChips, $drawnSoFar, (string) $roomId) ?? $this->drawNextChip($totalChips, $drawnSoFar, (string) $roundId);
             // time = segundos transcurridos desde la primera ficha (índice * intervalo).
             // Nunca 0 para que el ORDER BY time preserve el orden de inserción.
             // ORDEN CRÍTICO: persist → broadcast → append a $drawnSoFar → detectWinner.

@@ -49,4 +49,15 @@ final class PlayerGameHistoryController extends Controller
             ],
         ]);
     }
+
+    /** GET bingo/league/data — liga semanal y racha del jugador (solo username y conteos). */
+    public function league(\App\Domains\Games\Bingo\Services\History\BingoLeagueService $league) : \Illuminate\Http\JsonResponse
+    {
+        return response()->json($league->weekly((string) Auth::id()));
+    }
+
+    public function leaguePage() : Response
+    {
+        return Inertia::render('Games/Bingo/League', ['title' => 'Liga semanal']);
+    }
 }

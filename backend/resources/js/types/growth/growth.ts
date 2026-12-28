@@ -396,3 +396,25 @@ export interface PerformanceOverview {
   redis: { default: RedisMemory | null; cache: RedisMemory | null }
   config: { badge_seconds: number; fail_backoff_seconds: number; sample_every: number; warn_percent: number; separate_cache_instance: boolean }
 }
+
+export interface BingoLiveOps {
+  generated_at: string
+  by_day: { date: string; starts: number; avg_delay_seconds: number | null; max_delay_seconds: number; over_15s: number; over_60s: number }[]
+  now: { live_rooms: number; starting_in_15_min: number; draw_workers: number; at_risk: boolean }
+  alert_after_seconds: number
+}
+
+export interface BingoLeagueRow {
+  position: number
+  username: string
+  rooms_played: number
+  rooms_won: number
+  cards: number
+  is_me: boolean
+}
+
+export interface BingoLeague {
+  week_starts_at: string
+  top: BingoLeagueRow[]
+  me: { rooms_played: number; rooms_won: number; cards: number; streak_days: number }
+}

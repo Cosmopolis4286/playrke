@@ -182,3 +182,30 @@ Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento po
 - **Sin N+1** en ninguna ruta de juego; las rutas calientes son magras (respuesta de Stop ~6 consultas, de Trivia ~5, compra de Bingo ~45 de las que la mayoría son escrituras necesarias).
 - **Crons de Bingo por minuto** (`start-pending-draws`, `check:expired-bingo-rooms`, capacidad): ~1,5 ms con 30 000 salas; los índices (`status_id`, `unix_date`) los cubren. No hacen falta cambios.
 - **Venta de cartones:** al acumular la venta del creador (`RoomMetricsService`), ocho `UPDATE` seguidos sobre la misma fila (dentro de la transacción de la compra) pasaron a **una sola sentencia atómica** (`incrementEach`); igual en `BingoCreatorSaleRepository::updateOrCreateSale` (5 → 1). Menos viajes a la base y menos tiempo con la fila bloqueada.
+
+## Sorteo verificable (compromiso + revelación)
+
+- Al elegir la primera ficha de cada ronda se genera una semilla secreta (32 bytes) y se guarda **su sha256** en `bingo_rounds.draw_commitment` (visible en `GET bingo-rooms/{room}/draw/replay`, bloque `fairness`, desde que empieza la ronda).
+- Cada ficha sale así: intento `a` → primeros 8 bytes de `HMAC-SHA256(semilla, "pick:" + a)` como entero sin signo, módulo la cantidad de fichas que faltan (en orden ascendente). El intento se guarda en `bingo_draws.pick_attempt`; "deshacer" gasta un intento, así que la ficha siguiente es distinta.
+- Al terminar la ronda (`status = FINISHED`) la semilla se revela (`draw_seed`) y la respuesta incluye `seed`, `commitment_valid`, `verified`, `manual` y `mismatched`. Cualquiera puede comprobar `sha256(seed) == commitment` y recalcular las fichas.
+- Las fichas dadas **a mano por el presentador** no se derivan (`pick_attempt` null) y se cuentan en `manual`. Una ficha alterada se cuenta en `mismatched` sin contaminar las demás.
+- La semilla vive en la caché hasta que termina la ronda (no en la base): quien solo lee la base no conoce las fichas futuras, el motivo por el que la secuencia no se pregenera. Si la caché la pierde a mitad de ronda, el sorteo sigue con `random_int` y esas fichas quedan como no verificables (aviso en el log).
+- Límite conocido: quien controle el servidor (caché) durante la ronda conoce la semilla. El esquema prueba que el orden no cambió *después* de comprometerse, no elimina la confianza en el operador.
+
+## Sorteos en vivo (retraso de inicio y capacidad)
+
+- `BingoStartStats` guarda por día cuántas salas empezaron, el retraso medio y máximo entre la hora programada y la primera ficha, y cuántas pasaron de 15 s y 60 s. Con más de `BINGO_START_DELAY_ALERT_SECONDS` (30) se deja un `Log::error` (llega a Sentry/Slack/Telegram) con la pista de revisar `bingo:draw-capacity`.
+- Negocio › Sorteos en vivo (`GET /admin/bingo-live-ops/overview`, `audit.view`): salas en curso, salas que empiezan en 15 min, workers (`BINGO_DRAW_WORKERS`), aviso si hay más salas que workers y la tabla de 14 días. Solo números.
+- Cada sorteo en vivo sigue ocupando un worker (duerme entre fichas). Un proceso que lleve varias salas con temporizadores queda como trabajo futuro: cambia el modelo de colas y conviene hacerlo con la métrica anterior en producción.
+
+## Recordatorio de inicio, narración, liga y racha
+
+- `bingo:notify-starting-soon` (cada minuto) avisa **una vez** a quien tiene cartones activos en una sala que empieza en `BINGO_START_REMINDER_MINUTES` (10; 0 = apagado). Tipo `BINGO_STARTING_SOON`: notificación en la app, Web Push y Telegram (si están enlazados) y el jugador puede silenciarlo en sus preferencias.
+- Narración opcional de la ficha cantada con la voz del navegador (botón en la cabecera del juego; se recuerda en `localStorage`; respeta el silencio y el volumen).
+- Liga semanal (`/bingo/league`, datos en `/bingo/league/data`): top 20 de la semana (lunes a hoy) por salas ganadas y, a igualdad, jugadas; solo `username` y conteos. La racha cuenta días seguidos (hasta hoy o ayer) con alguna sala jugada. Sin premios propios.
+
+## Pendiente (decisiones)
+
+Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto), premios de la liga, dividir `BingoDrawService`/`BingoRoomCrudService`/`BingoCardGenerateService`, sorteo multi-sala por proceso e idempotencia en base de datos de la venta en efectivo.
+
+Despliegue: migración `bingo/2027_01_19_100000` (columnas de equidad). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`.

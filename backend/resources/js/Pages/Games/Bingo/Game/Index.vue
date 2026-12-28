@@ -39,7 +39,7 @@ useAntiDebug()
 
 const _reload = () => window.location.reload()
 
-const { muted, toggleMute, playNext, playWinner, playTick, playNear, preload } = useBingoSound()
+const { muted, toggleMute, narration, toggleNarration, playNext, playWinner, playTick, playNear, preload } = useBingoSound()
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Props
@@ -665,10 +665,12 @@ onUnmounted(() => {
         :round="round"
         :bingo-pattern="bingoPattern"
         :muted="muted"
+        :narration="narration"
         :is-local="isLocal"
         :dev-resetting="devResetting"
         :top-cards="topCards"
         @toggle-mute="toggleMute"
+        @toggle-narration="toggleNarration"
         @open-players="showPlayersModal = true"
         @dev-reset="devResetTime"
         @focus-card="focusCard"

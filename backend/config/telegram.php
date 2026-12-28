@@ -14,5 +14,5 @@ return [
     'starting_soon_minutes' => 10,
 
     // Solo estos tipos de notificación salen por Telegram (nada con saldos ni datos sensibles).
-    'notify_types' => ['TRIVIA_STARTING_SOON', 'TRIVIA_REGISTRATION', 'BINGO_SALE_PAYMENT_REVIEWED'],
+    'notify_types' => ['TRIVIA_STARTING_SOON', 'BINGO_STARTING_SOON', 'TRIVIA_REGISTRATION', 'BINGO_SALE_PAYMENT_REVIEWED'],
 ];

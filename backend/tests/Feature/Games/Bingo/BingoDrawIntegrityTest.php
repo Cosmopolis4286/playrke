@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
+use ReflectionMethod;
 use Tests\TestCase;
 
 /**
@@ -119,274 +120,6 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertNotContains((int) $rejected->creator_user_id, $userIds);
     }
 
-    /** En vivo: la primera bola solo sale cuando el presentador la pide. */
-    #[Test]
-    public function sala_en_vivo_canta_la_bola_cuando_el_presentador_la_pide() : void
-    {
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $approved = $this->makeCard($room, 'APPROVED');
-        config(['bingo.host_min_gap_seconds' => 0]);
-
-        // El presentador pide la bola antes de que el worker la espere.
-        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => null], 60);
-
-        $result = app(BingoDrawService::class)->startDraw($room->fresh());
-
-        $this->assertTrue($result['success']);
-        $this->assertSame([(string) $approved->id], array_column($result['winners'], 'card_id'));
-        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->count());
-        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'La señal se consume');
-    }
-
-    /** Si el presentador desaparece, el servidor retoma el ritmo y la sala no queda colgada. */
-    #[Test]
-    public function sala_en_vivo_retoma_el_ritmo_automatico_si_el_presentador_no_responde() : void
-    {
-        ['room' => $room] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $this->makeCard($room, 'APPROVED');
-        config(['bingo.host_min_gap_seconds' => 0, 'bingo.host_idle_auto_seconds' => 1]);
-
-        $result = app(BingoDrawService::class)->startDraw($room->fresh());
-
-        $this->assertTrue($result['success']);
-        $this->assertNotEmpty($result['winners']);
-        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::autoKey((string) $room->id)));
-    }
-
-    #[Test]
-    public function solo_el_presentador_dirige_la_sala_y_la_pausa_bloquea_las_bolas() : void
-    {
-        ['room' => $room] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-        $stranger = User::factory()->create();
-        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
-
-        try {
-            $service->requestNext($stranger, $room);
-            $this->fail('Un extraño no puede cantar bolas');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
-        }
-
-        $this->assertTrue($service->requestNext($presenter, $room)['host_paced']);
-        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)));
-
-        $this->assertTrue($service->pause($presenter, $room)['paused']);
-        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Pausar descarta la señal pendiente');
-
-        try {
-            $service->requestNext($presenter, $room);
-            $this->fail('En pausa no se piden bolas');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_PAUSED', $e->errorCode());
-        }
-
-        $this->assertFalse($service->resume($presenter, $room)['paused']);
-    }
-
-    #[Test]
-    public function pausas_y_avisos_del_presentador_se_auditan_y_alimentan_las_metricas_en_vivo() : void
-    {
-        ['room' => $room] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
-
-        \Illuminate\Support\Carbon::setTestNow(now());
-        $service->pause($presenter, $room);
-        $service->pause($presenter, $room);          // repetida: no cuenta como otra pausa
-        $service->announce($presenter, $room, 'Ya vuelvo');
-        \Illuminate\Support\Carbon::setTestNow(now()->addSeconds(90));
-        $service->resume($presenter, $room);
-        $service->resume($presenter, $room);         // ya no estaba en pausa
-        $service->requestNext($presenter, $room, 42);
-
-        $count = fn (string $event) => DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', $event)->count();
-        $this->assertSame(1, $count('presenter_paused'));
-        $this->assertSame(1, $count('presenter_resumed'));
-        $this->assertSame(1, $count('presenter_announce'));
-
-        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
-        \Illuminate\Support\Carbon::setTestNow();
-
-        $this->assertSame(1, (int) $stat->pauses_count);
-        $this->assertSame(90, (int) $stat->paused_seconds);
-        $this->assertSame(1, (int) $stat->announcements_count);
-        $this->assertSame(1, (int) $stat->host_balls);
-    }
-
-    /** Bolillero físico: la bola que el presentador sortea a mano es la que se persiste y emite. */
-    #[Test]
-    public function sala_en_vivo_usa_la_bola_sorteada_a_mano_por_el_presentador() : void
-    {
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $this->makeCard($room, 'APPROVED');
-        config(['bingo.host_min_gap_seconds' => 0]);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-
-        app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)->requestNext($presenter, $room, 42);
-
-        $result = app(BingoDrawService::class)->startDraw($room->fresh());
-
-        $this->assertTrue($result['success']);
-        $this->assertSame([42], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->map(fn ($c) => (int) $c)->all());
-        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_ball')->where('user_id', $presenter->id)->exists(), 'Queda auditado quién dio la bola');
-    }
-
-    #[Test]
-    public function el_presentador_no_puede_dar_bolas_invalidas_repetidas_ni_encoladas() : void
-    {
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
-
-        foreach ([0, 76] as $bad) {
-            try {
-                $service->requestNext($presenter, $room, $bad);
-                $this->fail("Bola {$bad} fuera de rango");
-            } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-                $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_BALL', $e->errorCode());
-            }
-        }
-
-        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
-            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
-        ]);
-        try {
-            $service->requestNext($presenter, $room, 7);
-            $this->fail('Bola repetida');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', $e->errorCode());
-        }
-
-        $service->requestNext($presenter, $room, 8);
-        try {
-            $service->requestNext($presenter, $room, 9);
-            $this->fail('Una bola pendiente a la vez');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_PENDING', $e->errorCode());
-        }
-    }
-
-    #[Test]
-    public function el_presentador_configura_y_quita_la_transmision_en_vivo() : void
-    {
-        ['room' => $room] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-        $stranger = User::factory()->create();
-        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
-
-        $state = $service->setStream($presenter, $room, 'https://youtu.be/dQw4w9WgXcQ');
-        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $state['stream_url']);
-        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $room->config()->value('live_stream_url'));
-
-        try {
-            $service->setStream($presenter, $room->fresh(), 'https://evil.example/x');
-            $this->fail('Enlace no permitido');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_STREAM', $e->errorCode());
-        }
-
-        try {
-            $service->setStream($stranger, $room->fresh(), 'https://youtu.be/dQw4w9WgXcQ');
-            $this->fail('Solo el presentador');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
-        }
-
-        $this->assertNull($service->setStream($presenter, $room->fresh(), '')['stream_url']);
-    }
-
-    #[Test]
-    public function el_presentador_pide_deshacer_solo_si_hay_bola_y_no_hay_ganador() : void
-    {
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room->config()->update(['draw_pacing' => 'HOST']);
-        $room = $room->fresh();
-        $presenter = User::findOrFail($room->creator_user_id);
-        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
-        $undoKey = \App\Domains\Games\Bingo\Services\Game\BingoPresenterService::undoKey((string) $room->id);
-
-        try {
-            $service->requestUndo($presenter, $room);
-            $this->fail('Sin bolas no hay nada que deshacer');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
-        }
-
-        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
-            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
-        ]);
-        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => 9], 60);
-        $service->requestUndo($presenter, $room);
-        $this->assertSame(['by' => (string) $presenter->id], Cache::get($undoKey));
-        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Deshacer descarta la bola pendiente');
-
-        Cache::forget($undoKey);
-        $card = $this->makeCard($room, 'APPROVED');
-        BingoCardPrize::create([
-            'room_id' => $room->id, 'creator_user_id' => $card->creator_user_id, 'room_user_id' => $card->room_user_id,
-            'card_lot_id' => $card->card_lot_id, 'winning_card_id' => $card->id, 'currency_id' => $this->currencyId,
-            'round_id' => $round->id, 'prize_type' => 'full_house', 'winning_pattern' => 'N3', 'usd_amount' => 10, 'local_amount' => 10,
-            'prize_status' => 'claimed',
-        ]);
-        try {
-            $service->requestUndo($presenter, $room);
-            $this->fail('Con ganador ya no se puede deshacer');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
-        }
-    }
-
-    #[Test]
-    public function el_worker_deshace_la_ultima_bola_y_la_audita() : void
-    {
-        \Illuminate\Support\Facades\Event::fake([\App\Domains\Games\Bingo\Events\BingoNumberUndone::class]);
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room = $room->fresh();
-        foreach ([7, 8] as $i => $chip) {
-            \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
-                'room_id' => $room->id, 'round_id' => $round->id, 'chip' => (string) $chip, 'code' => "B{$chip}", 'time' => $i + 1, 'status' => 'FINISHED',
-            ]);
-        }
-
-        $service = app(BingoDrawService::class);
-        $undo = new \ReflectionMethod($service, 'undoLastChip');
-        $this->assertTrue($undo->invoke($service, $room, (string) $round->id, [7, 8]));
-
-        $this->assertSame(['7'], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->all());
-        $this->assertSame([7], Cache::get("bingo:draw-state:draw:{$room->id}:{$round->id}"));
-        \Illuminate\Support\Facades\Event::assertDispatched(\App\Domains\Games\Bingo\Events\BingoNumberUndone::class, fn ($e) => $e->number === 8 && $e->remaining === 1);
-        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_undo')->exists());
-        $this->assertFalse($undo->invoke($service, $room, (string) $round->id, []), 'Sin bolas no hace nada');
-    }
-
-    #[Test]
-    public function una_sala_automatica_no_acepta_comandos_de_presentador() : void
-    {
-        ['room' => $room] = $this->makeRoom('N3');
-        $room = $room->fresh();
-
-        try {
-            app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)
-                ->requestNext(User::findOrFail($room->creator_user_id), $room);
-            $this->fail('Sala AUTO no es en vivo');
-        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
-            $this->assertSame('BINGO_ROOM_NOT_HOST_PACED', $e->errorCode());
-        }
-    }
-
     #[Test]
     public function cartón_con_pago_pendiente_no_gana_en_el_sorteo() : void
     {
@@ -427,6 +160,118 @@ class BingoDrawIntegrityTest extends TestCase
         $errors = $health->collectErrors($room->fresh());
         $this->assertNotEmpty($errors);
         $this->assertStringContainsString('mínimo', implode(' ', $errors));
+    }
+
+    #[Test]
+    public function el_presentador_configura_y_quita_la_transmision_en_vivo() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $stranger = User::factory()->create();
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        $state = $service->setStream($presenter, $room, 'https://youtu.be/dQw4w9WgXcQ');
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $state['stream_url']);
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $room->config()->value('live_stream_url'));
+
+        try {
+            $service->setStream($presenter, $room->fresh(), 'https://evil.example/x');
+            $this->fail('Enlace no permitido');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_STREAM', $e->errorCode());
+        }
+
+        try {
+            $service->setStream($stranger, $room->fresh(), 'https://youtu.be/dQw4w9WgXcQ');
+            $this->fail('Solo el presentador');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
+        }
+
+        $this->assertNull($service->setStream($presenter, $room->fresh(), '')['stream_url']);
+    }
+
+    #[Test]
+    public function el_presentador_no_puede_dar_bolas_invalidas_repetidas_ni_encoladas() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        foreach ([0, 76] as $bad) {
+            try {
+                $service->requestNext($presenter, $room, $bad);
+                $this->fail("Bola {$bad} fuera de rango");
+            } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+                $this->assertSame('BINGO_ROOM_PRESENTER_INVALID_BALL', $e->errorCode());
+            }
+        }
+
+        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
+        ]);
+
+        try {
+            $service->requestNext($presenter, $room, 7);
+            $this->fail('Bola repetida');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_ALREADY_DRAWN', $e->errorCode());
+        }
+
+        $service->requestNext($presenter, $room, 8);
+
+        try {
+            $service->requestNext($presenter, $room, 9);
+            $this->fail('Una bola pendiente a la vez');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_BALL_PENDING', $e->errorCode());
+        }
+    }
+
+    #[Test]
+    public function el_presentador_pide_deshacer_solo_si_hay_bola_y_no_hay_ganador() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+        $undoKey = \App\Domains\Games\Bingo\Services\Game\BingoPresenterService::undoKey((string) $room->id);
+
+        try {
+            $service->requestUndo($presenter, $room);
+            $this->fail('Sin bolas no hay nada que deshacer');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
+        }
+
+        \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+            'room_id' => $room->id, 'round_id' => $round->id, 'chip' => '7', 'code' => 'B7', 'time' => 0, 'status' => 'FINISHED',
+        ]);
+        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => 9], 60);
+        $service->requestUndo($presenter, $room);
+        $this->assertSame(['by' => (string) $presenter->id], Cache::get($undoKey));
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Deshacer descarta la bola pendiente');
+
+        Cache::forget($undoKey);
+        $card = $this->makeCard($room, 'APPROVED');
+        BingoCardPrize::create([
+            'room_id' => $room->id, 'creator_user_id' => $card->creator_user_id, 'room_user_id' => $card->room_user_id,
+            'card_lot_id' => $card->card_lot_id, 'winning_card_id' => $card->id, 'currency_id' => $this->currencyId,
+            'round_id' => $round->id, 'prize_type' => 'full_house', 'winning_pattern' => 'N3', 'usd_amount' => 10, 'local_amount' => 10,
+            'prize_status' => 'claimed',
+        ]);
+
+        try {
+            $service->requestUndo($presenter, $room);
+            $this->fail('Con ganador ya no se puede deshacer');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_NOTHING_TO_UNDO', $e->errorCode());
+        }
     }
 
     /**
@@ -477,63 +322,25 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertEqualsWithDelta(33.33, (float) $prizes[0]->usd_amount, 0.0001);
     }
 
-    /**
-     * Varios cartones completan el patrón con la misma ficha: dividen el premio
-     * de la ronda. Antes cada uno cobraba el premio completo (2 ganadores con
-     * un bote de 100 → 200 pagados).
-     */
+    /** Sorteo de punta a punta: el compromiso sale antes de la primera ficha y, al terminar, todas las fichas se verifican. */
     #[Test]
-    public function ganadores_de_la_misma_ficha_dividen_el_premio() : void
+    public function el_sorteo_completo_es_verificable_con_compromiso_y_semilla_revelada() : void
     {
         ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $room->update(['prize_pool' => 100]);
-        $this->makeCard($room, 'APPROVED');
         $this->makeCard($room, 'APPROVED');
 
         $result = app(BingoDrawService::class)->startDraw($room->fresh());
 
-        $this->assertCount(2, $result['winners']);
-        $prizes = BingoCardPrize::where('round_id', $round->id)->get();
-        $this->assertCount(2, $prizes);
-        $this->assertEqualsWithDelta(50.0, (float) $prizes[0]->usd_amount, 0.0001);
-        $this->assertEqualsWithDelta(50.0, (float) $prizes[1]->usd_amount, 0.0001);
-        $this->assertStringContainsString('compartido entre 2', (string) $prizes[0]->prize_notes);
-    }
+        $this->assertTrue($result['success']);
+        $round = $round->fresh();
+        $this->assertSame(64, strlen((string) $round->draw_commitment));
+        $this->assertSame('FINISHED', $round->status);
 
-    #[Test]
-    public function los_cuasi_ganadores_se_guardan_sin_incluir_a_quien_gano_y_alimentan_las_metricas() : void
-    {
-        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
-        $winner = $this->makeCard($room, 'APPROVED');
-        $near1 = $this->makeCard($room, 'APPROVED');
-        $near2 = $this->makeCard($room, 'APPROVED');
-        // Un segundo cartón cercano del mismo jugador cuenta como 2 cartones, 1 jugador.
-        $extra = $this->makeCard($room, 'APPROVED');
-        $extra->update(['room_user_id' => $near1->room_user_id, 'creator_user_id' => $near1->creator_user_id]);
-
-        $service = app(BingoDrawService::class);
-        $method = new \ReflectionMethod($service, 'recordNearWinners');
-        $method->setAccessible(true);
-        $method->invoke($service, $round, [$winner->fresh('roomUser'), $near1->fresh('roomUser'), $near2->fresh('roomUser'), $extra->fresh('roomUser')], [(string) $winner->id], 41);
-
-        $rows = \App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner::where('round_id', $round->id)->get();
-        $this->assertCount(2, $rows, 'el ganador no es cuasi-ganador');
-        $this->assertSame(2, (int) $rows->firstWhere('user_id', (string) $near1->roomUser->user_id)->cards_count);
-        $this->assertSame(41, (int) $rows->first()->balls_drawn);
-
-        // Endpoint de la sala y agregado global.
-        $admin = $this->makeSuperadmin();
-        $this->actingAs($admin)
-            ->getJson("/bingo-rooms/{$room->hashed_id}/near-wins")
-            ->assertOk()
-            ->assertJsonPath('players', 2)
-            ->assertJsonPath('cards', 3)
-            ->assertJsonPath('rounds', 1)
-            ->assertJsonCount(2, 'top_players');
-        $this->actingAs($admin)
-            ->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('near_wins.players', 2);
+        $fair = app(\App\Domains\Games\Bingo\Services\Game\BingoDrawFairness::class)->summary($round, (string) $room->fresh()->config->game_variant);
+        $this->assertTrue($fair['commitment_valid']);
+        $this->assertGreaterThan(0, $fair['draws']);
+        $this->assertSame($fair['draws'], $fair['verified']);
+        $this->assertSame(0, $fair['mismatched']);
     }
 
     #[Test]
@@ -572,45 +379,49 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
-    public function los_cambios_de_configuracion_guardan_antes_y_despues_sin_exponer_claves() : void
+    public function el_worker_deshace_la_ultima_bola_y_la_audita() : void
     {
-        $service = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService::class);
-        $diff = new \ReflectionMethod($service, 'diffSnapshots');
-        $diff->setAccessible(true);
+        \Illuminate\Support\Facades\Event::fake([\App\Domains\Games\Bingo\Events\BingoNumberUndone::class]);
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room = $room->fresh();
+        foreach ([7, 8] as $i => $chip) {
+            \App\Domains\Games\Bingo\Models\Draw\BingoDraw::create([
+                'room_id' => $room->id, 'round_id' => $round->id, 'chip' => (string) $chip, 'code' => "B{$chip}", 'time' => $i + 1, 'status' => 'FINISHED',
+            ]);
+        }
 
-        $changes = $diff->invoke($service,
-            ['time_chip' => '3', 'card_price_usd' => '10.00', 'room_password' => 'a', 'prize_pool' => '0.00'],
-            ['time_chip' => '5', 'card_price_usd' => '10', 'room_password' => 'b', 'prize_pool' => '25.00'],
-        );
+        $service = app(BingoDrawService::class);
+        $undo = new ReflectionMethod($service, 'undoLastChip');
+        $this->assertTrue($undo->invoke($service, $room, (string) $round->id, [7, 8]));
 
-        $this->assertSame(['time_chip', 'room_password', 'prize_pool'], array_keys($changes), '10.00 == 10 no es un cambio');
-        $this->assertSame(['from' => '3', 'to' => '5'], $changes['time_chip']);
-        $this->assertSame(['from' => '***', 'to' => '***'], $changes['room_password']);
+        $this->assertSame(['7'], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->all());
+        $this->assertSame([7], Cache::get("bingo:draw-state:draw:{$room->id}:{$round->id}"));
+        \Illuminate\Support\Facades\Event::assertDispatched(\App\Domains\Games\Bingo\Events\BingoNumberUndone::class, fn ($e) => $e->number === 8 && $e->remaining === 1);
+        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_undo')->exists());
+        $this->assertFalse($undo->invoke($service, $room, (string) $round->id, []), 'Sin bolas no hace nada');
+    }
 
-        // La bitácora y el endpoint de la sala + el agregado global.
-        ['room' => $room] = $this->makeRoom('N3');
-        app(\App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::class)->log(
-            $room,
-            \App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
-            'creator',
-            'Configuración de la sala modificada: time_chip',
-            ['changes' => ['time_chip' => ['from' => '3', 'to' => '5']], 'had_sales' => true],
-            (string) $room->creator_user_id,
-        );
+    /**
+     * Varios cartones completan el patrón con la misma ficha: dividen el premio
+     * de la ronda. Antes cada uno cobraba el premio completo (2 ganadores con
+     * un bote de 100 → 200 pagados).
+     */
+    #[Test]
+    public function ganadores_de_la_misma_ficha_dividen_el_premio() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->update(['prize_pool' => 100]);
+        $this->makeCard($room, 'APPROVED');
+        $this->makeCard($room, 'APPROVED');
 
-        $admin = $this->makeSuperadmin();
-        $this->actingAs($admin)
-            ->getJson("/bingo-rooms/{$room->hashed_id}/config-changes")
-            ->assertOk()
-            ->assertJsonPath('total', 1)
-            ->assertJsonPath('after_sales', 1)
-            ->assertJsonPath('items.0.changes.0.field', 'time_chip')
-            ->assertJsonPath('items.0.changes.0.to', '5');
-        $this->actingAs($admin)
-            ->getJson('/bingo/player-metrics-data')
-            ->assertOk()
-            ->assertJsonPath('config_changes.total', 1)
-            ->assertJsonPath('config_changes.after_sales', 1);
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertCount(2, $result['winners']);
+        $prizes = BingoCardPrize::where('round_id', $round->id)->get();
+        $this->assertCount(2, $prizes);
+        $this->assertEqualsWithDelta(50.0, (float) $prizes[0]->usd_amount, 0.0001);
+        $this->assertEqualsWithDelta(50.0, (float) $prizes[1]->usd_amount, 0.0001);
+        $this->assertStringContainsString('compartido entre 2', (string) $prizes[0]->prize_notes);
     }
 
     #[Test]
@@ -708,6 +519,85 @@ class BingoDrawIntegrityTest extends TestCase
     }
 
     #[Test]
+    public function los_cambios_de_configuracion_guardan_antes_y_despues_sin_exponer_claves() : void
+    {
+        $service = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService::class);
+        $diff = new ReflectionMethod($service, 'diffSnapshots');
+        $diff->setAccessible(true);
+
+        $changes = $diff->invoke(
+            $service,
+            ['time_chip' => '3', 'card_price_usd' => '10.00', 'room_password' => 'a', 'prize_pool' => '0.00'],
+            ['time_chip' => '5', 'card_price_usd' => '10', 'room_password' => 'b', 'prize_pool' => '25.00'],
+        );
+
+        $this->assertSame(['time_chip', 'room_password', 'prize_pool'], array_keys($changes), '10.00 == 10 no es un cambio');
+        $this->assertSame(['from' => '3', 'to' => '5'], $changes['time_chip']);
+        $this->assertSame(['from' => '***', 'to' => '***'], $changes['room_password']);
+
+        // La bitácora y el endpoint de la sala + el agregado global.
+        ['room' => $room] = $this->makeRoom('N3');
+        app(\App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::class)->log(
+            $room,
+            \App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
+            'creator',
+            'Configuración de la sala modificada: time_chip',
+            ['changes' => ['time_chip' => ['from' => '3', 'to' => '5']], 'had_sales' => true],
+            (string) $room->creator_user_id,
+        );
+
+        $admin = $this->makeSuperadmin();
+        $this->actingAs($admin)
+            ->getJson("/bingo-rooms/{$room->hashed_id}/config-changes")
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('after_sales', 1)
+            ->assertJsonPath('items.0.changes.0.field', 'time_chip')
+            ->assertJsonPath('items.0.changes.0.to', '5');
+        $this->actingAs($admin)
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('config_changes.total', 1)
+            ->assertJsonPath('config_changes.after_sales', 1);
+    }
+
+    #[Test]
+    public function los_cuasi_ganadores_se_guardan_sin_incluir_a_quien_gano_y_alimentan_las_metricas() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $winner = $this->makeCard($room, 'APPROVED');
+        $near1 = $this->makeCard($room, 'APPROVED');
+        $near2 = $this->makeCard($room, 'APPROVED');
+        // Un segundo cartón cercano del mismo jugador cuenta como 2 cartones, 1 jugador.
+        $extra = $this->makeCard($room, 'APPROVED');
+        $extra->update(['room_user_id' => $near1->room_user_id, 'creator_user_id' => $near1->creator_user_id]);
+
+        $service = app(BingoDrawService::class);
+        $method = new ReflectionMethod($service, 'recordNearWinners');
+        $method->setAccessible(true);
+        $method->invoke($service, $round, [$winner->fresh('roomUser'), $near1->fresh('roomUser'), $near2->fresh('roomUser'), $extra->fresh('roomUser')], [(string) $winner->id], 41);
+
+        $rows = \App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner::where('round_id', $round->id)->get();
+        $this->assertCount(2, $rows, 'el ganador no es cuasi-ganador');
+        $this->assertSame(2, (int) $rows->firstWhere('user_id', (string) $near1->roomUser->user_id)->cards_count);
+        $this->assertSame(41, (int) $rows->first()->balls_drawn);
+
+        // Endpoint de la sala y agregado global.
+        $admin = $this->makeSuperadmin();
+        $this->actingAs($admin)
+            ->getJson("/bingo-rooms/{$room->hashed_id}/near-wins")
+            ->assertOk()
+            ->assertJsonPath('players', 2)
+            ->assertJsonPath('cards', 3)
+            ->assertJsonPath('rounds', 1)
+            ->assertJsonCount(2, 'top_players');
+        $this->actingAs($admin)
+            ->getJson('/bingo/player-metrics-data')
+            ->assertOk()
+            ->assertJsonPath('near_wins.players', 2);
+    }
+
+    #[Test]
     public function no_se_anula_un_sorteo_con_premios_ni_uno_sin_iniciar() : void
     {
         $crud = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService::class);
@@ -728,6 +618,38 @@ class BingoDrawIntegrityTest extends TestCase
         $notStarted->update(['status_id' => GameStatus::codeToId('ACTIVE')]);
         $this->expectExceptionMessage('BINGO_ROOM_VOID_DRAW_NOT_STARTED');
         $crud->voidStartedDraw($notStarted->fresh(), 'Intento sin sorteo iniciado');
+    }
+
+    #[Test]
+    public function pausas_y_avisos_del_presentador_se_auditan_y_alimentan_las_metricas_en_vivo() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        \Illuminate\Support\Carbon::setTestNow(now());
+        $service->pause($presenter, $room);
+        $service->pause($presenter, $room);          // repetida: no cuenta como otra pausa
+        $service->announce($presenter, $room, 'Ya vuelvo');
+        \Illuminate\Support\Carbon::setTestNow(now()->addSeconds(90));
+        $service->resume($presenter, $room);
+        $service->resume($presenter, $room);         // ya no estaba en pausa
+        $service->requestNext($presenter, $room, 42);
+
+        $count = fn (string $event) => DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', $event)->count();
+        $this->assertSame(1, $count('presenter_paused'));
+        $this->assertSame(1, $count('presenter_resumed'));
+        $this->assertSame(1, $count('presenter_announce'));
+
+        $stat = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator::class)->aggregate($room->fresh());
+        \Illuminate\Support\Carbon::setTestNow();
+
+        $this->assertSame(1, (int) $stat->pauses_count);
+        $this->assertSame(90, (int) $stat->paused_seconds);
+        $this->assertSame(1, (int) $stat->announcements_count);
+        $this->assertSame(1, (int) $stat->host_balls);
     }
 
     /**
@@ -757,6 +679,62 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertEqualsWithDelta(80.0, (float) $alert->amount, 0.001);
     }
 
+    /** En vivo: la primera bola solo sale cuando el presentador la pide. */
+    #[Test]
+    public function sala_en_vivo_canta_la_bola_cuando_el_presentador_la_pide() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $approved = $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0]);
+
+        // El presentador pide la bola antes de que el worker la espere.
+        Cache::put(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id), ['chip' => null], 60);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertSame([(string) $approved->id], array_column($result['winners'], 'card_id'));
+        $this->assertSame(1, \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->count());
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'La señal se consume');
+    }
+
+    /** Si el presentador desaparece, el servidor retoma el ritmo y la sala no queda colgada. */
+    #[Test]
+    public function sala_en_vivo_retoma_el_ritmo_automatico_si_el_presentador_no_responde() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0, 'bingo.host_idle_auto_seconds' => 1]);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertNotEmpty($result['winners']);
+        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::autoKey((string) $room->id)));
+    }
+
+    /** Bolillero físico: la bola que el presentador sortea a mano es la que se persiste y emite. */
+    #[Test]
+    public function sala_en_vivo_usa_la_bola_sorteada_a_mano_por_el_presentador() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $this->makeCard($room, 'APPROVED');
+        config(['bingo.host_min_gap_seconds' => 0]);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+
+        app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)->requestNext($presenter, $room, 42);
+
+        $result = app(BingoDrawService::class)->startDraw($room->fresh());
+
+        $this->assertTrue($result['success']);
+        $this->assertSame([42], \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->pluck('chip')->map(fn ($c) => (int) $c)->all());
+        $this->assertTrue(DB::table('bingo_room_audits')->where('room_id', $room->id)->where('event', 'presenter_ball')->where('user_id', $presenter->id)->exists(), 'Queda auditado quién dio la bola');
+    }
+
     /**
      * Carrera: el reclamo manual (check-bingo → claimCardWin) paga primero.
      * Antes el sorteo seguía cantando fichas (claimCardWin devolvía null para el
@@ -784,6 +762,39 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertSame(BingoCard::STATUS_ACTIVE, (int) $other->fresh()->status);
         $this->assertSame('FINISHED', $round->fresh()->status);
         $this->assertSame('FINISHED', $room->fresh()->load('status')->status->code);
+    }
+
+    #[Test]
+    public function solo_el_presentador_dirige_la_sala_y_la_pausa_bloquea_las_bolas() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room->config()->update(['draw_pacing' => 'HOST']);
+        $room = $room->fresh();
+        $presenter = User::findOrFail($room->creator_user_id);
+        $stranger = User::factory()->create();
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class);
+
+        try {
+            $service->requestNext($stranger, $room);
+            $this->fail('Un extraño no puede cantar bolas');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_PRESENTER', $e->errorCode());
+        }
+
+        $this->assertTrue($service->requestNext($presenter, $room)['host_paced']);
+        $this->assertTrue(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)));
+
+        $this->assertTrue($service->pause($presenter, $room)['paused']);
+        $this->assertFalse(Cache::has(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::nextKey((string) $room->id)), 'Pausar descarta la señal pendiente');
+
+        try {
+            $service->requestNext($presenter, $room);
+            $this->fail('En pausa no se piden bolas');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_PRESENTER_PAUSED', $e->errorCode());
+        }
+
+        $this->assertFalse($service->resume($presenter, $room)['paused']);
     }
 
     /**
@@ -856,6 +867,21 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertGreaterThan(2, $flaky->calls);
     }
 
+    #[Test]
+    public function una_sala_automatica_no_acepta_comandos_de_presentador() : void
+    {
+        ['room' => $room] = $this->makeRoom('N3');
+        $room = $room->fresh();
+
+        try {
+            app(\App\Domains\Games\Bingo\Services\Game\BingoPresenterService::class)
+                ->requestNext(User::findOrFail($room->creator_user_id), $room);
+            $this->fail('Sala AUTO no es en vivo');
+        } catch (\App\Domains\Games\Bingo\Exceptions\Room\BingoRoomException $e) {
+            $this->assertSame('BINGO_ROOM_NOT_HOST_PACED', $e->errorCode());
+        }
+    }
+
     /** Cartón ACTIVE de un jugador propio, en su propio lote, con el pago indicado (null = sin fila de pago). */
     private function makeCard(BingoRoom $room, ?string $paymentStatus) : BingoCard
     {
@@ -912,22 +938,6 @@ class BingoDrawIntegrityTest extends TestCase
         ]);
     }
 
-    private function makeSuperadmin() : User
-    {
-        // roles.id es Snowflake y prefix NOT NULL: se asignan a mano (ver BingoTest).
-        if (! \App\Models\Role::where('name', 'superadmin')->where('guard_name', 'web')->exists()) {
-            $role = new \App\Models\Role(['name' => 'superadmin', 'guard_name' => 'web', 'prefix' => 'superadmin', 'type' => 'web']);
-            $role->id = (string) random_int(900000000000000, 999999999999999);
-            $role->save();
-        }
-        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'games.manage', 'guard_name' => 'web']);
-
-        $admin = User::factory()->create();
-        $admin->assignRole('superadmin');
-
-        return $admin;
-    }
-
     /** @return array{room: BingoRoom, round: BingoRound, pattern: BingoPattern} */
     private function makeRoom(string $boxes) : array
     {
@@ -972,5 +982,21 @@ class BingoDrawIntegrityTest extends TestCase
         ]);
 
         return ['room' => $room->fresh(), 'round' => $round, 'pattern' => $pattern];
+    }
+
+    private function makeSuperadmin() : User
+    {
+        // roles.id es Snowflake y prefix NOT NULL: se asignan a mano (ver BingoTest).
+        if (! \App\Models\Role::where('name', 'superadmin')->where('guard_name', 'web')->exists()) {
+            $role = new \App\Models\Role(['name' => 'superadmin', 'guard_name' => 'web', 'prefix' => 'superadmin', 'type' => 'web']);
+            $role->id = (string) random_int(900000000000000, 999999999999999);
+            $role->save();
+        }
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'games.manage', 'guard_name' => 'web']);
+
+        $admin = User::factory()->create();
+        $admin->assignRole('superadmin');
+
+        return $admin;
     }
 }

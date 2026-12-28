@@ -189,6 +189,18 @@ final class NotificationService
         );
     }
 
+    /** Aviso de que una sala de Bingo en la que el jugador tiene cartones empieza en pocos minutos. */
+    public function createBingoStartingSoonNotification(string $userId, string $roomUuidCode, int $minutes, ?string $roomId = null) : Notification
+    {
+        return $this->create(
+            userId: $userId,
+            type: 'BINGO_STARTING_SOON',
+            title: '⏰ Tu bingo empieza pronto',
+            message: "La sala #{$roomUuidCode} empieza en {$minutes} " . ($minutes === 1 ? 'minuto' : 'minutos') . '. ¡Entra con tus cartones!',
+            data: ['room_id' => $roomId, 'room_uuid_code' => $roomUuidCode, 'minutes' => $minutes, 'url' => '/bingo/my-games'],
+        );
+    }
+
     /**
      * Crear notificaciones masivas para múltiples usuarios
      */

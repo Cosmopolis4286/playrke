@@ -142,8 +142,8 @@ class BingoDrawCodeRepository extends BaseRepository implements BingoDrawCodeRep
     {
         // Generar número aleatorio de 4 dígitos
         do {
-            $num = str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
-            $sym = chr(rand(65, 90)); // A-Z
+            $num = str_pad(random_int(1, 9999), 4, '0', STR_PAD_LEFT);
+            $sym = chr(random_int(65, 90)); // A-Z
         } while ($this->isCodeInUse($num, $sym, $roomId));
 
         return [

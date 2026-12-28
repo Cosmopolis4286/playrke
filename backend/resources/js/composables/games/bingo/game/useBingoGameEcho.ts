@@ -20,7 +20,7 @@ export interface UseBingoGameEchoOptions {
   updateRoomTime:    (roomId: string, unixDate: number) => void
   currentUnixDate:   Ref<number>
   clearDrawTimer:    () => void
-  playNext:          () => void
+  playNext:          (chip?: number) => void
   playWinner:        () => void
   onRoomUpdated:     (e: { prize_pool: number; total_players: number }) => void
   /** index: posición de la ficha en la ronda (1 = primera), si el backend la envía. */
@@ -103,7 +103,7 @@ export function useBingoGameEcho(options: UseBingoGameEchoOptions) {
       if (e.number !== null && e.number !== undefined && !calledNumbers.has(e.number)) {
         calledNumbers.add(e.number)
         onNumberCalled(e)
-        playNext()
+        playNext(e.number)
       }
     })
 
