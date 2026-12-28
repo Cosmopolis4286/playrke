@@ -66,7 +66,8 @@ final class WalletFraudService
         // se bloqueaba como "duplicado" sin serlo, un falso positivo).
         $key = "fraud:ds:{$walletId}:{$type}:" . number_format($amount, 2, '.', '');
 
-        if (Cache::has($key)) {
+        // add() es atómico: de dos envíos simultáneos solo uno la crea (has()+put() dejaba pasar a los dos).
+        if (! Cache::add($key, true, self::DOUBLE_SUBMIT_WINDOW_SECONDS)) {
             Log::warning('[Fraud] Double-submit detectado', [
                 'wallet_id' => $walletId,
                 'amount' => $amount,
@@ -75,8 +76,6 @@ final class WalletFraudService
 
             throw WalletDomainException::duplicateSubmission();
         }
-
-        Cache::put($key, true, self::DOUBLE_SUBMIT_WINDOW_SECONDS);
     }
 
     /**

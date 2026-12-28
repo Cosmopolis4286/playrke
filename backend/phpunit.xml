@@ -21,6 +21,8 @@
         <env name="APP_ENV" value="testing"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
+        <env name="PERF_BADGE_CACHE_SECONDS" value="0"/>
+        <env name="PERF_MEMOIZE_ROLES" value="false"/>
         <!-- Sin cachés de vida corta en las pruebas: cada una comprueba datos recién cambiados. -->
         <env name="STOP_REVEAL_CACHE_SECONDS" value="0"/>
         <env name="STOP_LOBBY_CACHE_SECONDS" value="0"/>

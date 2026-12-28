@@ -10,6 +10,11 @@ use App\Exceptions\Domain\Roles\RoleResolutionException;
  */
 final class RoleUserService
 {
+    /** @var array<int, string> */
+    private array $memo = [];
+
+    private ?int $memoRequestId = null;
+
     public function __construct(
         private readonly RoleUserRepositoryInterface $roleUserRepository,
     ) {
@@ -31,6 +36,22 @@ final class RoleUserService
      *                                 o el rol no define un prefijo
      */
     public function getActiveUserRolePrefix(int $userId) : string
+    {
+        // Se resuelve una vez por petición (la barra lateral, el menú y los controladores lo piden varias veces).
+        if (! config('performance.memoize_roles', true)) {
+            return $this->resolveActiveUserRolePrefix($userId);
+        }
+
+        $request = request();
+        if ($this->memoRequestId !== spl_object_id($request)) {
+            $this->memoRequestId = spl_object_id($request);
+            $this->memo = [];
+        }
+
+        return $this->memo[$userId] ??= $this->resolveActiveUserRolePrefix($userId);
+    }
+
+    private function resolveActiveUserRolePrefix(int $userId) : string
     {
         $role = $this->roleUserRepository
             ->getActiveByUser($userId)

@@ -1,81 +1,82 @@
 <script setup lang="ts" name="BingoConfigForm">
-  import { ref, computed } from 'vue'
-  import RichTextEditor from '@/js/Components/Common/Form/RichTextEditor.vue'
+import { ref, computed } from 'vue'
+import { defineAsyncComponent } from 'vue'
+// Carga diferida: el editor pesa ~115 KB gzip y solo se usa en esta pantalla.
+const RichTextEditor = defineAsyncComponent(() => import('@/js/Components/Common/Form/RichTextEditor.vue'))
 
-  const props = defineProps<{
-    initialRules?: string
-    currentImage?: string | null
-    loadingRules?: boolean
-    loadingImage?: boolean
-  }>()
+const props = defineProps<{
+  initialRules?: string
+  currentImage?: string | null
+  loadingRules?: boolean
+  loadingImage?: boolean
+}>()
 
-  const emit = defineEmits<{
-    (e: 'save-rules', rules: string): void
-    (e: 'save-image', image: File): void
-  }>()
+const emit = defineEmits<{
+  (e: 'save-rules', rules: string): void
+  (e: 'save-image', image: File): void
+}>()
 
-  /* ── Imagen ── */
-  const selectedFile  = ref<File | null>(null)
-  const imagePreview  = ref<string | null>(null)
-  const imageError    = ref<string | null>(null)
+/* ── Imagen ── */
+const selectedFile  = ref<File | null>(null)
+const imagePreview  = ref<string | null>(null)
+const imageError    = ref<string | null>(null)
 
-  function onFileChange(event: Event): void {
-    const file = (event.target as HTMLInputElement).files?.[0] ?? null
-    imageError.value = null
+function onFileChange(event: Event): void {
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null
+  imageError.value = null
 
-    if (!file) {
-      selectedFile.value = null
-      imagePreview.value = null
-      return
-    }
-
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      imageError.value = 'Solo se aceptan imágenes JPEG o PNG.'
-      return
-    }
-
-    if (file.size > 2 * 1024 * 1024) {
-      imageError.value = 'La imagen no puede superar los 2 MB.'
-      return
-    }
-
-    if (imagePreview.value) URL.revokeObjectURL(imagePreview.value)
-
-    selectedFile.value = file
-    imagePreview.value = URL.createObjectURL(file)
+  if (!file) {
+    selectedFile.value = null
+    imagePreview.value = null
+    return
   }
 
-  function submitImage(): void {
-    if (!selectedFile.value) {
-      imageError.value = 'Selecciona una imagen primero.'
-      return
-    }
-    emit('save-image', selectedFile.value)
+  if (!['image/jpeg', 'image/png'].includes(file.type)) {
+    imageError.value = 'Solo se aceptan imágenes JPEG o PNG.'
+    return
   }
 
-  const currentImageSrc = computed(() =>
-    imagePreview.value
-      ?? (props.currentImage ? `/storage/game/bingo/${props.currentImage}` : null)
-  )
-
-  /* ── Reglamento ── */
-  const rules      = ref(props.initialRules ?? '')
-  const rulesText = computed(() => rules.value.replace(/<[^>]*>/g, '').trim())
-  const rulesError = computed<string | null>(() => {
-    if (!rulesText.value) return 'El reglamento es obligatorio.'
-    if (rulesText.value.length < 10) return 'Debe tener al menos 10 caracteres.'
-    return null
-  })
-
-  function submitRules(): void {
-    if (rulesError.value) return
-    emit('save-rules', rules.value)
+  if (file.size > 2 * 1024 * 1024) {
+    imageError.value = 'La imagen no puede superar los 2 MB.'
+    return
   }
+
+  if (imagePreview.value) URL.revokeObjectURL(imagePreview.value)
+
+  selectedFile.value = file
+  imagePreview.value = URL.createObjectURL(file)
+}
+
+function submitImage(): void {
+  if (!selectedFile.value) {
+    imageError.value = 'Selecciona una imagen primero.'
+    return
+  }
+  emit('save-image', selectedFile.value)
+}
+
+const currentImageSrc = computed(() =>
+  imagePreview.value
+  ?? (props.currentImage ? `/storage/game/bingo/${props.currentImage}` : null)
+)
+
+/* ── Reglamento ── */
+const rules      = ref(props.initialRules ?? '')
+const rulesText = computed(() => rules.value.replace(/<[^>]*>/g, '').trim())
+const rulesError = computed<string | null>(() => {
+  if (!rulesText.value) return 'El reglamento es obligatorio.'
+  if (rulesText.value.length < 10) return 'Debe tener al menos 10 caracteres.'
+  return null
+})
+
+function submitRules(): void {
+  if (rulesError.value) return
+  emit('save-rules', rules.value)
+}
 </script>
 
 <template>
   <div class="row g-4">
-
     <!-- ══════════════════════════════════
          SECCIÓN: IMAGEN
     ══════════════════════════════════ -->
@@ -89,7 +90,6 @@
         </div>
 
         <div class="card-body d-flex flex-column gap-3">
-
           <!-- Preview actual o placeholder -->
           <div
             class="bingo-image-preview rounded border d-flex align-items-center justify-content-center overflow-hidden"
@@ -100,7 +100,7 @@
               :src="currentImageSrc"
               alt="Imagen del reglamento"
               class="img-fluid w-100 h-100 object-fit-cover"
-            />
+            >
             <div v-else class="text-center text-muted p-4">
               <i class="fa-regular fa-image fa-3x mb-2 d-block opacity-25" />
               <small>Sin imagen cargada</small>
@@ -119,8 +119,10 @@
               :class="{ 'is-invalid': imageError }"
               accept="image/jpeg,image/png"
               @change="onFileChange"
-            />
-            <div v-if="imageError" class="invalid-feedback">{{ imageError }}</div>
+            >
+            <div v-if="imageError" class="invalid-feedback">
+              {{ imageError }}
+            </div>
             <small v-else class="text-muted">PNG o JPEG · máx. 2 MB</small>
           </div>
 
@@ -129,7 +131,6 @@
             <i class="fa-solid fa-circle-check" />
             <span class="text-truncate">{{ selectedFile.name }}</span>
           </div>
-
         </div>
 
         <div class="card-footer bg-white border-top pt-3 pb-3 d-flex justify-content-end">
@@ -165,7 +166,9 @@
             placeholder="Escribe aquí el reglamento del bingo…"
             @update:model-value="rules = $event"
           />
-          <div v-if="rulesError" class="text-danger small mt-1">{{ rulesError }}</div>
+          <div v-if="rulesError" class="text-danger small mt-1">
+            {{ rulesError }}
+          </div>
         </div>
 
         <div class="card-footer bg-white border-top pt-3 pb-3 d-flex justify-content-between align-items-center">
@@ -185,7 +188,6 @@
         </div>
       </div>
     </div>
-
   </div>
 </template>
 

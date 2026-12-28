@@ -49,6 +49,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot() : void
     {
+        // Aciertos y fallos de caché, muestreados (1 de cada N, sumando N) para no duplicar el tráfico a Redis.
+        $countCache = static function(string $kind, string $key) : void {
+            $sample = (int) config('performance.cache_sample_every', 0);
+            if ($sample > 0 && ! str_starts_with($key, 'cache_stats:') && ! str_starts_with($key, 'search_stats:') && random_int(1, $sample) === 1) {
+                \App\Support\Cache\CacheStats::hit($kind, $sample);
+            }
+        };
+        Event::listen(\Illuminate\Cache\Events\CacheHit::class, fn ($e) => $countCache('hits', (string) $e->key));
+        Event::listen(\Illuminate\Cache\Events\CacheMissed::class, fn ($e) => $countCache('misses', (string) $e->key));
+
         // Búsquedas lentas (consultas con LIKE por encima de search.slow_ms): solo un contador diario para Negocio › Búsquedas;
         // el detalle (SQL sin valores y origen) lo deja QueryMonitor cuando ops.slow_query_ms está activo.
         if (($slowMs = (float) config('search.slow_ms', 0)) > 0) {

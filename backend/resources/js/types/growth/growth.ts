@@ -381,3 +381,18 @@ export interface SearchOverview {
   totals: { slow: number; throttled: number; per_page_clamped: number; filters_dropped: number }
   config: { mode: 'prefijo' | 'contiene'; min_length: number; max_length: number; max_per_page: number; per_minute: number; slow_ms: number }
 }
+
+export interface RedisMemory {
+  used_mb: number
+  max_mb: number | null
+  percent: number | null
+  keys: number | null
+}
+
+export interface PerformanceOverview {
+  generated_at: string
+  by_day: { date: string; hits: number; misses: number; stale_served: number; external_failures: number; hit_rate: number | null }[]
+  totals: { hits: number; misses: number; hit_rate: number | null; stale_served: number; external_failures: number }
+  redis: { default: RedisMemory | null; cache: RedisMemory | null }
+  config: { badge_seconds: number; fail_backoff_seconds: number; sample_every: number; warn_percent: number; separate_cache_instance: boolean }
+}
