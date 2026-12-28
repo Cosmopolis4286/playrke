@@ -130,6 +130,7 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth'])->group(function()
 // (admin, treasurer, commerce, subsidiary, seller, customer, player).
 Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'multiPermission:games.trivia.leaderboard.view'])->group(function() {
     Route::get('/leaderboard', [TriviaReportController::class, 'leaderboard'])->name('leaderboard');
+    Route::get('/skill-ranking', [TriviaReportController::class, 'skillRanking'])->name('skill-ranking');
 });
 
 // Estadísticas globales (incluye total_prizes agregados — dato financiero): solo

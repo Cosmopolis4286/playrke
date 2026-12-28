@@ -32,6 +32,7 @@ class TriviaCachedReportsTest extends TestCase
         Redis::flushall();
         Cache::flush();
         $this->withoutMiddleware([MultiPermissionMiddleware::class, RoleMiddleware::class]);
+        config(['rankings.trivia_min_games' => 1]); // estos tests usan una partida por jugador
     }
 
     #[Test]
@@ -92,7 +93,7 @@ class TriviaCachedReportsTest extends TestCase
     #[Test]
     public function the_leaderboard_is_shared_for_a_while_and_recomputed_when_the_cache_is_off() : void
     {
-        config(['trivia.reports.cache_seconds' => 60]);
+        config(['trivia.reports.cache_seconds' => 60, 'rankings.trivia_all_cache_seconds' => 60]);
         $viewer = User::factory()->create();
         $this->score(User::factory()->create(['username' => 'primero']), 500);
 
@@ -104,7 +105,7 @@ class TriviaCachedReportsTest extends TestCase
         $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 1)->where('generatedAt', $generatedAt));
 
         // …y sin caché se recalcula.
-        config(['trivia.reports.cache_seconds' => 0]);
+        config(['trivia.reports.cache_seconds' => 0, 'rankings.trivia_all_cache_seconds' => 0]);
         $this->actingAs($viewer)->get('/trivia/leaderboard')->assertOk()->assertInertia(fn ($p) => $p->has('players', 2));
     }
 

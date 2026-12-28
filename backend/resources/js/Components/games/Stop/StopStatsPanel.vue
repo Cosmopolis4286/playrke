@@ -6,7 +6,7 @@ import StopPanel from '@js/Components/games/Stop/StopPanel.vue'
 
 const props = defineProps<{ uiLocale: string }>()
 const t = stopText(props.uiLocale)
-const { me, board, meId, minGames, failed, load } = useStopStats()
+const { me, board, minGames, failed, load } = useStopStats()
 
 const pct = (n: number): string => `${Math.round(n * 100)}%`
 const cards = computed(() => me.value
@@ -79,9 +79,9 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="e in board" :key="e.user_id" :class="e.user_id === meId ? 'font-black text-amber-300' : ''">
+          <tr v-for="e in board" :key="e.rank" :class="e.is_me ? 'font-black text-amber-300' : ''">
             <td>{{ e.rank }}</td>
-            <td>{{ e.name }}<span v-if="e.user_id === meId" class="ml-1 text-xs">({{ t('stats.you') }})</span></td>
+            <td>{{ e.name }}<span v-if="e.is_me" class="ml-1 text-xs">({{ t('stats.you') }})</span></td>
             <td class="text-right">
               {{ e.games_won }}
             </td>

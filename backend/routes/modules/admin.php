@@ -9,6 +9,7 @@ use App\Http\Controllers\Growth\DepositFunnelController;
 use App\Http\Controllers\Growth\MarketplaceOutcomesController;
 use App\Http\Controllers\Growth\MissionOutcomesController;
 use App\Http\Controllers\Growth\NotificationDeliveryController;
+use App\Http\Controllers\Growth\RankingOutcomesController;
 use App\Http\Controllers\Growth\ReferralAwardController;
 use App\Http\Controllers\Growth\ReferralConversionController;
 use App\Http\Controllers\Growth\RetentionController;
@@ -625,6 +626,8 @@ Route::middleware('auth')->group(function() {
         Route::get('admin/achievements/overview', [AchievementOutcomesController::class, 'overview'])->name('admin.achievements.overview');
         Route::get('admin/missions-page', [MissionOutcomesController::class, 'page'])->name('admin.missions.page');
         Route::get('admin/missions/overview', [MissionOutcomesController::class, 'overview'])->name('admin.missions.overview');
+        Route::get('admin/rankings-page', [RankingOutcomesController::class, 'page'])->name('admin.rankings.page');
+        Route::get('admin/rankings/overview', [RankingOutcomesController::class, 'overview'])->name('admin.rankings.overview');
         Route::get('admin/xp-page', [XpOutcomesController::class, 'page'])->name('admin.xp.page');
         Route::get('admin/xp/overview', [XpOutcomesController::class, 'overview'])->name('admin.xp.overview');
         Route::get('admin/xp/history', [XpOutcomesController::class, 'history'])->middleware('throttle:60,1')->name('admin.xp.history');

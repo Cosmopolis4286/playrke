@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Games\Trivia\Report;
 
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
 use App\Domains\Games\Trivia\Models\TriviaRoom;
+use App\Domains\Games\Trivia\Models\TriviaSkillRating;
 use App\Http\Controllers\Controller;
 use App\Support\ShortCache;
 use Illuminate\Http\Request;
@@ -35,9 +36,70 @@ final class TriviaReportController extends Controller
         $period = in_array($request->get('period', 'all'), ['week', 'month'], true) ? $request->get('period') : 'all'; // all | month | week
 
         // El ranking recorre todos los puntajes (crece con la historia) y es igual para todos: se comparte un minuto.
-        $data = ShortCache::remember("trivia:leaderboard:{$period}", (int) config('trivia.reports.cache_seconds', 60), fn () => $this->leaderboardData($period));
+        // El periodo «all» recorre todo el histórico: se cachea más tiempo (config/rankings.php).
+        $ttl = $period === 'all' ? (int) config('rankings.trivia_all_cache_seconds', 300) : (int) config('trivia.reports.cache_seconds', 60);
+        $data = ShortCache::remember("trivia:leaderboard:{$period}", $ttl, fn () => $this->leaderboardData($period));
 
         return Inertia::render('Games/Trivia/Leaderboard', ['players' => $data['players'], 'period' => $period, 'globalStats' => $data['globalStats'], 'generatedAt' => $data['generatedAt']]);
+    }
+
+    /**
+     * Ranking de habilidad (Elo): jugadores con el mínimo de partidas, con tier. Solo username, sin ids.
+     * Ruta: GET /trivia/skill-ranking?tier=
+     */
+    public function skillRanking(Request $request) : Response
+    {
+        $tier = $request->query('tier');
+        $tier = is_string($tier) && array_key_exists($tier, TriviaSkillRating::TIERS) ? $tier : null;
+        $min = max(1, (int) config('rankings.skill_min_games', 5));
+        $userId = (string) $request->user()->id;
+
+        $rows = ShortCache::remember('trivia:skill-ranking:' . ($tier ?? 'all'), (int) config('trivia.reports.cache_seconds', 60), function() use ($tier, $min) {
+            $ratings = TriviaSkillRating::query()->where('games_played', '>=', $min)
+                ->when($tier, fn ($q) => $q->where('tier', $tier))
+                ->orderByDesc('rating')->orderByDesc('wins')->orderBy('user_id')
+                ->limit((int) config('rankings.skill_size', 100))->get();
+            $names = DB::table('users')->whereIn('id', $ratings->pluck('user_id'))
+                ->select('id', DB::raw(\App\Domains\Games\Trivia\Services\TriviaPlayerName::sql() . ' as display_name'))->get()->keyBy('id');
+
+            return $ratings->values()->map(fn (TriviaSkillRating $r, int $i) => [
+                'rank' => $i + 1,
+                '_user_id' => (string) $r->user_id,
+                'name' => $names->get($r->user_id)?->display_name ?? \App\Domains\Games\Trivia\Services\TriviaPlayerName::FALLBACK,
+                'rating' => $r->rating,
+                'peak_rating' => $r->peak_rating,
+                'tier' => $r->tier,
+                'tier_label' => $r->tier_label,
+                'tier_color' => $r->tier_color,
+                'games_played' => $r->games_played,
+                // «wins» del rating cuenta podios (top 3), no solo el primer puesto.
+                'podiums' => $r->wins,
+                'win_rate' => $r->win_rate,
+            ])->all();
+        });
+
+        $players = array_map(function(array $row) use ($userId) : array {
+            $row['is_me'] = $row['_user_id'] === $userId;
+            unset($row['_user_id']);
+
+            return $row;
+        }, $rows);
+
+        $mine = TriviaSkillRating::query()->where('user_id', $userId)->first();
+        $me = null;
+        if ($mine) {
+            $ranked = $mine->games_played >= $min;
+            $me = [
+                'rating' => $mine->rating, 'tier' => $mine->tier, 'tier_label' => $mine->tier_label, 'games_played' => $mine->games_played,
+                'rank' => $ranked ? 1 + TriviaSkillRating::query()->where('games_played', '>=', $min)->where(function($q) use ($mine) {
+                    $q->where('rating', '>', $mine->rating)
+                        ->orWhere(fn ($t) => $t->where('rating', $mine->rating)->where('wins', '>', $mine->wins))
+                        ->orWhere(fn ($t) => $t->where('rating', $mine->rating)->where('wins', $mine->wins)->where('user_id', '<', $mine->user_id));
+                })->count() : null,
+            ];
+        }
+
+        return Inertia::render('Games/Trivia/SkillRanking', ['players' => $players, 'tier' => $tier, 'me' => $me, 'minGames' => $min]);
     }
 
     /**
@@ -78,7 +140,12 @@ final class TriviaReportController extends Controller
 
         $scores = $scoresQuery
             ->groupBy('player_id')
+            // «all» exige un mínimo de partidas (una racha afortunada no desplaza a quien juega mucho).
+            ->when($period === 'all', fn ($q) => $q->havingRaw('COUNT(*) >= ?', [max(1, (int) config('rankings.trivia_min_games', 3))]))
+            // Desempate determinista: mismo puntaje → más victorias → id.
             ->orderByDesc('total_score')
+            ->orderByRaw('SUM(CASE WHEN is_winner THEN 1 ELSE 0 END) DESC')
+            ->orderBy('player_id')
             ->limit(100)
             ->get();
 
@@ -132,7 +199,6 @@ final class TriviaReportController extends Controller
 
             return [
                 'rank' => $index + 1,
-                'player_id' => $row->player_id,
                 'name' => ($user?->display_name ?: null) ?? \App\Domains\Games\Trivia\Services\TriviaPlayerName::FALLBACK,
                 'games_played' => (int) $row->games_played,
                 'total_score' => (int) $row->total_score,

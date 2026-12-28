@@ -32,6 +32,7 @@ export const triviaRoutes = {
   roomLobby: '/trivia/room/{code}/lobby',
   stats: '/trivia/stats',
   leaderboard: '/trivia/leaderboard',
+  skillRanking: '/trivia/skill-ranking',
   gamesIndex: '/trivia/games',
   gamesShow: '/trivia/games/{id}',
   play: '/trivia/play/{gameId}',

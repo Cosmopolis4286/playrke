@@ -11,21 +11,20 @@ describe('useStopStats', () => {
   beforeEach(() => stats.mockReset())
 
   it('carga mis estadísticas, el ranking y el mínimo de partidas', async () => {
-    stats.mockResolvedValue({ ok: true, status: 200, data: { success: true, me, leaderboard: [{ rank: 1, user_id: '9', name: 'ana', games_played: 5, games_won: 4, total_points: 900 }], me_id: '7', min_games: 3 } })
+    stats.mockResolvedValue({ ok: true, status: 200, data: { success: true, me, leaderboard: [{ rank: 1, is_me: false, name: 'ana', games_played: 5, games_won: 4, total_points: 900 }], min_games: 3 } })
     const s = useStopStats()
 
     await s.load()
 
     expect(s.me.value?.rank).toBe(3)
     expect(s.board.value).toHaveLength(1)
-    expect(s.meId.value).toBe('7')
     expect(s.minGames.value).toBe(3)
     expect(s.failed.value).toBe(false)
     expect(s.loading.value).toBe(false)
   })
 
   it('un fallo de red marca failed sin lanzar y conserva lo ya cargado', async () => {
-    stats.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, me, leaderboard: [], me_id: '7', min_games: 3 } })
+    stats.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true, me, leaderboard: [], min_games: 3 } })
     const s = useStopStats()
     await s.load()
 

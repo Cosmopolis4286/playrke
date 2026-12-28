@@ -577,6 +577,12 @@ class SidebarMenuService
                     'route' => 'admin.acquisition',
                     'permission' => 'payments.manage',
                 ],
+                'ranking_outcomes' => [
+                    'title' => 'Rankings',
+                    'group' => 'Negocio',
+                    'route' => 'admin.rankings.page',
+                    'permission' => 'users.view',
+                ],
                 'xp_outcomes' => [
                     'title' => 'Niveles y XP',
                     'group' => 'Negocio',
