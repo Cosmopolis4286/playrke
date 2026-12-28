@@ -295,3 +295,25 @@ export interface AchievementOutcomes {
   achievements: AchievementOutcomeRow[]
   by_day: { day: string; unlocked: number }[]
 }
+
+export interface MissionOutcomeRow {
+  code: string
+  name: string
+  requirement_type: string
+  target: number
+  xp_reward: number
+  is_active: boolean
+  started: number
+  completed: number
+  completion_pct: number | null
+  players: number
+  avg_minutes_to_complete: number | null
+  xp_granted: number
+}
+
+export interface MissionOutcomes {
+  range: { from: string; to: string }
+  totals: { completed: number; xp_granted: number; players: number }
+  missions: MissionOutcomeRow[]
+  by_day: { day: string; started: number; completed: number }[]
+}
