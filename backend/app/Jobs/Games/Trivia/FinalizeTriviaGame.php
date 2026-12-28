@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs\Games\Trivia;
 
 use App\Domains\Games\Trivia\Services\SkillRatingService;
+use App\Domains\Games\Trivia\Services\TriviaIntegrityService;
 use App\Models\GameParticipation;
 use App\Models\User;
 use App\Services\Games\GameCompletionService;
@@ -57,6 +58,9 @@ class FinalizeTriviaGame implements ShouldQueue
         }
 
         $this->reportParticipation($ranks, $completion, $levels);
+
+        // Indicios para revisión humana; nunca falla el cierre (el servicio atrapa sus errores).
+        app(TriviaIntegrityService::class)->analyze($this->gameId);
     }
 
     /** @return list<array{playerId: string, position: int, correctAnswers: int, totalQuestions: int, avgTimeMs: float}> */
