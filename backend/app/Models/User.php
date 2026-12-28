@@ -372,12 +372,22 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getOrCreateLevel() : UserLevel
     {
-        return $this->userLevel ?? $this->userLevel()->create([
+        if ($this->userLevel) {
+            return $this->userLevel;
+        }
+
+        // firstOrCreate + setRelation: antes la fila recién creada no quedaba en la relación, así que el
+        // siguiente grant de XP sobre la MISMA instancia creaba otra fila (user_levels no tenía índice
+        // único) y ese XP se perdía o quedaba repartido entre filas duplicadas.
+        $level = UserLevel::firstOrCreate(['user_id' => $this->id], [
             'current_level' => 1,
             'current_xp' => 0,
             'total_xp' => 0,
             'xp_to_next_level' => 1000,
         ]);
+        $this->setRelation('userLevel', $level);
+
+        return $level;
     }
 
     /**

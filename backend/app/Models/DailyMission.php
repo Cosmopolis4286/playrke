@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Catálogo de misiones diarias — ver DailyMissionService para la lógica de
@@ -21,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class DailyMission extends Model
 {
     use \App\Traits\SnowflakeId;
+
+    public const CACHE_KEY = 'daily-missions:active-definitions';
 
     public const REQUIREMENT_GAMES_PLAYED = 'games_played';
     public const REQUIREMENT_GAMES_WON = 'games_won';
@@ -49,6 +53,20 @@ class DailyMission extends Model
     protected $primaryKey = 'id';
 
     protected $table = 'daily_missions';
+
+    /** Misiones activas ordenadas, cacheadas 10 min: se leían en cada fin de partida y en cada carga de página. */
+    public static function activeCached() : Collection
+    {
+        return Cache::remember(self::CACHE_KEY, 600, fn () => static::active()->orderBy('sort_order')->get());
+    }
+
+    protected static function booted() : void
+    {
+        // El catálogo se cachea: cualquier cambio (target, XP, activar/desactivar) lo invalida.
+        $forget = static fn () => Cache::forget(self::CACHE_KEY);
+        static::saved($forget);
+        static::deleted($forget);
+    }
 
     public function progress() : HasMany
     {

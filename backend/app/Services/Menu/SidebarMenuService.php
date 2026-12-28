@@ -577,6 +577,12 @@ class SidebarMenuService
                     'route' => 'admin.acquisition',
                     'permission' => 'payments.manage',
                 ],
+                'mission_outcomes' => [
+                    'title' => 'Misiones diarias',
+                    'group' => 'Negocio',
+                    'route' => 'admin.missions.page',
+                    'permission' => 'users.view',
+                ],
                 'achievement_outcomes' => [
                     'title' => 'Logros',
                     'group' => 'Negocio',

@@ -1,23 +1,32 @@
 <template>
   <div class="missions-layout">
-
     <div v-if="loading" class="missions-loading">
-      <i class="fas fa-spinner fa-spin"></i> Cargando misiones...
+      <i class="fas fa-spinner fa-spin" /> Cargando misiones...
     </div>
 
     <div v-else-if="missions.length" class="mission-list">
-      <div v-for="m in missions" :key="m.code" class="mission-card" :class="{ 'mission-card--completed': m.completed }">
+      <p class="mission-reset">
+        <i class="fas fa-clock" /> Se reinician en {{ resetIn }} (a las {{ resetLocalTime }} de tu hora local)
+      </p>
+      <div
+        v-for="m in missions"
+        :key="m.code"
+        class="mission-card"
+        :class="{ 'mission-card--completed': m.completed }"
+      >
         <div class="mission-card__icon">
-          <i class="fas" :class="m.completed ? 'fa-check' : 'fa-bullseye'"></i>
+          <i class="fas" :class="m.completed ? 'fa-check' : 'fa-bullseye'" />
         </div>
         <div class="mission-card__body">
           <div class="mission-card__header">
             <span class="mission-card__name">{{ m.name }}</span>
             <span class="mission-card__xp">+{{ m.xp_reward }} XP</span>
           </div>
-          <p v-if="m.description" class="mission-card__desc">{{ m.description }}</p>
+          <p v-if="m.description" class="mission-card__desc">
+            {{ m.description }}
+          </p>
           <div class="mission-card__progress-bar">
-            <div class="mission-card__progress-fill" :style="{ width: Math.min(100, (m.progress / m.target) * 100) + '%' }"></div>
+            <div class="mission-card__progress-fill" :style="{ width: Math.min(100, (m.progress / m.target) * 100) + '%' }" />
           </div>
           <span class="mission-card__progress-label">{{ m.progress }} / {{ m.target }}</span>
         </div>
@@ -25,24 +34,43 @@
     </div>
 
     <div v-else class="empty-state">
-      <div class="empty-icon"><i class="fas fa-bullseye"></i></div>
+      <div class="empty-icon">
+        <i class="fas fa-bullseye" />
+      </div>
       <p>Sin misiones activas hoy</p>
       <small>Vuelve mañana para nuevas misiones</small>
     </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { ProfileDailyMission } from '@js/composables/useProfile'
 
 defineProps<{
-    missions: ProfileDailyMission[]
-    loading?: boolean
+  missions: ProfileDailyMission[]
+  loading?: boolean
 }>()
+
+// El día de misiones cambia a las 00:00 UTC (no a medianoche local): se muestra cuánto falta y a qué hora local cae.
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => { timer = setInterval(() => { now.value = Date.now() }, 30000) })
+onBeforeUnmount(() => { if (timer) clearInterval(timer) })
+
+const nextReset = computed(() => {
+  const d = new Date(now.value)
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)
+})
+const resetIn = computed(() => {
+  const mins = Math.max(0, Math.floor((nextReset.value - now.value) / 60000))
+  return `${Math.floor(mins / 60)} h ${mins % 60} min`
+})
+const resetLocalTime = computed(() => new Date(nextReset.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
 </script>
 
 <style scoped>
+.mission-reset { margin: 0; font-size: 0.8rem; color: var(--ds-text-2); }
 .missions-layout { display: flex; flex-direction: column; gap: 0.75rem; }
 
 .missions-loading { display: flex; align-items: center; gap: 0.5rem; padding: 1.5rem 0; color: var(--ds-text-2); font-size: 0.88rem; }
