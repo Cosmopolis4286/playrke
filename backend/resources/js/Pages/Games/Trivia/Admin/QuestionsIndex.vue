@@ -33,6 +33,8 @@ interface Pagination {
 const props = defineProps<{
   questions: Pagination
   stats: { total: number; active: number; easy: number; medium: number; hard: number }
+  /** Preguntas con reportes de jugadores sin revisar. */
+  openReports?: number
   categories: string[]
   filters: { search?: string; category?: string; difficulty?: string; active?: string }
   roomId: string
@@ -163,12 +165,20 @@ const statsCards = computed(() => [
             Gestiona el banco global de preguntas de trivia
           </p>
         </div>
-        <Link
-          :href="getRoute('questionsCreate', { roomId })"
-          class="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-xs font-semibold uppercase tracking-widest rounded-md hover:bg-blue-700 transition"
-        >
-          + Nueva Pregunta
-        </Link>
+        <div class="flex items-center gap-2">
+          <Link
+            :href="getRoute('questionReports')"
+            class="inline-flex items-center px-4 py-2 border border-amber-500 text-amber-600 text-xs font-semibold uppercase tracking-widest rounded-md hover:bg-amber-500/10 transition"
+          >
+            ⚑ Reportes{{ openReports ? ` (${openReports})` : '' }}
+          </Link>
+          <Link
+            :href="getRoute('questionsCreate', { roomId })"
+            class="inline-flex items-center px-4 py-2 bg-blue-600 text-white text-xs font-semibold uppercase tracking-widest rounded-md hover:bg-blue-700 transition"
+          >
+            + Nueva Pregunta
+          </Link>
+        </div>
       </div>
 
       <!-- Stats -->

@@ -24,6 +24,8 @@ export const triviaRoutes = {
   questionsUpdate: '/trivia-questions/room/{roomId}/{questionId}',
   questionsDestroy: '/trivia-questions/room/{roomId}/{questionId}',
   questionsImport: '/trivia-questions/room/{roomId}/import',
+  questionReports: '/trivia-questions/reports',
+  questionReportResolve: '/trivia-questions/reports/{questionId}/resolve',
   questionsToggleActive: '/trivia-questions/room/{roomId}/{questionId}/toggle-active',
 
   // ── Usuario: páginas de juego ────────────────────────

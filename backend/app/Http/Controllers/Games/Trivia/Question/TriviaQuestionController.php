@@ -216,6 +216,7 @@ final class TriviaQuestionController extends Controller
         return Inertia::render('Games/Trivia/Admin/QuestionsIndex', [
             'questions' => $questions,
             'stats' => $stats,
+            'openReports' => (int) DB::connection('pgsql_trivia')->table('trivia_question_reports')->whereNull('resolved_at')->distinct()->count('question_id'),
             'categories' => $categories,
             'filters' => request()->only(['search', 'category', 'difficulty', 'active']),
             'roomId' => $roomId,

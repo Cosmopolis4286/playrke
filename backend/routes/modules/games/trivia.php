@@ -20,6 +20,7 @@ use App\Http\Controllers\Games\Trivia\Game\TriviaPracticeController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaQuestionReportController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaStartController;
 use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionController;
+use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionReportReviewController;
 use App\Http\Controllers\Games\Trivia\Report\TriviaMetricsController;
 use App\Http\Controllers\Games\Trivia\Report\TriviaReportController;
 use App\Http\Controllers\Games\Trivia\Room\TriviaPrizeDisputeController;
@@ -52,6 +53,10 @@ Route::prefix('trivia-rooms')->name('trivia-rooms-admin.')->middleware(['auth', 
 // roomId="all" → banco completo; roomId={id} → filtro futuro por sala
 // ====================================
 Route::prefix('trivia-questions')->name('trivia-questions.')->middleware(['auth', 'role:admin,superadmin'])->group(function() {
+    // Reportes de jugadores sobre preguntas del banco (revisión humana).
+    Route::get('/reports', [TriviaQuestionReportReviewController::class, 'index'])->name('reports');
+    Route::post('/reports/{questionId}/resolve', [TriviaQuestionReportReviewController::class, 'resolve'])->name('reports.resolve');
+
     Route::get('/room/{roomId}', [TriviaQuestionController::class, 'index'])->name('index');
     Route::get('/room/{roomId}/create', [TriviaQuestionController::class, 'create'])->name('create');
     Route::post('/room/{roomId}', [TriviaQuestionController::class, 'store'])->name('store');
