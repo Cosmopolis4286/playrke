@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Games\Trivia\Question;
 
 use App\Domains\Games\Trivia\Models\TriviaQuestion;
+use App\Domains\Games\Trivia\Services\TriviaQuestionValidator;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -109,9 +110,32 @@ final class TriviaQuestionController extends Controller
             'questions.*.explanation' => 'nullable|string|max:2000',
         ]);
 
+        // Todo o nada, con el número de fila de cada problema: una pregunta injugable no entra al banco.
+        $errors = [];
+        $batch = [];
+        $toImport = [];
+        $skipped = 0;
+        foreach ($request->questions as $i => $data) {
+            $row = $i + 1;
+            foreach (TriviaQuestionValidator::problems($data['options'], (int) $data['correct_option_index']) as $problem) {
+                $errors["questions.{$i}"][] = "Fila {$row}: {$problem}";
+            }
+            $key = TriviaQuestionValidator::normalize($data['question_text']);
+            if (isset($batch[$key]) || TriviaQuestionValidator::textExists($data['question_text'])) {
+                $skipped++; // ya está en el banco (o repetida en este mismo archivo)
+
+                continue;
+            }
+            $batch[$key] = true;
+            $toImport[] = $data;
+        }
+        if ($errors !== []) {
+            return back()->withErrors(['questions' => array_merge(...array_values($errors))])->withInput();
+        }
+
         try {
-            DB::connection('pgsql_trivia')->transaction(function() use ($request) {
-                foreach ($request->questions as $data) {
+            DB::connection('pgsql_trivia')->transaction(function() use ($toImport) {
+                foreach ($toImport as $data) {
                     TriviaQuestion::create([
                         'question_text' => $data['question_text'],
                         'options' => array_values($data['options']),
@@ -128,7 +152,7 @@ final class TriviaQuestionController extends Controller
 
             return redirect()
                 ->route('trivia-questions.index', $roomId)
-                ->with('flash', ['type' => 'success', 'message' => count($request->questions) . ' preguntas importadas correctamente.']);
+                ->with('flash', ['type' => 'success', 'message' => count($toImport) . ' preguntas importadas correctamente.' . ($skipped > 0 ? " Se omitieron {$skipped} repetidas." : '')]);
         } catch (Throwable $e) {
             Log::error('Error al importar preguntas de trivia.', [
                 'error' => $e->getMessage(),
@@ -213,11 +237,8 @@ final class TriviaQuestionController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        // Validar que correct_option_index esté dentro del rango de opciones
-        if ($validated['correct_option_index'] >= count($validated['options'])) {
-            return back()->withErrors([
-                'correct_option_index' => 'El índice de respuesta correcta excede el número de opciones.',
-            ])->withInput();
+        if ($errors = $this->integrityErrors($validated)) {
+            return back()->withErrors($errors)->withInput();
         }
 
         try {
@@ -286,10 +307,8 @@ final class TriviaQuestionController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        if ($validated['correct_option_index'] >= count($validated['options'])) {
-            return back()->withErrors([
-                'correct_option_index' => 'El índice de respuesta correcta excede el número de opciones.',
-            ])->withInput();
+        if ($errors = $this->integrityErrors($validated, (string) $question->id)) {
+            return back()->withErrors($errors)->withInput();
         }
 
         try {
@@ -320,5 +339,25 @@ final class TriviaQuestionController extends Controller
                 ->withInput()
                 ->with('flash', ['type' => 'error', 'message' => 'Error al actualizar la pregunta.']);
         }
+    }
+
+    /**
+     * Reglas de integridad al crear o editar una pregunta (índice, opciones repetidas, texto duplicado).
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return array<string, string>
+     */
+    private function integrityErrors(array $data, ?string $ignoreId = null) : array
+    {
+        $errors = [];
+        if ($problems = TriviaQuestionValidator::problems($data['options'], (int) $data['correct_option_index'])) {
+            $errors['options'] = $problems[0];
+        }
+        if (TriviaQuestionValidator::textExists($data['question_text'], $ignoreId)) {
+            $errors['question_text'] = 'Ya existe una pregunta con ese texto en el banco.';
+        }
+
+        return $errors;
     }
 }
