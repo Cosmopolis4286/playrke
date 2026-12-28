@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Ranking de habilidad (Elo) de Trivia: solo username, puesto propio resaltado. */
 import { Head, router } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -51,6 +53,7 @@ function changeTier(key: string): void {
 
   <div class="py-6">
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', 'Ranking de habilidad')" />
       <div>
         <h1 class="text-2xl font-bold">
           Ranking de habilidad

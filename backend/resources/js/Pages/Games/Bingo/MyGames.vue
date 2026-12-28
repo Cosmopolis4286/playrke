@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import type { MyGamesPageProps } from '@/js/types/games/bingo/history/my-games'
 import { useMyGamesHistory } from '@js/composables/games/bingo/history/useMyGamesHistory'
 import { useMyGamesDetail } from '@js/composables/games/bingo/history/useMyGamesDetail'
@@ -12,26 +14,29 @@ const {
   history, meta, loading,
   columns, tableFilters,
   fetchHistory, onFilter,
-  totalGames, wonOnPage, totalCards,
+  totalGames, wonOnPage, totalCards
 } = useMyGamesHistory(props.history, props.pagination)
 
 const {
   showDetail, detailLoading, detail, activeCardTab,
   displayCards, cardIndex, activeCard,
-  prevCard, nextCard, openDetail,
+  prevCard, nextCard, openDetail
 } = useMyGamesDetail()
 </script>
 
 <template>
   <div class="mg-page p-3">
+    <Breadcrumb class="mb-2" :items="crumbs('Bingo', { label: 'Salas de juego', route: '/bingo/game-rooms' }, 'Mis partidas')" />
 
     <!-- Cabecera -->
     <div class="d-flex align-items-center gap-2 mb-3">
       <a href="/bingo/game-rooms" class="btn btn-sm btn-outline-secondary">
-        <i class="fas fa-arrow-left me-1"></i>Salas
+        <i class="fas fa-arrow-left me-1" />Salas
       </a>
       <div>
-        <h5 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>{{ title }}</h5>
+        <h5 class="mb-0 fw-bold">
+          <i class="fas fa-history me-2 text-primary" />{{ title }}
+        </h5>
         <small class="text-muted">Historial completo de tus partidas de Bingo</small>
       </div>
     </div>
@@ -63,7 +68,6 @@ const {
       @prev="prevCard"
       @next="nextCard"
     />
-
   </div>
 </template>
 

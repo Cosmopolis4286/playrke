@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { ref, computed } from 'vue'
 import { Head, Link, router } from '@inertiajs/vue3'
 import debounce from 'lodash/debounce'
@@ -82,7 +84,7 @@ const bulkToggleActive = () => {
   selectedQuestions.value.forEach(q => {
     router.patch(getRoute('questionsToggleActive', { roomId: props.roomId, questionId: q.id }), {}, {
       preserveScroll: true,
-      onError: () => showToast('No se pudo actualizar una de las preguntas.', 'error'),
+      onError: () => showToast('No se pudo actualizar una de las preguntas.', 'error')
     })
   })
   showToast(`Estado actualizado en ${count} pregunta(s).`, 'success')
@@ -97,13 +99,13 @@ const bulkDelete = async () => {
     title: 'Eliminar preguntas',
     text: `¿Eliminar ${count} pregunta(s)? ${names}. Esta acción no se puede deshacer.`,
     icon: 'warning',
-    confirmButtonText: 'Sí, eliminar',
+    confirmButtonText: 'Sí, eliminar'
   })
   if (!confirmed) return
 
   selectedQuestions.value.forEach(q => {
     router.delete(getRoute('questionsDestroy', { roomId: props.roomId, questionId: q.id }), {
-      onError: () => showToast('No se pudo eliminar una de las preguntas.', 'error'),
+      onError: () => showToast('No se pudo eliminar una de las preguntas.', 'error')
     })
   })
   showToast(`${count} pregunta(s) eliminada(s).`, 'success')
@@ -118,34 +120,19 @@ const applyFilters = debounce(() => {
   )
 }, 300)
 
-async function confirmDelete(q: Question) {
-  const confirmed = await showToastConfirmAction({
-    title: 'Eliminar pregunta',
-    text: `¿Eliminar la pregunta "${q.question_text.slice(0, 80)}..."? Esta acción no se puede deshacer.`,
-    icon: 'warning',
-    confirmButtonText: 'Sí, eliminar',
-  })
-  if (!confirmed) return
-
-  router.delete(getRoute('questionsDestroy', { roomId: props.roomId, questionId: q.id }), {
-    onSuccess: () => showToast('Pregunta eliminada.', 'success'),
-    onError:   () => showToast('No se pudo eliminar la pregunta.', 'error'),
-  })
-}
-
 function toggleActive(q: Question) {
   router.patch(getRoute('questionsToggleActive', { roomId: props.roomId, questionId: q.id }), {}, {
     preserveScroll: true,
     onSuccess: () => showToast(q.is_active ? 'Pregunta desactivada.' : 'Pregunta activada.', 'success'),
-    onError:   () => showToast('No se pudo actualizar la pregunta.', 'error'),
+    onError: () => showToast('No se pudo actualizar la pregunta.', 'error')
   })
 }
 
 const difficultyLabel = (d: string) => ({ easy: 'Fácil', medium: 'Media', hard: 'Difícil' }[d] ?? d)
 const difficultyColor = (d: string) => ({
-  easy:   'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  easy: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
   medium: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  hard:   'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  hard: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
 }[d] ?? 'bg-gray-100 text-gray-700')
 
 const statsCards = computed(() => [
@@ -153,12 +140,9 @@ const statsCards = computed(() => [
   { label: 'Activas', value: props.stats.active, icon: '✅', color: 'green'  },
   { label: 'Fácil',   value: props.stats.easy,   icon: '🟢', color: 'green'  },
   { label: 'Media',   value: props.stats.medium, icon: '🟡', color: 'yellow' },
-  { label: 'Difícil', value: props.stats.hard,   icon: '🔴', color: 'red'    },
+  { label: 'Difícil', value: props.stats.hard,   icon: '🔴', color: 'red'    }
 ])
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' })
-}
 </script>
 
 <template>
@@ -166,11 +150,14 @@ function formatDate(d: string) {
 
   <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', 'Banco de preguntas')" />
 
       <!-- Header -->
       <div class="flex items-center justify-between mb-6">
         <div>
-          <h1 class="text-2xl font-bold qi-text">📚 Banco de Preguntas</h1>
+          <h1 class="text-2xl font-bold qi-text">
+            📚 Banco de Preguntas
+          </h1>
           <p class="text-sm qi-text-muted mt-1">
             Gestiona el banco global de preguntas de trivia
           </p>
@@ -192,8 +179,12 @@ function formatDate(d: string) {
         >
           <span class="text-2xl">{{ s.icon }}</span>
           <div>
-            <p class="text-xs qi-text-muted uppercase">{{ s.label }}</p>
-            <p class="text-xl font-bold qi-text">{{ s.value }}</p>
+            <p class="text-xs qi-text-muted uppercase">
+              {{ s.label }}
+            </p>
+            <p class="text-xl font-bold qi-text">
+              {{ s.value }}
+            </p>
           </div>
         </div>
       </div>
@@ -208,15 +199,19 @@ function formatDate(d: string) {
             placeholder="Buscar pregunta..."
             class="qi-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @input="applyFilters"
-          />
+          >
           <!-- Categoría -->
           <select
             v-model="category"
             class="qi-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
           >
-            <option value="">Todas las categorías</option>
-            <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+            <option value="">
+              Todas las categorías
+            </option>
+            <option v-for="c in categories" :key="c" :value="c">
+              {{ c }}
+            </option>
           </select>
           <!-- Dificultad -->
           <select
@@ -224,10 +219,18 @@ function formatDate(d: string) {
             class="qi-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
           >
-            <option value="">Todas las dificultades</option>
-            <option value="easy">Fácil</option>
-            <option value="medium">Media</option>
-            <option value="hard">Difícil</option>
+            <option value="">
+              Todas las dificultades
+            </option>
+            <option value="easy">
+              Fácil
+            </option>
+            <option value="medium">
+              Media
+            </option>
+            <option value="hard">
+              Difícil
+            </option>
           </select>
           <!-- Activa/Inactiva -->
           <select
@@ -235,9 +238,15 @@ function formatDate(d: string) {
             class="qi-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
           >
-            <option value="">Todas</option>
-            <option value="1">Activas</option>
-            <option value="0">Inactivas</option>
+            <option value="">
+              Todas
+            </option>
+            <option value="1">
+              Activas
+            </option>
+            <option value="0">
+              Inactivas
+            </option>
           </select>
         </div>
       </div>
@@ -251,8 +260,8 @@ function formatDate(d: string) {
                 {{ selectedCount }} pregunta(s) seleccionada(s)
               </span>
               <button
-                @click="clearSelection"
                 class="text-xs qi-text-muted hover:opacity-80 underline"
+                @click="clearSelection"
               >
                 Limpiar
               </button>
@@ -260,20 +269,20 @@ function formatDate(d: string) {
             <div class="flex items-center gap-2">
               <button
                 v-if="selectedCount === 1"
-                @click="bulkEdit"
                 class="px-3 py-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
+                @click="bulkEdit"
               >
                 Editar
               </button>
               <button
-                @click="bulkToggleActive"
                 class="px-3 py-1.5 text-sm font-medium text-yellow-600 hover:text-yellow-800 dark:text-yellow-400 dark:hover:text-yellow-300"
+                @click="bulkToggleActive"
               >
                 Activar/Desactivar
               </button>
               <button
-                @click="bulkDelete"
                 class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-md transition-colors"
+                @click="bulkDelete"
               >
                 Eliminar {{ selectedCount > 1 ? `(${selectedCount})` : '' }}
               </button>
@@ -291,16 +300,28 @@ function formatDate(d: string) {
                 <input
                   type="checkbox"
                   :checked="selectedCount === questions.data.length && questions.data.length > 0"
-                  @change="toggleSelectAll"
                   class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                />
+                  @change="toggleSelectAll"
+                >
               </th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Pregunta</th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Opciones</th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Dificultad</th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Pts / Seg</th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Usos</th>
-              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">Estado</th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Pregunta
+              </th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Opciones
+              </th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Dificultad
+              </th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Pts / Seg
+              </th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Usos
+              </th>
+              <th class="px-4 py-3 text-left text-xs font-medium qi-text-secondary uppercase">
+                Estado
+              </th>
             </tr>
           </thead>
           <tbody class="qi-divide-y">
@@ -321,9 +342,9 @@ function formatDate(d: string) {
                 <input
                   type="checkbox"
                   :checked="selectedRows.has(q.id)"
-                  @change="toggleSelectRow(q.id)"
                   class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                />
+                  @change="toggleSelectRow(q.id)"
+                >
               </td>
               <!-- Pregunta -->
               <td class="px-4 py-4 max-w-xs">
@@ -363,13 +384,13 @@ function formatDate(d: string) {
               <!-- Estado -->
               <td class="px-4 py-4 whitespace-nowrap" @click.stop>
                 <button
-                  @click="toggleActive(q)"
                   :class="[
                     'px-2 py-0.5 rounded-full text-xs font-medium transition',
                     q.is_active
                       ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 hover:bg-green-200'
                       : 'qi-inactive-badge'
                   ]"
+                  @click="toggleActive(q)"
                 >
                   {{ q.is_active ? 'Activa' : 'Inactiva' }}
                 </button>
@@ -378,7 +399,9 @@ function formatDate(d: string) {
 
             <tr v-if="questions.data.length === 0">
               <td colspan="7" class="px-6 py-12 text-center qi-text-muted">
-                <div class="text-4xl mb-2">📭</div>
+                <div class="text-4xl mb-2">
+                  📭
+                </div>
                 <p>No se encontraron preguntas</p>
                 <Link
                   :href="getRoute('questionsCreate', { roomId })"
@@ -407,18 +430,19 @@ function formatDate(d: string) {
                     ? 'bg-indigo-600 text-white'
                     : 'qi-page-link border'
                 ]"
-                v-html="link.label"
-              />
+              >
+                <span v-html="link.label" />
+              </Link>
               <span
                 v-else
                 class="px-3 py-1 rounded text-sm qi-text-muted cursor-not-allowed"
-                v-html="link.label"
-              />
+              >
+                <span v-html="link.label" />
+              </span>
             </template>
           </div>
         </div>
       </div>
-
     </div>
   </div>
 </template>

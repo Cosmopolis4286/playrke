@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Notificaciones: enviadas, leídas y tiempo hasta la lectura, por tipo. */
 import { computed, onMounted, ref } from 'vue'
 import { useNotificationStats } from '@js/composables/growth/useNotificationStats'
@@ -20,9 +22,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Notificaciones
-    </h4>
+    <PageHeader
+      icon="fa-bell"
+      title="Notificaciones"
+      :breadcrumb-items="crumbs('Crecimiento', 'Notificaciones')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

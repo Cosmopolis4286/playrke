@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Conversión de referidos: registrados con código → correo verificado → depósito → XP, por referente. */
 import { computed, onMounted, ref } from 'vue'
 import Swal from 'sweetalert2'
@@ -40,9 +42,11 @@ onMounted(() => { reload(); awards.load(true) })
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Referidos
-    </h4>
+    <PageHeader
+      icon="fa-user-plus"
+      title="Referidos"
+      :breadcrumb-items="crumbs('Crecimiento', 'Referidos')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

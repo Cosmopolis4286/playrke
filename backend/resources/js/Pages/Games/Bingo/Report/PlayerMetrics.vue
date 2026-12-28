@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /**
  * Reporte global (administración): valor de los jugadores (LTV) y ventas
  * perdidas por compras rechazadas, con rango de fechas.
@@ -51,6 +53,7 @@ onMounted(load)
 
 <template>
   <div>
+    <Breadcrumb class="mb-2" :items="crumbs('Bingo', 'Reportes', 'Métricas de jugadores')" />
     <div class="card mb-3">
       <div class="card-body d-flex flex-wrap align-items-end" style="gap: 12px">
         <div>

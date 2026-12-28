@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Rankings: jugadores clasificados por ranking, distribución de habilidad, partidas aplicadas por día y caché. */
 import { onMounted } from 'vue'
 import { useRankingOutcomes } from '@js/composables/growth/useRankingOutcomes'
@@ -11,9 +13,11 @@ onMounted(load)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Rankings
-    </h4>
+    <PageHeader
+      icon="fa-ranking-star"
+      title="Rankings"
+      :breadcrumb-items="crumbs('Crecimiento', 'Rankings')"
+    />
 
     <div v-if="loading" class="text-muted">
       Cargando…

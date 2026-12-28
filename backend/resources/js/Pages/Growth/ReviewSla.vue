@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** SLA de revisiones manuales: cuánto tardan KYC, depósitos y retiros, y por qué se rechaza el KYC. */
 import { computed, onMounted, ref } from 'vue'
 import { useReviewSla } from '@js/composables/growth/useReviewSla'
@@ -20,9 +22,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      SLA de revisiones
-    </h4>
+    <PageHeader
+      icon="fa-stopwatch"
+      title="SLA de revisiones"
+      :breadcrumb-items="crumbs('Crecimiento', 'SLA de revisiones')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

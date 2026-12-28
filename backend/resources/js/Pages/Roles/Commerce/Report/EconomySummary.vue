@@ -1,5 +1,7 @@
 <script setup lang="ts">
-  /**
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
+/**
    * Reporte financiero consolidado de la red propia de un Commerce — ventas
    * y comisión real (no la tasa configurada, el monto generado) por moneda
    * y por vendedor, en cualquier rango de fechas. Antes solo existía el
@@ -7,84 +9,85 @@
    * (solo lo que el propio commerce vendía con su cuenta, sin su red de
    * vendedores/agencias — ver Commerce::networkUserIds()).
    */
-  import { ref, computed } from 'vue'
-  import backendClient from '@js/plugins/axios'
+import { ref, computed } from 'vue'
+import backendClient from '@js/plugins/axios'
 
-  import DashboardSection         from '@/js/Components/Common/Dashboard/DashboardSection.vue'
-  import DashboardStatCard        from '@/js/Components/Common/Dashboard/DashboardStatCard.vue'
-  import DashboardSellerSalesList from '@/js/Components/Common/Dashboard/DashboardSellerSalesList.vue'
-  import DashboardEmptyState      from '@/js/Components/Common/Dashboard/DashboardEmptyState.vue'
+import DashboardSection         from '@/js/Components/Common/Dashboard/DashboardSection.vue'
+import DashboardStatCard        from '@/js/Components/Common/Dashboard/DashboardStatCard.vue'
+import DashboardSellerSalesList from '@/js/Components/Common/Dashboard/DashboardSellerSalesList.vue'
+import DashboardEmptyState      from '@/js/Components/Common/Dashboard/DashboardEmptyState.vue'
 
-  import { useDashboardFormatters } from '@/js/composables/common/dashboard/useDashboardFormatters'
+import { useDashboardFormatters } from '@/js/composables/common/dashboard/useDashboardFormatters'
 
-  import type { EconomySummaryPageProps, CommerceEconomySummary } from '@/js/types/roles/commerce/report/economy-summary'
+import type { EconomySummaryPageProps, CommerceEconomySummary } from '@/js/types/roles/commerce/report/economy-summary'
 
-  const props = defineProps<EconomySummaryPageProps>()
+const props = defineProps<EconomySummaryPageProps>()
 
-  const { formatUsd } = useDashboardFormatters()
+const { formatUsd } = useDashboardFormatters()
 
-  // ── Filtro de rango de fechas ──────────────────────────────────────────
-  const startDate = ref(props.filters.start_date ?? '')
-  const endDate   = ref(props.filters.end_date ?? '')
-  const loading   = ref(false)
+// ── Filtro de rango de fechas ──────────────────────────────────────────
+const startDate = ref(props.filters.start_date ?? '')
+const endDate   = ref(props.filters.end_date ?? '')
+const loading   = ref(false)
 
-  const summary = ref<CommerceEconomySummary>(props.summary)
+const summary = ref<CommerceEconomySummary>(props.summary)
 
-  async function applyFilter() {
-    loading.value = true
-    try {
-      const { data } = await backendClient.get('/commerce/economy-summary/fetch', {
-        params: {
-          start_date: startDate.value || undefined,
-          end_date:   endDate.value || undefined,
-        },
-      })
-      if (data.success) summary.value = data.data
-    } catch {
-      // silencioso — el reporte conserva los últimos datos cargados correctamente
-    } finally {
-      loading.value = false
-    }
+async function applyFilter() {
+  loading.value = true
+  try {
+    const { data } = await backendClient.get('/commerce/economy-summary/fetch', {
+      params: {
+        start_date: startDate.value || undefined,
+        end_date: endDate.value || undefined
+      }
+    })
+    if (data.success) summary.value = data.data
+  } catch {
+    // silencioso — el reporte conserva los últimos datos cargados correctamente
+  } finally {
+    loading.value = false
   }
+}
 
-  function clearFilter() {
-    startDate.value = ''
-    endDate.value = ''
-    applyFilter()
-  }
+function clearFilter() {
+  startDate.value = ''
+  endDate.value = ''
+  applyFilter()
+}
 
-  function handleExport() {
-    const params = new URLSearchParams()
-    if (startDate.value) params.set('start_date', startDate.value)
-    if (endDate.value) params.set('end_date', endDate.value)
-    window.location.href = `/commerce/economy-summary/export-by-seller?${params.toString()}`
-  }
+function handleExport() {
+  const params = new URLSearchParams()
+  if (startDate.value) params.set('start_date', startDate.value)
+  if (endDate.value) params.set('end_date', endDate.value)
+  window.location.href = `/commerce/economy-summary/export-by-seller?${params.toString()}`
+}
 
-  const hasCurrencyData = computed(() => summary.value.by_currency.length > 0)
+const hasCurrencyData = computed(() => summary.value.by_currency.length > 0)
 </script>
 
 <template>
   <div class="ds-page">
     <div class="ds-inner">
+      <Breadcrumb class="mb-2" :items="crumbs('Comercio', 'Resumen económico')" />
 
       <!-- Filtro de rango de fechas -->
       <div class="es-filter-bar">
         <div class="es-filter-field">
           <label class="es-filter-label">Desde</label>
-          <input v-model="startDate" type="date" class="es-filter-input" />
+          <input v-model="startDate" type="date" class="es-filter-input">
         </div>
         <div class="es-filter-field">
           <label class="es-filter-label">Hasta</label>
-          <input v-model="endDate" type="date" class="es-filter-input" />
+          <input v-model="endDate" type="date" class="es-filter-input">
         </div>
         <button class="es-btn es-btn--primary" :disabled="loading" @click="applyFilter">
-          <i class="fas fa-filter me-1"></i>{{ loading ? 'Cargando...' : 'Filtrar' }}
+          <i class="fas fa-filter me-1" />{{ loading ? 'Cargando...' : 'Filtrar' }}
         </button>
         <button class="es-btn es-btn--ghost" :disabled="loading" @click="clearFilter">
-          <i class="fas fa-times me-1"></i>Limpiar
+          <i class="fas fa-times me-1" />Limpiar
         </button>
         <button class="es-btn es-btn--ghost ms-auto" @click="handleExport">
-          <i class="fas fa-file-csv me-1"></i>Exportar por vendedor
+          <i class="fas fa-file-csv me-1" />Exportar por vendedor
         </button>
       </div>
 
@@ -130,17 +133,29 @@
             <thead>
               <tr>
                 <th>Moneda</th>
-                <th class="es-table__num">Ingresos</th>
-                <th class="es-table__num">Comisión</th>
-                <th class="es-table__num">Pool de premios</th>
+                <th class="es-table__num">
+                  Ingresos
+                </th>
+                <th class="es-table__num">
+                  Comisión
+                </th>
+                <th class="es-table__num">
+                  Pool de premios
+                </th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in summary.by_currency" :key="row.currency_id">
                 <td>{{ row.iso_code }}</td>
-                <td class="es-table__num">{{ row.symbol }} {{ formatUsd(row.income) }}</td>
-                <td class="es-table__num es-table__commission">{{ row.symbol }} {{ formatUsd(row.commission) }}</td>
-                <td class="es-table__num">{{ row.symbol }} {{ formatUsd(row.prize_pool) }}</td>
+                <td class="es-table__num">
+                  {{ row.symbol }} {{ formatUsd(row.income) }}
+                </td>
+                <td class="es-table__num es-table__commission">
+                  {{ row.symbol }} {{ formatUsd(row.commission) }}
+                </td>
+                <td class="es-table__num">
+                  {{ row.symbol }} {{ formatUsd(row.prize_pool) }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -161,7 +176,6 @@
       >
         <DashboardSellerSalesList :rows="summary.by_seller" :format-usd="formatUsd" />
       </DashboardSection>
-
     </div>
   </div>
 </template>

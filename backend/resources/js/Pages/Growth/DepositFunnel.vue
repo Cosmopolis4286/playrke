@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Embudo de depósitos: órdenes creadas → detectadas → acreditadas, y tiempo hasta el primer depósito. */
 import { computed, onMounted, ref } from 'vue'
 import { useDepositFunnel } from '@js/composables/growth/useDepositFunnel'
@@ -19,9 +21,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Embudo de depósitos
-    </h4>
+    <PageHeader
+      icon="fa-filter"
+      title="Embudo de depósitos"
+      :breadcrumb-items="crumbs('Crecimiento', 'Embudo de depósitos')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Resultados del marketplace (publicación → venta, disputas, comisiones) y del anti-trampa (señales, suspensiones, falsos positivos). */
 import { computed, onMounted, ref } from 'vue'
 import { useOutcomes } from '@js/composables/growth/useOutcomes'
@@ -21,9 +23,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Marketplace y anti-trampa
-    </h4>
+    <PageHeader
+      icon="fa-store"
+      title="Marketplace y anti-trampa"
+      :breadcrumb-items="crumbs('Crecimiento', 'Marketplace y anti-trampa')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

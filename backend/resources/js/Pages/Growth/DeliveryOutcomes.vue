@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Entregas de correo y push (últimos 30 días): por tipo, dominios, jobs fallidos y avisos de configuración. */
 import { onMounted } from 'vue'
 import { useDeliveryOutcomes } from '@js/composables/growth/useDeliveryOutcomes'
@@ -11,9 +13,11 @@ onMounted(load)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Entregas de correo y push
-    </h4>
+    <PageHeader
+      icon="fa-paper-plane"
+      title="Entregas de correo y push"
+      :breadcrumb-items="crumbs('Crecimiento', 'Entregas de correo y push')"
+    />
 
     <div v-if="loading" class="text-muted">
       Cargando…

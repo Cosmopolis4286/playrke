@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { ref } from 'vue'
 import { Head, Link, router } from '@inertiajs/vue3'
 import debounce from 'lodash/debounce'
@@ -58,18 +60,18 @@ const debouncedSearch = debounce(applyFilters, 300)
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const STATUS_LABEL: Record<string, string> = {
-  playing:   'En juego',
-  finished:  'Finalizada',
+  playing: 'En juego',
+  finished: 'Finalizada',
   cancelled: 'Cancelada',
-  paused:    'Pausada',
-  waiting:   'Esperando',
+  paused: 'Pausada',
+  waiting: 'Esperando'
 }
 const STATUS_COLOR: Record<string, string> = {
-  playing:   'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  finished:  'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  playing: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  finished: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
   cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  paused:    'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  waiting:   'gp-badge-neutral',
+  paused: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
+  waiting: 'gp-badge-neutral'
 }
 
 function formatDate(d: string | null): string {
@@ -97,7 +99,7 @@ const tableColumns: Column[] = [
   { key: 'winner_name', label: 'Ganador', hideBelow: 'lg' },
   { key: 'started_at', label: 'Inicio', hideBelow: 'lg' },
   { key: 'duration_min', label: 'Duración', hideBelow: 'xl' },
-  { key: 'actions', label: 'Ver' },
+  { key: 'actions', label: 'Ver' }
 ]
 </script>
 
@@ -106,12 +108,17 @@ const tableColumns: Column[] = [
 
   <div class="py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <Breadcrumb class="mb-2" :items="crumbs('Trivia', 'Partidas')" />
 
       <!-- Header -->
       <div class="flex items-center justify-between">
         <div>
-          <h1 class="text-2xl font-bold gp-text">🎮 Partidas de Trivia</h1>
-          <p class="text-sm gp-text-muted mt-1">Historial y estado de todas las partidas</p>
+          <h1 class="text-2xl font-bold gp-text">
+            🎮 Partidas de Trivia
+          </h1>
+          <p class="text-sm gp-text-muted mt-1">
+            Historial y estado de todas las partidas
+          </p>
         </div>
       </div>
 
@@ -119,18 +126,22 @@ const tableColumns: Column[] = [
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div
           v-for="item in [
-            { label: 'Total',        value: stats.total,     icon: '🎲', color: 'indigo' },
-            { label: 'En juego',     value: stats.playing,   icon: '▶️',  color: 'green'  },
-            { label: 'Finalizadas',  value: stats.finished,  icon: '✅', color: 'blue'   },
-            { label: 'Canceladas',   value: stats.cancelled, icon: '❌', color: 'red'    },
+            { label: 'Total', value: stats.total, icon: '🎲', color: 'indigo' },
+            { label: 'En juego', value: stats.playing, icon: '▶️', color: 'green' },
+            { label: 'Finalizadas', value: stats.finished, icon: '✅', color: 'blue' },
+            { label: 'Canceladas', value: stats.cancelled, icon: '❌', color: 'red' },
           ]"
           :key="item.label"
           class="gp-card rounded-xl shadow-sm p-4 flex items-center gap-3"
         >
           <span class="text-2xl">{{ item.icon }}</span>
           <div>
-            <p class="text-xs gp-text-muted uppercase">{{ item.label }}</p>
-            <p class="text-xl font-bold gp-text">{{ item.value.toLocaleString('es-ES') }}</p>
+            <p class="text-xs gp-text-muted uppercase">
+              {{ item.label }}
+            </p>
+            <p class="text-xl font-bold gp-text">
+              {{ item.value.toLocaleString('es-ES') }}
+            </p>
           </div>
         </div>
       </div>
@@ -144,27 +155,31 @@ const tableColumns: Column[] = [
             placeholder="Código sala/partida..."
             class="gp-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @input="debouncedSearch"
-          />
+          >
           <select
             v-model="status"
             class="gp-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
           >
-            <option value="">Todos los estados</option>
-            <option v-for="(label, val) in STATUS_LABEL" :key="val" :value="val">{{ label }}</option>
+            <option value="">
+              Todos los estados
+            </option>
+            <option v-for="(label, val) in STATUS_LABEL" :key="val" :value="val">
+              {{ label }}
+            </option>
           </select>
           <input
             v-model="dateFrom"
             type="date"
             class="gp-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
-          />
+          >
           <input
             v-model="dateTo"
             type="date"
             class="gp-input rounded-md text-sm focus:border-indigo-500 focus:ring-indigo-500"
             @change="applyFilters"
-          />
+          >
         </div>
       </div>
 
@@ -181,14 +196,20 @@ const tableColumns: Column[] = [
             <div class="flex items-center gap-2">
               <span class="text-lg">🎲</span>
               <div>
-                <p class="font-mono text-xs font-semibold gp-text-secondary mb-0">{{ g.game_code }}</p>
-                <p class="text-xs text-gray-400 d-none d-sm-block mb-0">{{ g.time_per_question }}s / pregunta</p>
+                <p class="font-mono text-xs font-semibold gp-text-secondary mb-0">
+                  {{ g.game_code }}
+                </p>
+                <p class="text-xs text-gray-400 d-none d-sm-block mb-0">
+                  {{ g.time_per_question }}s / pregunta
+                </p>
               </div>
             </div>
           </template>
 
           <template #cell-room_title="{ row: g }">
-            <p class="text-sm font-medium gp-text truncate max-w-[140px] mb-0">{{ g.room_title }}</p>
+            <p class="text-sm font-medium gp-text truncate max-w-[140px] mb-0">
+              {{ g.room_title }}
+            </p>
             <code class="text-xs text-gray-400">{{ g.room_code }}</code>
           </template>
 
@@ -220,7 +241,9 @@ const tableColumns: Column[] = [
               <p class="text-sm font-medium gp-text-secondary truncate max-w-[120px] mb-0">
                 🏆 {{ g.winner_name }}
               </p>
-              <p v-if="g.winner_score" class="text-xs text-yellow-600 mb-0">{{ g.winner_score.toLocaleString() }} pts</p>
+              <p v-if="g.winner_score" class="text-xs text-yellow-600 mb-0">
+                {{ g.winner_score.toLocaleString() }} pts
+              </p>
             </template>
             <span v-else class="text-xs text-gray-400">—</span>
           </template>
@@ -259,18 +282,19 @@ const tableColumns: Column[] = [
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'gp-page-link'
                 ]"
-                v-html="link.label"
-              />
+              >
+                <span v-html="link.label" />
+              </Link>
               <span
                 v-else
                 class="gp-page-link-disabled px-3 py-1 rounded text-sm cursor-not-allowed"
-                v-html="link.label"
-              />
+              >
+                <span v-html="link.label" />
+              </span>
             </template>
           </div>
         </div>
       </div>
-
     </div>
   </div>
 </template>

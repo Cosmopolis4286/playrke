@@ -1,22 +1,24 @@
 <script setup lang="ts">
-import "@/css/games/bingo/bingo-game-rooms.css";
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
+import '@/css/games/bingo/bingo-game-rooms.css'
 
-import { ref, computed } from "vue";
-import BingoGameRoomCard  from "@js/Components/games/bingo/Room/GameRooms/BingoGameRoomCard.vue";
-import BingoPurchaseModalWrapper from "@js/Components/games/bingo/Card/PurchaseModal/BingoPurchaseModalWrapper.vue";
-import BingoRoomInfoModal from "@js/Components/games/bingo/Room/GameRooms/BingoRoomInfoModal.vue";
-import RoomTopBuyersModal from "@js/Components/games/bingo/Room/GameRooms/RoomTopBuyersModal.vue";
-import BingoRulesModal    from "@js/Pages/Games/Bingo/Config/Rules/BingoRulesModal.vue";
-import GameRoomsJoinByCodeModal from "@js/Components/games/bingo/Room/GameRooms/GameRoomsJoinByCodeModal.vue";
-import GameRoomsKpiHeader from "@js/Components/games/bingo/Room/GameRooms/GameRoomsKpiHeader.vue";
-import GameRoomsFilterBar from "@js/Components/games/bingo/Room/GameRooms/GameRoomsFilterBar.vue";
+import { ref, computed } from 'vue'
+import BingoGameRoomCard  from '@js/Components/games/bingo/Room/GameRooms/BingoGameRoomCard.vue'
+import BingoPurchaseModalWrapper from '@js/Components/games/bingo/Card/PurchaseModal/BingoPurchaseModalWrapper.vue'
+import BingoRoomInfoModal from '@js/Components/games/bingo/Room/GameRooms/BingoRoomInfoModal.vue'
+import RoomTopBuyersModal from '@js/Components/games/bingo/Room/GameRooms/RoomTopBuyersModal.vue'
+import BingoRulesModal    from '@js/Pages/Games/Bingo/Config/Rules/BingoRulesModal.vue'
+import GameRoomsJoinByCodeModal from '@js/Components/games/bingo/Room/GameRooms/GameRoomsJoinByCodeModal.vue'
+import GameRoomsKpiHeader from '@js/Components/games/bingo/Room/GameRooms/GameRoomsKpiHeader.vue'
+import GameRoomsFilterBar from '@js/Components/games/bingo/Room/GameRooms/GameRoomsFilterBar.vue'
 
-import { useGameRooms }             from "@js/composables/games/bingo/room/game-rooms/useGameRooms";
-import { BINGO_ROOM_IMG } from "@js/modules/games/bingo/room/game-rooms/gameRoomUtils";
+import { useGameRooms }             from '@js/composables/games/bingo/room/game-rooms/useGameRooms'
+import { BINGO_ROOM_IMG } from '@js/modules/games/bingo/room/game-rooms/gameRoomUtils'
 
-import type { BingoGameRoomsPageProps } from "@js/types/games/bingo/room/game-rooms/bingo-game-room";
+import type { BingoGameRoomsPageProps } from '@js/types/games/bingo/room/game-rooms/bingo-game-room'
 
-const props = defineProps<BingoGameRoomsPageProps>();
+const props = defineProps<BingoGameRoomsPageProps>()
 
 const {
   filteredRooms,
@@ -41,25 +43,26 @@ const {
   goToFilterPage,
   paginationState,
   nextRoomUnixDate,
-  totalActiveRooms,
-} = useGameRooms(props);
+  totalActiveRooms
+} = useGameRooms(props)
 
 // ── Modal "Ver Top de Compras" ──
-const topBuyersRoomId = ref<string | null>(null);
+const topBuyersRoomId = ref<string | null>(null)
 const topBuyersRoomUuidCode = computed(() => {
-  const room = filteredRooms.value.find((r) => r.id === topBuyersRoomId.value);
-  return room?.uuid_code ?? null;
-});
+  const room = filteredRooms.value.find((r) => r.id === topBuyersRoomId.value)
+  return room?.uuid_code ?? null
+})
 function openTopBuyers(roomId: string) {
-  topBuyersRoomId.value = roomId;
+  topBuyersRoomId.value = roomId
 }
 function closeTopBuyers() {
-  topBuyersRoomId.value = null;
+  topBuyersRoomId.value = null
 }
 </script>
 
 <template>
   <div class="game-rooms-page">
+    <Breadcrumb class="mb-2" :items="crumbs('Bingo', 'Salas de juego')" />
 
     <!-- ── Botón flotante: reglamento del bingo ── -->
     <button
@@ -77,7 +80,9 @@ function closeTopBuyers() {
       <div class="grp-header-glow" />
       <div class="grp-title-wrap">
         <span class="grp-dice grp-dice--1">&#9858;</span>
-        <h1 class="game-rooms-page__title">{{ props.title ?? "SALAS DE JUEGO" }}</h1>
+        <h1 class="game-rooms-page__title">
+          {{ props.title ?? "SALAS DE JUEGO" }}
+        </h1>
         <span class="grp-dice grp-dice--2">&#9858;</span>
       </div>
       <p class="game-rooms-page__subtitle">
@@ -115,7 +120,9 @@ function closeTopBuyers() {
     <!-- ── Sin salas ── -->
     <div v-if="!filteredRooms.length" class="game-rooms-page__empty">
       <i class="fas fa-door-closed grp-empty-icon" />
-      <p class="grp-empty-title">No hay salas disponibles</p>
+      <p class="grp-empty-title">
+        No hay salas disponibles
+      </p>
     </div>
 
     <!-- ── Grid de tarjetas ──

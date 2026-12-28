@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Breadcrumb from '@js/Components/Common/Breadcrumb/Breadcrumb.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 import { ref, computed } from 'vue'
 import { Head, Link, useForm } from '@inertiajs/vue3'
 import { getRoute } from '@js/routes/triviaRoutes'
@@ -9,16 +11,16 @@ const props = defineProps<{
 }>()
 
 const form = useForm({
-  question_text:        '',
-  options:              ['', '', '', ''] as string[],
+  question_text: '',
+  options: ['', '', '', ''] as string[],
   correct_option_index: 0,
-  time_limit_seconds:   15,
-  points:               100,
-  difficulty:           'medium' as 'easy' | 'medium' | 'hard',
-  category:             '',
-  explanation:          '',
-  image_url:            '',
-  is_active:            true,
+  time_limit_seconds: 15,
+  points: 100,
+  difficulty: 'medium' as 'easy' | 'medium' | 'hard',
+  category: '',
+  explanation: '',
+  image_url: '',
+  is_active: true
 })
 
 // Número de opciones visible (mínimo 2, máximo 4)
@@ -37,7 +39,7 @@ function setOptionCount(n: number) {
 function submit() {
   const payload = {
     ...form.data(),
-    options: form.options.slice(0, optionCount.value).filter(o => o.trim() !== ''),
+    options: form.options.slice(0, optionCount.value).filter(o => o.trim() !== '')
   }
   form.transform(() => payload).post(getRoute('questionsStore', { roomId: props.roomId }))
 }
@@ -45,7 +47,7 @@ function submit() {
 const difficultyOptions = [
   { value: 'easy',   label: 'Fácil',   color: 'text-green-600' },
   { value: 'medium', label: 'Media',   color: 'text-yellow-600' },
-  { value: 'hard',   label: 'Difícil', color: 'text-red-600' },
+  { value: 'hard',   label: 'Difícil', color: 'text-red-600' }
 ]
 </script>
 
@@ -54,21 +56,14 @@ const difficultyOptions = [
 
   <div class="py-6">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+      <Breadcrumb class="mb-4" :items="crumbs('Trivia', { label: 'Banco de preguntas', route: getRoute('questionsIndex', { roomId }) }, 'Nueva pregunta')" />
 
-      <!-- Breadcrumb -->
-      <div class="flex items-center gap-2 text-sm qc-text-muted mb-6">
-        <Link :href="getRoute('questionsIndex', { roomId })" class="hover:text-indigo-600">
-          Banco de Preguntas
-        </Link>
-        <span>/</span>
-        <span class="qc-text font-medium">Nueva Pregunta</span>
-      </div>
-
-      <form @submit.prevent="submit" class="space-y-6">
-
+      <form class="space-y-6" @submit.prevent="submit">
         <!-- Pregunta -->
         <div class="qc-card shadow-sm rounded-lg p-6">
-          <h2 class="text-lg font-semibold qc-text mb-4">Enunciado</h2>
+          <h2 class="text-lg font-semibold qc-text mb-4">
+            Enunciado
+          </h2>
 
           <div>
             <label class="block text-sm font-medium qc-text-secondary mb-1">
@@ -81,8 +76,12 @@ const difficultyOptions = [
               placeholder="Escribe la pregunta aquí..."
               class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
             />
-            <p v-if="form.errors.question_text" class="mt-1 text-xs text-red-600">{{ form.errors.question_text }}</p>
-            <p class="mt-1 text-xs text-gray-400 text-right">{{ form.question_text.length }}/1000</p>
+            <p v-if="form.errors.question_text" class="mt-1 text-xs text-red-600">
+              {{ form.errors.question_text }}
+            </p>
+            <p class="mt-1 text-xs text-gray-400 text-right">
+              {{ form.question_text.length }}/1000
+            </p>
           </div>
 
           <div class="mt-4">
@@ -94,28 +93,32 @@ const difficultyOptions = [
               type="url"
               placeholder="https://..."
               class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-            />
-            <p v-if="form.errors.image_url" class="mt-1 text-xs text-red-600">{{ form.errors.image_url }}</p>
+            >
+            <p v-if="form.errors.image_url" class="mt-1 text-xs text-red-600">
+              {{ form.errors.image_url }}
+            </p>
           </div>
         </div>
 
         <!-- Opciones -->
         <div class="qc-card shadow-sm rounded-lg p-6">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-lg font-semibold qc-text">Opciones de Respuesta</h2>
+            <h2 class="text-lg font-semibold qc-text">
+              Opciones de Respuesta
+            </h2>
             <div class="flex items-center gap-2">
               <span class="text-xs text-gray-500">Núm. opciones:</span>
               <button
                 v-for="n in [2, 3, 4]"
                 :key="n"
                 type="button"
-                @click="setOptionCount(n)"
                 :class="[
                   'px-2 py-0.5 rounded text-xs font-medium border transition',
                   optionCount === n
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'qc-chip hover:border-indigo-400'
                 ]"
+                @click="setOptionCount(n)"
               >
                 {{ n }}
               </button>
@@ -125,7 +128,9 @@ const difficultyOptions = [
           <p v-if="form.errors.correct_option_index" class="mb-3 text-xs text-red-600">
             {{ form.errors.correct_option_index }}
           </p>
-          <p v-if="form.errors.options" class="mb-3 text-xs text-red-600">{{ form.errors.options }}</p>
+          <p v-if="form.errors.options" class="mb-3 text-xs text-red-600">
+            {{ form.errors.options }}
+          </p>
 
           <div class="space-y-3">
             <div
@@ -135,12 +140,12 @@ const difficultyOptions = [
             >
               <!-- Radio: marcar como correcta -->
               <input
+                v-model="form.correct_option_index"
                 type="radio"
                 :value="i"
-                v-model="form.correct_option_index"
                 class="h-4 w-4 text-indigo-600 border-gray-300 focus:ring-indigo-500"
                 :title="`Marcar opción ${String.fromCharCode(65+i)} como correcta`"
-              />
+              >
               <span
                 :class="[
                   'flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold',
@@ -158,7 +163,7 @@ const difficultyOptions = [
                 maxlength="500"
                 class="qc-input flex-1 rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
                 :class="form.correct_option_index === i ? 'border-green-400 dark:border-green-600' : ''"
-              />
+              >
               <span v-if="form.correct_option_index === i" class="text-xs text-green-600 font-medium">✓ Correcta</span>
             </div>
           </div>
@@ -170,7 +175,9 @@ const difficultyOptions = [
 
         <!-- Configuración -->
         <div class="qc-card shadow-sm rounded-lg p-6">
-          <h2 class="text-lg font-semibold qc-text mb-4">Configuración</h2>
+          <h2 class="text-lg font-semibold qc-text mb-4">
+            Configuración
+          </h2>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <!-- Tiempo -->
@@ -184,8 +191,10 @@ const difficultyOptions = [
                 min="5"
                 max="120"
                 class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-              />
-              <p v-if="form.errors.time_limit_seconds" class="mt-1 text-xs text-red-600">{{ form.errors.time_limit_seconds }}</p>
+              >
+              <p v-if="form.errors.time_limit_seconds" class="mt-1 text-xs text-red-600">
+                {{ form.errors.time_limit_seconds }}
+              </p>
             </div>
 
             <!-- Puntos -->
@@ -199,8 +208,10 @@ const difficultyOptions = [
                 min="1"
                 max="1000"
                 class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-              />
-              <p v-if="form.errors.points" class="mt-1 text-xs text-red-600">{{ form.errors.points }}</p>
+              >
+              <p v-if="form.errors.points" class="mt-1 text-xs text-red-600">
+                {{ form.errors.points }}
+              </p>
             </div>
 
             <!-- Dificultad -->
@@ -212,9 +223,13 @@ const difficultyOptions = [
                 v-model="form.difficulty"
                 class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
               >
-                <option v-for="d in difficultyOptions" :key="d.value" :value="d.value">{{ d.label }}</option>
+                <option v-for="d in difficultyOptions" :key="d.value" :value="d.value">
+                  {{ d.label }}
+                </option>
               </select>
-              <p v-if="form.errors.difficulty" class="mt-1 text-xs text-red-600">{{ form.errors.difficulty }}</p>
+              <p v-if="form.errors.difficulty" class="mt-1 text-xs text-red-600">
+                {{ form.errors.difficulty }}
+              </p>
             </div>
 
             <!-- Categoría -->
@@ -227,11 +242,13 @@ const difficultyOptions = [
                 placeholder="ej: Historia, Ciencias..."
                 maxlength="50"
                 class="qc-input w-full rounded-md focus:border-indigo-500 focus:ring-indigo-500 text-sm"
-              />
+              >
               <datalist id="category-list">
                 <option v-for="c in categories" :key="c" :value="c" />
               </datalist>
-              <p v-if="form.errors.category" class="mt-1 text-xs text-red-600">{{ form.errors.category }}</p>
+              <p v-if="form.errors.category" class="mt-1 text-xs text-red-600">
+                {{ form.errors.category }}
+              </p>
             </div>
           </div>
 
@@ -256,7 +273,7 @@ const difficultyOptions = [
               v-model="form.is_active"
               type="checkbox"
               class="h-4 w-4 text-indigo-600 rounded border-gray-300 focus:ring-indigo-500"
-            />
+            >
             <label for="is_active" class="text-sm qc-text-secondary">
               Pregunta activa (disponible para asignar a salas)
             </label>
@@ -279,7 +296,6 @@ const difficultyOptions = [
             {{ form.processing ? 'Guardando...' : 'Guardar Pregunta' }}
           </button>
         </div>
-
       </form>
     </div>
   </div>

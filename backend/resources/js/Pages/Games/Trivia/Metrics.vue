@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageHeader from '@js/Components/Common/PageHeader/PageHeader.vue'
+import { crumbs } from '@js/Components/Common/Breadcrumb/breadcrumbs'
 /** Métricas de Trivia: banco de preguntas, embudo y abandono, economía por sala y disputas de premios. */
 import { computed, onMounted, ref } from 'vue'
 import AntiCheatBlock from '@js/Components/games/Trivia/Metrics/AntiCheatBlock.vue'
@@ -31,9 +33,11 @@ onMounted(reload)
 
 <template>
   <div class="container-fluid">
-    <h4 class="mb-3">
-      Métricas de Trivia
-    </h4>
+    <PageHeader
+      icon="fa-chart-line"
+      title="Métricas de Trivia"
+      :breadcrumb-items="crumbs('Trivia', 'Métricas')"
+    />
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-6 col-md-3">

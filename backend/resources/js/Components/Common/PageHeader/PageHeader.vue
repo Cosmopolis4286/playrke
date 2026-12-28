@@ -9,11 +9,7 @@
  */
 import Breadcrumb from '@/js/Components/Common/Breadcrumb/Breadcrumb.vue'
 
-interface BreadcrumbItem {
-  label: string
-  route?: string
-  icon?: string
-}
+import type { BreadcrumbItem } from '@/js/Components/Common/Breadcrumb/breadcrumbs'
 
 withDefaults(defineProps<{
   icon: string
@@ -22,7 +18,7 @@ withDefaults(defineProps<{
   breadcrumbItems?: BreadcrumbItem[]
 }>(), {
   subtitle: undefined,
-  breadcrumbItems: () => [],
+  breadcrumbItems: () => []
 })
 </script>
 
@@ -34,10 +30,14 @@ withDefaults(defineProps<{
 
     <div class="ph-title-row">
       <div class="ph-title-block">
-        <span class="ph-title-icon"><i class="fas" :class="icon"></i></span>
+        <span class="ph-title-icon"><i class="fas" :class="icon" /></span>
         <div class="ph-title-text">
-          <h2 class="ph-title">{{ title }}</h2>
-          <p v-if="subtitle" class="ph-subtitle">{{ subtitle }}</p>
+          <h2 class="ph-title">
+            {{ title }}
+          </h2>
+          <p v-if="subtitle" class="ph-subtitle">
+            {{ subtitle }}
+          </p>
         </div>
       </div>
       <div v-if="$slots.actions" class="ph-actions">
