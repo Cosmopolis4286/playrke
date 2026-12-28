@@ -184,15 +184,15 @@ class ExternalPlayerRepository extends BaseRepository implements ExternalPlayerR
 
     public function searchByIdentification(string $identification) : Collection
     {
-        return $this->model->where('identification', 'LIKE', "%{$identification}%")->get();
+        return $this->model->where('identification', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $identification))->get();
     }
 
     public function searchByName(string $firstName, ?string $lastName = null) : Collection
     {
-        $query = $this->model->where('first_name', 'LIKE', "%{$firstName}%");
+        $query = $this->model->where('first_name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $firstName));
 
         if ($lastName) {
-            $query->where('last_name', 'LIKE', "%{$lastName}%");
+            $query->where('last_name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $lastName));
         }
 
         return $query->get();
@@ -200,7 +200,7 @@ class ExternalPlayerRepository extends BaseRepository implements ExternalPlayerR
 
     public function searchByPhone(string $phone) : Collection
     {
-        return $this->model->where('phone', 'LIKE', "%{$phone}%")->get();
+        return $this->model->where('phone', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $phone))->get();
     }
 
     public function updatePlayerStatus(string $playerId, string $status) : bool

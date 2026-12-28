@@ -452,20 +452,20 @@ final class ExternalPlayerAdminService
         if (! empty($filters['seller_search'])) {
             $term = $filters['seller_search'];
             $query->whereHas('sellerUser', function(Builder $q) use ($term) {
-                $q->where('first_name', 'LIKE', "%{$term}%")
-                    ->orWhere('last_name', 'LIKE', "%{$term}%")
-                    ->orWhere('email', 'LIKE', "%{$term}%")
-                    ->orWhere('username', 'LIKE', "%{$term}%");
+                $q->where('first_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('last_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('email', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('username', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term));
             });
         }
 
         if (! empty($filters['search'])) {
             $term = $filters['search'];
             $query->where(function(Builder $q) use ($term) {
-                $q->where('phone', 'LIKE', "%{$term}%")
-                    ->orWhere('first_name', 'LIKE', "%{$term}%")
-                    ->orWhere('last_name', 'LIKE', "%{$term}%")
-                    ->orWhere('identification', 'LIKE', "%{$term}%")
+                $q->where('phone', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('first_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('last_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('identification', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
                     ->orWhere('link', $term);
             });
         }

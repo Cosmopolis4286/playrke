@@ -48,10 +48,10 @@ class EscrowAdminController extends Controller
                 $query->where(function($q) use ($search) {
                     $q->where('id', $search)
                         ->orWhere('order_id', $search)
-                        ->orWhereHas('buyer', fn ($u) => $u->where('email', 'like', "%{$search}%")
-                            ->orWhere('username', 'like', "%{$search}%"))
-                        ->orWhereHas('seller', fn ($u) => $u->where('email', 'like', "%{$search}%")
-                            ->orWhere('username', 'like', "%{$search}%"));
+                        ->orWhereHas('buyer', fn ($u) => $u->where('email', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                            ->orWhere('username', 'like', \App\Support\Search\SearchTerm::prefix((string) $search)))
+                        ->orWhereHas('seller', fn ($u) => $u->where('email', 'like', \App\Support\Search\SearchTerm::prefix((string) $search))
+                            ->orWhere('username', 'like', \App\Support\Search\SearchTerm::prefix((string) $search)));
                 });
             }
 

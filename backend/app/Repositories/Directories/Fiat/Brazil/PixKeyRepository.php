@@ -414,7 +414,7 @@ class PixKeyRepository extends BaseRepository implements PixKeyRepositoryInterfa
      */
     public function searchByPartialName(string $searchTerm) : Collection
     {
-        return $this->model->where('name', 'LIKE', "%{$searchTerm}%")->get();
+        return $this->model->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))->get();
     }
 
     /**
@@ -422,7 +422,7 @@ class PixKeyRepository extends BaseRepository implements PixKeyRepositoryInterfa
      */
     public function searchByPartialValue(string $searchTerm) : Collection
     {
-        return $this->model->where('pix_key_value', 'LIKE', "%{$searchTerm}%")->get();
+        return $this->model->where('pix_key_value', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))->get();
     }
 
     /**

@@ -187,7 +187,7 @@ final class PlayerGameHistoryService
 
         if ($search) {
             $query->whereHas('room', function($q) use ($search) {
-                $q->where('uuid_code', 'like', "%{$search}%");
+                $q->where('uuid_code', 'like', \App\Support\Search\SearchTerm::contains((string) $search));
             });
         }
 

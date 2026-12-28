@@ -42,10 +42,10 @@ final class AdministratorContextService
         if (! empty($filters['search'])) {
             $term = $filters['search'];
             $query->where(function($q) use ($term) {
-                $q->where('first_name', 'LIKE', "%{$term}%")
-                    ->orWhere('last_name', 'LIKE', "%{$term}%")
-                    ->orWhere('username', 'LIKE', "%{$term}%")
-                    ->orWhere('email', 'LIKE', "%{$term}%");
+                $q->where('first_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('last_name', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('username', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term))
+                    ->orWhere('email', 'LIKE', \App\Support\Search\SearchTerm::prefix((string) $term));
             });
         }
 

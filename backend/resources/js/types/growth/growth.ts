@@ -374,3 +374,10 @@ export interface ExportsOverview {
   throttled_by_day: { date: string; blocked: number }[]
   limits: { per_minute: number; per_hour: number; max_rows: number; sync_max_rows: number }
 }
+
+export interface SearchOverview {
+  generated_at: string
+  by_day: { date: string; slow: number; throttled: number; per_page_clamped: number; filters_dropped: number }[]
+  totals: { slow: number; throttled: number; per_page_clamped: number; filters_dropped: number }
+  config: { mode: 'prefijo' | 'contiene'; min_length: number; max_length: number; max_per_page: number; per_minute: number; slow_ms: number }
+}

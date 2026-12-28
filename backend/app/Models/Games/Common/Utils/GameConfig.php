@@ -216,7 +216,7 @@ class GameConfig extends Model
      */
     public function scopeSearchDescription($query, string $search)
     {
-        return $query->where('description', 'like', "%{$search}%");
+        return $query->where('description', 'like', \App\Support\Search\SearchTerm::contains((string) $search));
     }
 
     /**

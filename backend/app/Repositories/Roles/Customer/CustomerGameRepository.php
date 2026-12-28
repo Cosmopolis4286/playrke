@@ -126,7 +126,7 @@ class CustomerGameRepository extends BaseRepository implements CustomerGameRepos
 
     public function searchByProduct(string $product) : Collection
     {
-        return $this->model->where('product', 'LIKE', "%{$product}%")->get();
+        return $this->model->where('product', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $product))->get();
     }
 
     public function updateStatus($customerId, $gameId, string $status) : bool

@@ -257,7 +257,7 @@ class PrizeRepository extends BaseRepository implements PrizeRepositoryInterface
         }
 
         if (isset($filters['search'])) {
-            $query->where('name', 'LIKE', "%{$filters['search']}%");
+            $query->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $filters['search']));
         }
 
         return $query->with('user')
@@ -469,7 +469,7 @@ class PrizeRepository extends BaseRepository implements PrizeRepositoryInterface
      */
     public function searchPrizesByDescription(string $searchTerm, array $filters = []) : Collection
     {
-        $query = $this->model->where('description', 'LIKE', "%{$searchTerm}%");
+        $query = $this->model->where('description', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
 
         // Aplicar filtros
         if (isset($filters['status'])) {
@@ -490,7 +490,7 @@ class PrizeRepository extends BaseRepository implements PrizeRepositoryInterface
      */
     public function searchPrizesByName(string $searchTerm, array $filters = []) : Collection
     {
-        $query = $this->model->where('name', 'LIKE', "%{$searchTerm}%");
+        $query = $this->model->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
 
         // Aplicar filtros
         if (isset($filters['status'])) {

@@ -49,6 +49,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot() : void
     {
+        // Búsquedas lentas (consultas con LIKE por encima de search.slow_ms): solo un contador diario para Negocio › Búsquedas;
+        // el detalle (SQL sin valores y origen) lo deja QueryMonitor cuando ops.slow_query_ms está activo.
+        if (($slowMs = (float) config('search.slow_ms', 0)) > 0) {
+            \Illuminate\Support\Facades\DB::listen(function(\Illuminate\Database\Events\QueryExecuted $query) use ($slowMs) {
+                if ($query->time >= $slowMs && stripos($query->sql, ' like ') !== false) {
+                    \App\Support\Search\SearchStats::hit('slow');
+                }
+            });
+        }
+
         // Latido del worker para el healthcheck de Docker (solo en los contenedores de workers).
         if (config('ops.worker_health')) {
             $lastBeat = 0;

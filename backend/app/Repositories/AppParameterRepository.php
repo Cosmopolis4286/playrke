@@ -180,7 +180,7 @@ class AppParameterRepository extends BaseRepository implements AppParameterRepos
         }
 
         if (isset($filters['search'])) {
-            $query->where('param', 'LIKE', "%{$filters['search']}%");
+            $query->where('param', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $filters['search']));
         }
 
         return $query
@@ -296,7 +296,7 @@ class AppParameterRepository extends BaseRepository implements AppParameterRepos
     public function searchSettingByParam(string $searchTerm, array $filters = []) : Collection
     {
         $query = $this->model
-            ->where('param', 'LIKE', "%{$searchTerm}%");
+            ->where('param', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
 
         if (isset($filters['status'])) {
             $query->where('status', $filters['status']);
@@ -311,7 +311,7 @@ class AppParameterRepository extends BaseRepository implements AppParameterRepos
     public function searchSettingByValue(string $searchTerm, array $filters = []) : Collection
     {
         $query = $this->model
-            ->where('value', 'LIKE', "%{$searchTerm}%");
+            ->where('value', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
 
         if (isset($filters['status'])) {
             $query->where('status', $filters['status']);

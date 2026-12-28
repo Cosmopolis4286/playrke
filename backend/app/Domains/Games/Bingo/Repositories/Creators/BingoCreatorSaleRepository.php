@@ -424,9 +424,9 @@ class BingoCreatorSaleRepository extends BaseRepository implements BingoCreatorS
     public function searchSales(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('room_id', 'like', "%{$searchTerm}%")
-                ->orWhere('creator_user_id', 'like', "%{$searchTerm}%")
-                ->orWhere('currency_id', 'like', "%{$searchTerm}%");
+            $query->where('room_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('creator_user_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('currency_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

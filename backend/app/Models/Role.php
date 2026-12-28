@@ -351,7 +351,7 @@ class Role extends Model implements RoleContract
      */
     public function scopeByName($query, string $name)
     {
-        return $query->where('name', 'LIKE', "%{$name}%");
+        return $query->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $name));
     }
 
     /**

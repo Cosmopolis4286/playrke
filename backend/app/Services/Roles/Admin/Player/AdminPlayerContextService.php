@@ -4,6 +4,7 @@ namespace App\Services\Roles\Admin\Player;
 
 use App\DTOs\Roles\Admin\Player\AdminPlayerContextDTO;
 use App\Models\User;
+use App\Support\Search\SearchTerm;
 use App\Traits\HashedTableDataTrait;
 use Illuminate\Support\LazyCollection;
 
@@ -27,15 +28,8 @@ final class AdminPlayerContextService
         $query = User::withWhereHas('roles', fn ($q) => $q->where('name', 'player'))
             ->with('country:id,name');
 
-        if (! empty($filters['search'])) {
-            $term = $filters['search'];
-            $query->where(function($q) use ($term) {
-                $q->where('first_name', 'LIKE', "%{$term}%")
-                    ->orWhere('last_name', 'LIKE', "%{$term}%")
-                    ->orWhere('username', 'LIKE', "%{$term}%")
-                    ->orWhere('email', 'LIKE', "%{$term}%")
-                    ->orWhere('phone_number', 'LIKE', "%{$term}%");
-            });
+        if ($term = SearchTerm::clean($filters['search'] ?? null)) {
+            SearchTerm::wherePrefixWords($query, $term, ['username', 'email', 'phone_number'], ['first_name', 'last_name']);
         }
 
         if (! empty($filters['country_name'])) {

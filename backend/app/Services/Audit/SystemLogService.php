@@ -291,8 +291,8 @@ class SystemLogService
         if (! empty($filters['search'])) {
             $term = $filters['search'];
             $query->where(function(\Illuminate\Database\Eloquent\Builder $q) use ($term) {
-                $q->where('message', 'LIKE', "%{$term}%")
-                    ->orWhere('context', 'LIKE', "%{$term}%");
+                $q->where('message', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
+                    ->orWhere('context', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term));
             });
         }
 

@@ -526,9 +526,9 @@ class BingoRoomAutomaticRepository extends BaseRepository implements BingoRoomAu
     public function searchRooms(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('description', 'like', "%{$searchTerm}%")
-                ->orWhere('room_type', 'like', "%{$searchTerm}%")
-                ->orWhere('creator_user_id', 'like', "%{$searchTerm}%");
+            $query->where('description', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('room_type', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('creator_user_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

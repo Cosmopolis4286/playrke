@@ -104,7 +104,7 @@ class BingoImage extends Model
 
     public function scopeByExtension($query, string $ext)
     {
-        return $query->where('route', 'like', "%.{$ext}");
+        return $query->where('route', 'like', '%.' . \App\Support\Search\SearchTerm::escape((string) $ext));
     }
 
     public function scopeByParam($query, string $param)

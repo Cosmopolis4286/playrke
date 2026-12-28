@@ -298,7 +298,7 @@ class BinanceAccountsRepository extends BaseRepository implements BinanceAccount
      */
     public function searchByDataValue(string $searchTerm, array $columns = ['*']) : Collection
     {
-        return $this->model->where('data_value', 'like', "%{$searchTerm}%")
+        return $this->model->where('data_value', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
             ->orderBy('created_at', 'desc')
             ->get($columns);
     }

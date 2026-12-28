@@ -148,7 +148,7 @@ class RoomTypeRepository extends BaseRepository implements RoomTypeRepositoryInt
      */
     public function getLabelSuggestions(string $partialText, int $limit = 5) : Collection
     {
-        return $this->model->where('label', 'LIKE', "%{$partialText}%")
+        return $this->model->where('label', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $partialText))
             ->where('status', 'ACTIVE')
             ->orderBy('label')
             ->limit($limit)
@@ -234,7 +234,7 @@ class RoomTypeRepository extends BaseRepository implements RoomTypeRepositoryInt
      */
     public function searchByLabel(string $searchTerm) : Collection
     {
-        return $this->model->where('label', 'LIKE', "%{$searchTerm}%")->get();
+        return $this->model->where('label', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))->get();
     }
 
     /**

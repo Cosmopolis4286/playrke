@@ -62,6 +62,7 @@ return Application::configure(
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             \App\Http\Middleware\SetUserTimezone::class,
             \App\Http\Middleware\NormalizeFreeText::class,
+            \App\Http\Middleware\LimitListQueries::class,
         ]);
 
         /* Habiltar Middleware de Inetia */
@@ -73,6 +74,7 @@ return Application::configure(
             \App\Http\Middleware\ShareNotifications::class,
             \App\Http\Middleware\SetUserTimezone::class,
             \App\Http\Middleware\NormalizeFreeText::class,
+            \App\Http\Middleware\LimitListQueries::class,
         ]);
 
         /*

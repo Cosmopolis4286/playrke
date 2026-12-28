@@ -117,7 +117,7 @@ class TimeZoneRepository extends BaseRepository implements TimeZoneRepositoryInt
      */
     public function getByName(string $name) : Collection
     {
-        return $this->model->where('name', 'LIKE', "%{$name}%")->get();
+        return $this->model->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $name))->get();
     }
 
     /**
@@ -307,7 +307,7 @@ class TimeZoneRepository extends BaseRepository implements TimeZoneRepositoryInt
         $query = $this->model->newQuery();
 
         if (isset($criteria['name'])) {
-            $query->where('name', 'LIKE', "%{$criteria['name']}%");
+            $query->where('name', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $criteria['name']));
         }
 
         if (isset($criteria['utc'])) {

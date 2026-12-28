@@ -5,6 +5,7 @@ namespace App\Services\Roles\Admin\Commerce;
 use App\DTOs\Roles\Admin\Commerce\AdminCommerceContextDTO;
 use App\Models\Roles\Commerce;
 use App\Services\Platform\PlatformConfigService;
+use App\Support\Search\SearchTerm;
 use App\Traits\HashedTableDataTrait;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\LazyCollection;
@@ -35,12 +36,11 @@ final class AdminCommerceContextService
     {
         $query = Commerce::query()->with(['country:id,name', 'user:id,email']);
 
-        if (! empty($filters['search'])) {
-            $term = $filters['search'];
+        if ($term = SearchTerm::clean($filters['search'] ?? null)) {
             $query->where(function($q) use ($term) {
-                $q->where('name', 'LIKE', "%{$term}%")
-                    ->orWhere('phone', 'LIKE', "%{$term}%")
-                    ->orWhereHas('user', fn ($uq) => $uq->where('email', 'LIKE', "%{$term}%"));
+                $q->where('name', 'LIKE', SearchTerm::prefix($term))
+                    ->orWhere('phone', 'LIKE', SearchTerm::prefix($term))
+                    ->orWhereHas('user', fn ($uq) => $uq->where('email', 'LIKE', SearchTerm::prefix($term)));
             });
         }
 

@@ -262,16 +262,16 @@ class AuditService
         if (! empty($filters['search'])) {
             $term = $filters['search'];
             $query->where(function(\Illuminate\Database\Eloquent\Builder $q) use ($term) {
-                $q->where('event', 'LIKE', "%{$term}%")
-                    ->orWhere('actor_type', 'LIKE', "%{$term}%")
-                    ->orWhere('auditable_type', 'LIKE', "%{$term}%")
-                    ->orWhere('ip_address', 'LIKE', "%{$term}%")
+                $q->where('event', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
+                    ->orWhere('actor_type', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
+                    ->orWhere('auditable_type', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
+                    ->orWhere('ip_address', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
                     // Búsqueda dentro del contenido de los cambios (ej. "¿quién
                     // cambió el email a X?") — LIKE sobre columnas JSON, sin
                     // índice dedicado; aceptable dado el volumen de /audit y
                     // que ya se acota primero por los demás filtros/fecha.
-                    ->orWhere('old_values', 'LIKE', "%{$term}%")
-                    ->orWhere('new_values', 'LIKE', "%{$term}%");
+                    ->orWhere('old_values', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term))
+                    ->orWhere('new_values', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $term));
             });
         }
 

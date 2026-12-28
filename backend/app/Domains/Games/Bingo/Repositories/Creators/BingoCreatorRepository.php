@@ -292,8 +292,8 @@ class BingoCreatorRepository extends BaseRepository implements BingoCreatorRepos
     public function searchCreators(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('user_id', 'like', "%{$searchTerm}%")
-                ->orWhere('room_id', 'like', "%{$searchTerm}%");
+            $query->where('user_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('room_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

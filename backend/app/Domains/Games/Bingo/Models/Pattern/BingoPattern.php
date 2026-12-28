@@ -190,7 +190,7 @@ class BingoPattern extends Model
 
     public function scopeByName($query, string $name)
     {
-        return $query->where('name', 'like', "%{$name}%");
+        return $query->where('name', 'like', \App\Support\Search\SearchTerm::contains((string) $name));
     }
 
     public function scopeByStatus($query, string $status)

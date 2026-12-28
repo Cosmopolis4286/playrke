@@ -441,9 +441,9 @@ class BingoDrawRepository extends BaseRepository implements BingoDrawRepositoryC
     public function searchDraws(string $searchTerm) : Collection
     {
         return $this->model->where(function($query) use ($searchTerm) {
-            $query->where('chip', 'like', "%{$searchTerm}%")
-                ->orWhere('code', 'like', "%{$searchTerm}%")
-                ->orWhere('room_id', 'like', "%{$searchTerm}%");
+            $query->where('chip', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('code', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
+                ->orWhere('room_id', 'like', \App\Support\Search\SearchTerm::contains((string) $searchTerm));
         })->get();
     }
 

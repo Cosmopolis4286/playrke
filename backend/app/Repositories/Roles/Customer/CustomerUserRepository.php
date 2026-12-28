@@ -128,7 +128,7 @@ class CustomerUserRepository extends BaseRepository implements CustomerUserRepos
 
     public function searchByBrand(string $brand) : Collection
     {
-        return $this->model->where('brand', 'LIKE', "%{$brand}%")->get();
+        return $this->model->where('brand', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $brand))->get();
     }
 
     public function updateLastActivity($customerId, string $userId) : bool

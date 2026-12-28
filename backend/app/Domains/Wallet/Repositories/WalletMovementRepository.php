@@ -7,6 +7,7 @@ namespace App\Domains\Wallet\Repositories;
 use App\Domains\Wallet\Contracts\WalletMovementRepositoryInterface;
 use App\Domains\Wallet\Models\WalletMovement;
 use App\Repositories\BaseRepository;
+use App\Support\Search\SearchTerm;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -156,34 +157,31 @@ class WalletMovementRepository extends BaseRepository implements WalletMovementR
      */
     private function applyFilters(Builder $query, array $filters) : Builder
     {
-        if (! empty($filters['type'])) {
-            $query->where('type', strtoupper($filters['type']));
+        if ($type = SearchTerm::clean($filters['type'] ?? null, 1, 40)) {
+            $query->where('type', strtoupper($type));
         }
 
-        if (! empty($filters['status'])) {
-            $query->where('status', strtoupper($filters['status']));
+        if ($status = SearchTerm::clean($filters['status'] ?? null, 1, 40)) {
+            $query->where('status', strtoupper($status));
         }
 
-        if (! empty($filters['search'])) {
-            $search = trim((string) $filters['search']);
-
-            // Además de los datos del usuario, acepta el ID del movimiento
-            // (completo, o los últimos 8 dígitos que muestra la tabla) y la
-            // referencia bancaria — es lo que el soporte suele tener a mano
-            // cuando un jugador reclama ("mi depósito ref. 123456").
+        if ($search = SearchTerm::clean($filters['search'] ?? null)) {
+            // Además de los datos del usuario, acepta el ID del movimiento (completo, o los últimos 8 dígitos que
+            // muestra la tabla) y la referencia bancaria — es lo que el soporte suele tener a mano cuando un jugador
+            // reclama ("mi depósito ref. 123456"). Todo por PREFIJO o igualdad sobre columnas con índice.
             $query->where(function(Builder $q) use ($search) {
-                $q->whereHas('user', fn ($u) => $u
-                    ->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('last_name', 'like', "%{$search}%")
-                    ->orWhere('username', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%"))
-                    ->orWhere('reference_id', 'like', "%{$search}%");
+                $q->whereHas('user', fn ($u) => $u->where(fn ($w) => SearchTerm::wherePrefixWords($w, $search, ['username', 'email'], ['first_name', 'last_name'])))
+                    ->orWhere('reference_id', 'like', config('search.contains', false) ? SearchTerm::contains($search) : SearchTerm::prefix($search));
 
                 $digits = ltrim($search, '#');
-                if (ctype_digit($digits)) {
-                    strlen($digits) >= 15
-                        ? $q->orWhere('wallet_movements.id', $digits)
-                        : $q->orWhereRaw('CAST(wallet_movements.id AS CHAR) LIKE ?', ["%{$digits}"]);
+                if (ctype_digit($digits) && strlen($digits) >= 8) {
+                    if (strlen($digits) >= 15) {
+                        $q->orWhere('wallet_movements.id', $digits);
+                    } else {
+                        // id_suffix = id % 10^8 (columna calculada con índice): estrecha antes de comprobar el resto.
+                        $q->orWhere(fn ($w) => $w->where('wallet_movements.id_suffix', (int) substr($digits, -8))
+                            ->whereRaw('CAST(wallet_movements.id AS CHAR) LIKE ?', ['%' . $digits]));
+                    }
                 }
             });
         }

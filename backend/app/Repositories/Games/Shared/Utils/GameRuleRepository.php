@@ -185,7 +185,7 @@ class GameRuleRepository extends BaseRepository implements GameRuleRepositoryInt
 
     public function searchRulesByContent(string $searchTerm) : Collection
     {
-        return $this->model->where('rules', 'LIKE', "%{$searchTerm}%")
+        return $this->model->where('rules', 'LIKE', \App\Support\Search\SearchTerm::contains((string) $searchTerm))
             ->where('status', true)
             ->get();
     }
