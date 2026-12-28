@@ -26,6 +26,7 @@ use Tests\TestCase;
 class StopWatchdogTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\MakesStopStaff;
     private string $gameId;
 
     private User $host;
@@ -41,7 +42,7 @@ class StopWatchdogTest extends TestCase
         foreach (['Uno', 'Dos', 'Tres'] as $name) {
             StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
         }
-        $this->host = User::factory()->create();
+        $this->host = $this->stopStaff();
         $guest = User::factory()->create();
 
         $created = $this->actingAs($this->host)->postJson(route('stop.games.store'), ['title' => 'Barrido', 'rounds_count' => 2, 'categories_per_round' => 3, 'round_seconds' => 30])->assertCreated()->json();

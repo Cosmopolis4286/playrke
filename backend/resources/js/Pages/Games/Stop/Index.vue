@@ -10,7 +10,11 @@ import StopStatsPanel from '@js/Components/games/Stop/StopStatsPanel.vue'
 import type { StopInvitation, StopLiveRoom, StopLobbyMeta, StopLobbyRoom } from '@js/types/stop'
 
 const props = defineProps<{
+  /** Puede ver el formulario de crear sala (un jugador solo crea privadas). */
   canCreate: boolean
+  /** Admin/superadmin: salas públicas y enlaces de administración. */
+  isStaff: boolean
+  playerRoomMaxPlayers: number
   uiLocale: string
   locales: string[]
   rooms: StopLobbyRoom[]
@@ -28,7 +32,7 @@ const title = ref('')
 const rounds = ref(props.limits.rounds.default)
 const seconds = ref(props.limits.round_seconds.default)
 const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'en'))
-const visibility = ref<'public' | 'private'>('public')
+const visibility = ref<'public' | 'private'>(props.isStaff ? 'public' : 'private')
 const view = ref<LobbyView>({ rooms: [...props.rooms], meta: { ...props.lobbyMeta } })
 const invitations = ref<StopInvitation[]>([...props.invitations])
 const live = ref<StopLiveRoom[]>([...props.liveRooms])
@@ -153,7 +157,7 @@ async function create(): Promise<void> {
 <template>
   <Head title="Stop" />
   <StopPage :home-label="t('home')">
-    <template v-if="canCreate" #aside>
+    <template v-if="isStaff" #aside>
       <span class="flex gap-3 text-sm font-bold text-amber-200">
         <a href="/stop/admin/metrics" class="underline">{{ t('metrics.title') }}</a>
         <a href="/stop/admin/words" class="underline">{{ t('metrics.words') }}</a>
@@ -338,15 +342,20 @@ async function create(): Promise<void> {
             </option>
           </select>
         </template>
-        <label for="stop-visibility">{{ t('lobby.visibility') }}</label>
-        <select id="stop-visibility" v-model="visibility" :class="INPUT">
-          <option value="public">
-            {{ t('lobby.public') }}
-          </option>
-          <option value="private">
-            {{ t('lobby.private') }}
-          </option>
-        </select>
+        <template v-if="isStaff">
+          <label for="stop-visibility">{{ t('lobby.visibility') }}</label>
+          <select id="stop-visibility" v-model="visibility" :class="INPUT">
+            <option value="public">
+              {{ t('lobby.public') }}
+            </option>
+            <option value="private">
+              {{ t('lobby.private') }}
+            </option>
+          </select>
+        </template>
+        <p v-else class="text-sm text-amber-100/80">
+          {{ t('lobby.playerRoomNote', { max: playerRoomMaxPlayers }) }}
+        </p>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label for="stop-rounds">{{ t('lobby.rounds') }}</label>

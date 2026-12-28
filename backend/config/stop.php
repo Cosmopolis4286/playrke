@@ -102,6 +102,19 @@ return [
         'max_listed' => 20,
     ],
 
+    // Salas creadas por jugadores (no admins): solo privadas, para jugar con amigos. Admin/superadmin no se ven afectados.
+    'player_rooms' => [
+        'enabled' => filter_var(env('STOP_PLAYER_ROOMS', true), FILTER_VALIDATE_BOOLEAN),
+        'max_players' => (int) env('STOP_PLAYER_ROOMS_MAX_PLAYERS', 12),
+        // Salas en espera a la vez y creadas en 24 h.
+        'max_open' => (int) env('STOP_PLAYER_ROOMS_MAX_OPEN', 1),
+        'max_per_day' => (int) env('STOP_PLAYER_ROOMS_PER_DAY', 10),
+        // Invitaciones nuevas que un jugador anfitrión puede enviar en 24 h (contra el acoso a desconocidos).
+        'max_invitations_per_day' => (int) env('STOP_PLAYER_ROOMS_INVITES_PER_DAY', 30),
+        // Antigüedad mínima de la cuenta para ser anfitrión (0 = sin mínimo).
+        'min_account_age_hours' => (int) env('STOP_PLAYER_ROOMS_MIN_ACCOUNT_AGE_HOURS', 24),
+    ],
+
     'rooms' => [
         'min_players' => 2,
         'max_players' => 50,

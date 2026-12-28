@@ -57,6 +57,16 @@ final class StopException extends DomainException
         return new self('STOP_GAME_NOT_PLAYING', 409);
     }
 
+    public static function hostAccountTooNew() : self
+    {
+        return new self('STOP_HOST_ACCOUNT_TOO_NEW', 403);
+    }
+
+    public static function hostEmailUnverified() : self
+    {
+        return new self('STOP_HOST_EMAIL_UNVERIFIED', 403);
+    }
+
     public static function incompleteAnswers() : self
     {
         return new self('STOP_INCOMPLETE_ANSWERS', 422);
@@ -127,6 +137,11 @@ final class StopException extends DomainException
         return new self('STOP_REMATCH_NOT_AVAILABLE', 409);
     }
 
+    public static function roomCreationNotAllowed() : self
+    {
+        return new self('STOP_ROOM_CREATION_NOT_ALLOWED', 403);
+    }
+
     public static function roomFull() : self
     {
         return new self('STOP_ROOM_FULL', 409);
@@ -147,9 +162,19 @@ final class StopException extends DomainException
         return new self('STOP_TOO_EARLY', 422, null, ['seconds' => $seconds]);
     }
 
+    public static function titleNotAllowed() : self
+    {
+        return new self('STOP_TITLE_NOT_ALLOWED', 422);
+    }
+
     public static function tooManyInvitations() : self
     {
         return new self('STOP_TOO_MANY_INVITATIONS', 429);
+    }
+
+    public static function tooManyInvitationsToday() : self
+    {
+        return new self('STOP_TOO_MANY_INVITATIONS_TODAY', 429);
     }
 
     public static function tooManyOpenRooms() : self
@@ -160,6 +185,11 @@ final class StopException extends DomainException
     public static function tooManyReports() : self
     {
         return new self('STOP_TOO_MANY_REPORTS', 429);
+    }
+
+    public static function tooManyRoomsToday() : self
+    {
+        return new self('STOP_TOO_MANY_ROOMS_TODAY', 429);
     }
 
     public static function voteLimitReached() : self

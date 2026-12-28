@@ -10,6 +10,7 @@ use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Events\Games\Stop\StopRematchReady;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -21,7 +22,7 @@ use Throwable;
  */
 final class StopRematchService
 {
-    public function __construct(private readonly StopGameService $games)
+    public function __construct(private readonly StopGameService $games, private readonly StopHostingRules $hosting)
     {
     }
 
@@ -48,12 +49,11 @@ final class StopRematchService
                 throw StopException::rematchNotAvailable(); // la revancha ya empezó o se canceló: no se crea otra
             }
 
-            $open = StopRoom::query()->where('host_id', $hostId)->where('status', StopGameStatus::WAITING->value)->count();
-            if ($open >= (int) config('stop.max_open_rooms_per_host')) {
-                throw StopException::tooManyOpenRooms();
-            }
+            // Mismos límites que al crear una sala (un jugador que heredó una sala pública no la copia como pública).
+            $host = User::query()->findOrFail($hostId);
+            $this->hosting->assertCanOpenRoom($host);
 
-            $newRoom = StopRoom::create([
+            $newRoom = StopRoom::create($this->hosting->constrain($host, [
                 'code' => StopRoomCode::generate(),
                 'title' => $room->title,
                 'host_id' => $hostId,
@@ -65,7 +65,7 @@ final class StopRematchService
                 'round_seconds' => $room->round_seconds,
                 'grace_seconds' => $room->grace_seconds,
                 'hard_letters' => $room->hard_letters,
-            ]);
+            ]));
             $new = $this->games->createGame($newRoom);
             $old->update(['rematch_game_id' => $new->id]);
 

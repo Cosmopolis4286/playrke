@@ -28,6 +28,7 @@ use Tests\TestCase;
 class StopHttpFlowTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\MakesStopStaff;
     private string $code;
     private string $gameId;
     private User $guest;
@@ -45,7 +46,7 @@ class StopHttpFlowTest extends TestCase
         foreach (['Nombre', 'Animal', 'Ciudad'] as $name) {
             StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
         }
-        $this->host = User::factory()->create();
+        $this->host = $this->stopStaff();
         $this->guest = User::factory()->create();
     }
 

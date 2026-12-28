@@ -16,6 +16,7 @@ use Tests\TestCase;
 class StopLobbyTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\MakesStopStaff;
 
     private User $me;
 
@@ -53,7 +54,7 @@ class StopLobbyTest extends TestCase
     public function a_host_cannot_keep_more_than_the_allowed_number_of_open_rooms() : void
     {
         config(['stop.max_open_rooms_per_host' => 2]);
-        $admin = User::factory()->create();
+        $admin = $this->stopStaff();
         foreach (['uno', 'dos'] as $title) {
             $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => $title, 'categories_per_round' => 3])->assertCreated();
         }
@@ -109,7 +110,7 @@ class StopLobbyTest extends TestCase
     public function cancelling_a_room_frees_the_hosts_open_room_slot() : void
     {
         config(['stop.max_open_rooms_per_host' => 1]);
-        $admin = User::factory()->create();
+        $admin = $this->stopStaff();
         $id = $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => 'uno', 'categories_per_round' => 3])->assertCreated()->json('game_id');
         $this->actingAs($admin)->postJson(route('stop.games.store'), ['title' => 'dos', 'categories_per_round' => 3])->assertStatus(429);
 
