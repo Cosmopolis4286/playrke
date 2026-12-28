@@ -209,6 +209,18 @@ class User extends Authenticatable implements MustVerifyEmail
             ->withTimestamps();
     }
 
+    /** Recuperación de contraseña en cola (no bloquea la petición ni delata si el SMTP falla). */
+    public function sendPasswordResetNotification($token) : void
+    {
+        $this->notify(new \App\Notifications\QueuedResetPassword($token));
+    }
+
+    /** Verificación de correo en cola. */
+    public function sendEmailVerificationNotification() : void
+    {
+        $this->notify(new \App\Notifications\QueuedVerifyEmail);
+    }
+
     /**
      * Limpiar todos los permisos específicos del usuario
      */

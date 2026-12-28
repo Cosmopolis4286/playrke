@@ -101,9 +101,8 @@ class LogAlertThresholdCommand extends Command
         $recipient = AppParameter::active()->byParam('support_email')->value('value');
 
         if ($recipient) {
-            Mail::raw($message, function($mail) use ($recipient) {
-                $mail->to($recipient)->subject('[PlayRKE] Alerta: pico de errores del sistema');
-            });
+            // En cola con reintentos: un SMTP lento ya no retrasa ni rompe el comando (la alerta crítica ya quedó en /logs).
+            Mail::to($recipient)->queue(new \App\Mail\ErrorAlertMail($message));
         }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\DeliversReliably;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
@@ -17,18 +18,26 @@ use Illuminate\Queue\SerializesModels;
  */
 class WalletMovementsSummaryMail extends Mailable
 {
-    use Queueable, SerializesModels;
+    use DeliversReliably, Queueable, SerializesModels;
 
     public function __construct(
         public readonly array $summary,
-        public readonly string $csvContent,
+        // Ruta del CSV en el disco local (se genera una sola vez por envío): antes el contenido completo viajaba en el
+        // payload de cada correo en cola (1,3 MB por destinatario con 10 000 movimientos).
+        public readonly string $csvPath,
     ) {
+    }
+
+    public static function deliveryType() : string
+    {
+        return 'wallet_summary';
     }
 
     public function attachments() : array
     {
         return [
-            Attachment::fromData(fn () => $this->csvContent, 'movimientos-billetera-' . now()->format('Y-m-d') . '.csv')
+            Attachment::fromStorageDisk('local', $this->csvPath)
+                ->as('movimientos-billetera-' . now()->format('Y-m-d') . '.csv')
                 ->withMime('text/csv'),
         ];
     }

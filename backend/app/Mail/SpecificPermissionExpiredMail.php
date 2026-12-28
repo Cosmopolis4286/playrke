@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Mail\Concerns\DeliversReliably;
 use App\Models\User;
 use App\Models\UserSpecificPermissionGrant;
 use Illuminate\Bus\Queueable;
@@ -17,12 +18,17 @@ use Illuminate\Queue\SerializesModels;
  */
 class SpecificPermissionExpiredMail extends Mailable
 {
-    use Queueable, SerializesModels;
+    use DeliversReliably, Queueable, SerializesModels;
 
     public function __construct(
         public readonly User $user,
         public readonly UserSpecificPermissionGrant $grant,
     ) {
+    }
+
+    public static function deliveryType() : string
+    {
+        return 'permission_expired';
     }
 
     public function content() : Content
@@ -34,6 +40,7 @@ class SpecificPermissionExpiredMail extends Mailable
                 'permissionName' => $this->grant->permission_name,
                 'grantedAt' => $this->grant->created_at?->format('d/m/Y'),
                 'expiredAt' => $this->grant->expires_at?->format('d/m/Y H:i'),
+                'preferencesUrl' => url('/profile'),
             ],
         );
     }

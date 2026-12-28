@@ -65,6 +65,10 @@ class AppServiceProvider extends ServiceProvider
             }
         }
 
+        // Registro de entregas de correo (tipo, estado, dominio; sin direcciones ni contenido).
+        Event::listen(\Illuminate\Mail\Events\MessageSent::class, [\App\Listeners\Delivery\RecordMailDelivery::class, 'handleSent']);
+        Event::listen(JobFailed::class, [\App\Listeners\Delivery\RecordMailDelivery::class, 'handleFailed']);
+
         DateFilters::register();
 
         // Instrumentación de BD (consultas lentas, exceso de consultas, N+1). Ver config/ops.php.
@@ -358,6 +362,9 @@ class AppServiceProvider extends ServiceProvider
         // -------------------------------------------
         // Singletons de servicios de la aplicación
         // -------------------------------------------
+
+        // Web Push: pasarela real (sustituible en las pruebas).
+        $this->app->bind(\App\Services\Push\WebPushGateway::class, \App\Services\Push\MinishlinkWebPushGateway::class);
 
         // Resolver para inyectar StatusChanger en cualquier BaseRepository
         $this->app->resolving(BaseRepository::class, function($repo, $app) {

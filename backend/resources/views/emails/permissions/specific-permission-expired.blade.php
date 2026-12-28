@@ -9,4 +9,6 @@ Si todavía necesitas este acceso, contacta a un administrador para que lo renue
 
 Saludos,<br>
 {{ config('app.name') }}
+
+<small>Recibes este aviso porque tienes activadas las notificaciones por correo. Puedes desactivarlas en [tu perfil]({{ $preferencesUrl }}).</small>
 @endcomponent

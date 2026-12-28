@@ -76,6 +76,8 @@ class Notification extends Model
         'read_at',
         'telegram_status',
         'telegram_sent_at',
+        'push_status',
+        'push_sent_at',
     ];
 
     /**

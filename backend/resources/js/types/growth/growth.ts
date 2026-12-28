@@ -348,3 +348,12 @@ export interface RankingOutcomes {
   winners_week: { events: number; players: number }
   caches: { name: string; cached: boolean }[]
 }
+
+export interface DeliveryOutcomes {
+  by_type: { channel: 'mail' | 'push'; type: string; sent: number; failed: number; expired: number; delivery_pct: number | null }[]
+  mail_by_day: { day: string; sent: number; failed: number }[]
+  top_domains: { domain: string; sent: number }[]
+  push: { configured: boolean; subscriptions: number; users: number }
+  queue: { failed_jobs: number; oldest_failed_at: string | null; pending_jobs: number; failed_alert_threshold: number }
+  config: { mailer: string; warnings: string[] }
+}

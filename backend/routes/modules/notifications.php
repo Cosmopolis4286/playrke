@@ -7,7 +7,9 @@
 | Rutas para gestión de notificaciones persistentes
 */
 
+use App\Http\Controllers\EmailPreferenceController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Push\PushSubscriptionController;
 use App\Http\Controllers\Telegram\TelegramLinkController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use Illuminate\Support\Facades\Route;
@@ -39,6 +41,19 @@ Route::middleware(['auth', 'web', 'throttle:120,1'])->prefix('notifications')->g
 
     // Eliminar notificación
     Route::delete('{id}', [NotificationController::class, 'destroy'])->name('notifications.delete');
+});
+
+// Avisos por correo: el usuario los activa o desactiva (verificación y recuperación se envían siempre).
+Route::middleware(['auth', 'web'])->prefix('email-notifications')->group(function() {
+    Route::get('/', [EmailPreferenceController::class, 'show'])->name('notifications.email.show');
+    Route::put('/', [EmailPreferenceController::class, 'update'])->middleware('throttle:20,1')->name('notifications.email.update');
+});
+
+// Web Push: un registro por navegador del usuario.
+Route::middleware(['auth', 'web'])->prefix('push')->group(function() {
+    Route::get('/', [PushSubscriptionController::class, 'status'])->name('notifications.push.status');
+    Route::post('/', [PushSubscriptionController::class, 'store'])->middleware('throttle:20,1')->name('notifications.push.store');
+    Route::delete('/', [PushSubscriptionController::class, 'destroy'])->middleware('throttle:20,1')->name('notifications.push.destroy');
 });
 
 // Telegram: el usuario conecta su chat para recibir avisos por el bot.
