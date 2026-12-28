@@ -33,6 +33,7 @@ final class BingoCardGenerateDTO
             receiptImage: $data['receipt_image'] ?? null,
             expectedCardPrice: isset($data['expected_card_price']) ? (float) $data['expected_card_price'] : null,
             paymentMethod: (string) ($data['payment_method'] ?? self::PAYMENT_MOBILE_PAYMENT),
+            idempotencyKey: isset($data['idempotency_key']) && $data['idempotency_key'] !== '' ? (string) $data['idempotency_key'] : null,
         );
     }
 
@@ -50,6 +51,8 @@ final class BingoCardGenerateDTO
         public readonly ?float $expectedCardPrice = null,
         /** cash | mobile_payment | bank_transfer — efectivo va sin comprobante. */
         public readonly string $paymentMethod = self::PAYMENT_MOBILE_PAYMENT,
+        /** Clave de idempotencia del intento de venta (cabecera Idempotency-Key): un reintento no vende dos veces. */
+        public readonly ?string $idempotencyKey = null,
     ) {
     }
 }

@@ -6,7 +6,6 @@ namespace Tests\Feature\Games\Bingo;
 
 use App\Domains\Games\Bingo\Events\BingoPlayersProgress;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
-use App\Domains\Games\Bingo\Services\Game\BingoDrawService;
 use App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomMetricsSynchronizer;
 use App\Models\Games\Common\Utils\GameStatus;
 use ArrayObject;
@@ -26,8 +25,8 @@ class BingoP1ImprovementsTest extends TestCase
     public function a_missing_heartbeat_is_only_stale_if_it_stays_missing_longer_than_the_margin() : void
     {
         Cache::flush();
-        $stale = new ReflectionMethod(BingoDrawService::class, 'heartbeatIsStale');
-        $service = app(BingoDrawService::class);
+        $stale = new ReflectionMethod(\App\Domains\Games\Bingo\Services\Game\BingoDrawHeartbeat::class, 'isStale');
+        $service = app(\App\Domains\Games\Bingo\Services\Game\BingoDrawHeartbeat::class);
         $this->travelTo(now());
 
         // Primera vez que falta: puede ser el instante entre tomar el lock y el primer latido → no se roba.

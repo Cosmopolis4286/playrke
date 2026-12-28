@@ -91,7 +91,13 @@ final class StartBingoDrawJob implements ShouldBeUniqueUntilProcessing, ShouldQu
         // detecta este caso y retoma desde la última ficha persistida en vez de reiniciar.
         Log::info('[StartBingoDrawJob] Iniciando/retomando sorteo autónomo', ['room_id' => $room->id]);
 
-        $drawService->startDraw($room);
+        $stepped = config('bingo.draw_mode') === 'stepped';
+        $result = $drawService->startDraw($room, $stepped);
+
+        // Modo por pasos: la ficha ya salió; el siguiente paso vuelve tras el intervalo sin ocupar un worker mientras tanto.
+        if (($result['deferred'] ?? false) === true) {
+            self::dispatch($this->roomId)->delay(now()->addSeconds(max(1, (int) ($result['delay'] ?? 1))));
+        }
     }
 
     /** Clave única por sala — impide encolar dos sorteos para la misma sala. */

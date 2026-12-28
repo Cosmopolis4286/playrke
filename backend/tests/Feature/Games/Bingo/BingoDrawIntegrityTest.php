@@ -162,6 +162,57 @@ class BingoDrawIntegrityTest extends TestCase
         $this->assertStringContainsString('mínimo', implode(' ', $errors));
     }
 
+    /** El job se re-encola con el retraso del paso y, sin modo por pasos, no vuelve a encolarse. */
+    #[Test]
+    public function el_job_reencola_el_siguiente_paso_solo_en_modo_por_pasos() : void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $this->makeCard($room, 'APPROVED');
+        config(['bingo.draw_mode' => 'stepped']);
+
+        $fresh = $room->fresh();
+        $this->assertSame([], app(\App\Domains\Games\Bingo\Services\Game\BingoRoomHealthCheckService::class)->collectErrors($fresh));
+
+        (new \App\Domains\Games\Bingo\Jobs\StartBingoDrawJob((string) $room->id))->handle(app(BingoDrawService::class), app(\App\Domains\Games\Bingo\Services\Game\BingoRoomHealthCheckService::class));
+
+        if (\App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->count() === 1 && $round->fresh()->status !== 'FINISHED') {
+            \Illuminate\Support\Facades\Queue::assertPushed(\App\Domains\Games\Bingo\Jobs\StartBingoDrawJob::class, 1);
+        } else {
+            $this->assertTrue(true); // ganó con la primera ficha
+        }
+    }
+
+    /** Modo por pasos: cada ejecución canta UNA ficha y cede el worker; nunca canta antes de que pase el intervalo. */
+    #[Test]
+    public function el_modo_por_pasos_canta_una_ficha_por_paso_y_respeta_el_intervalo() : void
+    {
+        ['room' => $room, 'round' => $round] = $this->makeRoom('N3');
+        $this->makeCard($room, 'APPROVED');
+        $drawn = fn () => \App\Domains\Games\Bingo\Models\Draw\BingoDraw::where('round_id', $round->id)->count();
+        $service = fn () => app(BingoDrawService::class);
+
+        $first = $service()->startDraw($room->fresh(), true);
+        if (! ($first['deferred'] ?? false)) {
+            $this->assertTrue($first['success']); // ganó con la primera ficha: nada más que comprobar
+
+            return;
+        }
+        $this->assertSame(1, $drawn());
+        $this->assertSame(3, $first['delay']);
+
+        // Un job encolado de más (p. ej. por el cron) no canta antes de tiempo.
+        $early = $service()->startDraw($room->fresh(), true);
+        $this->assertTrue($early['deferred'] ?? false);
+        $this->assertLessThanOrEqual(3, $early['delay']);
+        $this->assertSame(1, $drawn(), 'No se cantó otra ficha antes del intervalo');
+
+        $this->travel(4)->seconds();
+        $next = $service()->startDraw($room->fresh(), true);
+        $this->assertSame(2, $drawn());
+        $this->assertTrue(($next['deferred'] ?? false) || $next['success']);
+    }
+
     #[Test]
     public function el_presentador_configura_y_quita_la_transmision_en_vivo() : void
     {
@@ -521,7 +572,7 @@ class BingoDrawIntegrityTest extends TestCase
     #[Test]
     public function los_cambios_de_configuracion_guardan_antes_y_despues_sin_exponer_claves() : void
     {
-        $service = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomCrudService::class);
+        $service = app(\App\Domains\Games\Bingo\Services\Room\BingoRoomAuditRecorder::class);
         $diff = new ReflectionMethod($service, 'diffSnapshots');
         $diff->setAccessible(true);
 

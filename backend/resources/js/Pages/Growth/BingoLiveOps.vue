@@ -40,7 +40,7 @@ onMounted(load)
         </div>
         <div class="col-4">
           <h4>{{ data.now.draw_workers }}</h4><p class="mb-0 small">
-            Workers de sorteo
+            Workers de sorteo · modo {{ data.now.draw_mode === 'stepped' ? 'por pasos' : 'un worker por sala' }}
           </p>
         </div>
       </div>
@@ -62,6 +62,8 @@ onMounted(load)
               &gt; 15 s
             </th><th class="text-end">
               &gt; 60 s
+            </th><th class="text-end" title="Ventas del punto de venta reintentadas que se respondieron sin duplicar">
+              Ventas repetidas evitadas
             </th>
           </tr>
         </thead>
@@ -82,6 +84,9 @@ onMounted(load)
             </td>
             <td class="text-end">
               {{ d.over_60s }}
+            </td>
+            <td class="text-end">
+              {{ d.sale_replays }}
             </td>
           </tr>
         </tbody>

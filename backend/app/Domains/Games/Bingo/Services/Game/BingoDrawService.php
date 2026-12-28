@@ -14,20 +14,16 @@ use App\Domains\Games\Bingo\Models\Draw\BingoDraw;
 use App\Domains\Games\Bingo\Models\Draw\BingoDrawCode;
 use App\Domains\Games\Bingo\Models\Pattern\BingoPattern;
 use App\Domains\Games\Bingo\Models\Room\BingoRoom;
-use App\Domains\Games\Bingo\Models\Room\User\BingoRoomUser;
 use App\Domains\Games\Bingo\Models\Round\BingoRound;
 use App\Domains\Games\Bingo\Models\Round\BingoRoundNearWinner;
 use App\Domains\Games\Bingo\Services\Room\BingoRoomAuditLogger;
-use App\Domains\Games\Bingo\Services\Room\BingoRoomStatsAggregator;
 use App\Domains\Games\Bingo\Services\Winner\BingoPrizePayoutService;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
 use App\Domains\Platform\WinEvent\Services\WinEventService;
-use App\Exceptions\Domain\ExchangeRate\ExchangeRateException;
 use App\Models\GameParticipation;
 use App\Models\Games\Common\Utils\GameStatus;
 use App\Models\Roles\Player\External\ExternalPlayerParticipation;
 use App\Models\User;
-use App\Services\ExchangeRate\CurrencyExchangeRateService;
 use App\Services\Games\GameCompletionService;
 use App\Services\User\UserLevelService;
 use DomainException;
@@ -43,16 +39,8 @@ final class BingoDrawService
 
     /** Número de fichas entre cada verificación de compras mid-sorteo. */
     private const ACTIVE_CARDS_REFRESH_INTERVAL = 5;
-    // En local se usa config('bingo.dev_chip_interval_seconds') si no hay time_chip en la config.
-    private const CHIP_INTERVAL_DEV = 3;
-    private const CHIP_INTERVAL_SECONDS = 5; // fallback si time_chip no está configurado
     private const DRAW_LOCK_MIN_TTL_SECONDS = 5400;
     private const DRAW_LOCK_SAFETY_MARGIN_SECONDS = 1800;
-    /** Margen extra antes de dar por muerto al worker dueño del lock (ver heartbeatIsStale). */
-    private const HEARTBEAT_GRACE_SECONDS = 60;
-
-    /** Valor que awaitHostSignal() devuelve cuando el presentador pidió deshacer la última bola. */
-    private const HOST_UNDO = -1;
 
     /**
      * Cartones elegibles de la sala, cacheados en memoria durante la corrida del sorteo.
@@ -79,43 +67,26 @@ final class BingoDrawService
     /** Intervalo entre fichas (segundos) de la corrida activa — usado para calcular el TTL del cache de draw-state. */
     private int $currentInterval = 5;
 
+    /** Si esta ejecución ya cantó una ficha (en modo por pasos, la siguiente le toca al próximo paso). */
+    private bool $drewThisRun = false;
+
     /** Intento de la semilla con que salió la última ficha elegida por el sistema (null = a mano). */
     private ?int $lastPickAttempt = null;
 
-    /** Quién pidió deshacer la bola (la deja awaitHostSignal para auditar en undoLastChip). */
-    private ?string $pendingUndoBy = null;
-
-    /** Cache de tasas de cambio activas resuelta por moneda durante la corrida actual. */
-    private array $rateCache = [];
-
-    private static function heartbeatKey(string $roomId) : string
-    {
-        return "bingo:draw-heartbeat:{$roomId}";
-    }
-
-    private static function heartbeatMissingKey(string $roomId) : string
-    {
-        return "bingo:draw-heartbeat-missing:{$roomId}";
-    }
-
-    /** Parte igual de $amount entre $shares, truncada a $decimals (nunca hacia arriba). */
-    private static function shareDown(float $amount, int $shares, int $decimals) : float
-    {
-        if ($shares <= 1) {
-            return $amount;
-        }
-
-        $factor = 10 ** $decimals;
-
-        return floor(round($amount * $factor / $shares, 6)) / $factor;
-    }
+    /**
+     * Modo por pasos (BINGO_DRAW_MODE=stepped, solo salas de ritmo automático): cada ejecución canta UNA ficha y
+     * devuelve `deferred` en vez de dormir; el job se vuelve a encolar con retraso. Así un worker atiende muchas salas.
+     */
+    private bool $stepped = false;
 
     public function __construct(
         private readonly BingoPrizePayoutService $prizePayoutService,
         private readonly WinEventService $winEventService,
         private readonly BingoRoomAuditLogger $auditLogger,
-        private readonly BingoRoomStatsAggregator $statsAggregator,
-        private readonly CurrencyExchangeRateService $currencyExchangeRate,
+        private readonly BingoDrawPacing $pacing,
+        private readonly BingoRoundCloser $closer,
+        private readonly BingoDrawPrizeResolver $prizes,
+        private readonly BingoDrawHeartbeat $heartbeat,
         private readonly GameCompletionService $gameCompletionService,
         private readonly UserLevelService $userLevelService,
         private readonly BingoPatternPositionResolver $patternResolver = new BingoPatternPositionResolver,
@@ -192,7 +163,7 @@ final class BingoDrawService
             }
 
             // Sala anulada (voidStartedDraw) entre la ficha y el reclamo: sin ganadores.
-            if ($this->roomWasCancelled((string) $room->id)) {
+            if ($this->pacing->roomWasCancelled((string) $room->id)) {
                 return null;
             }
 
@@ -332,7 +303,7 @@ final class BingoDrawService
             $card->update(['status' => BingoCard::STATUS_WINNER]);
             $this->invalidateActiveCardsCache();
 
-            $prizeAmounts = $this->resolvePrizeAmounts($room, $round, $card, $shareCount);
+            $prizeAmounts = $this->prizes->resolvePrizeAmounts($room, $round, $card, $shareCount);
 
             // Jackpot progresivo: si la ronda lo gana (cartón lleno en pocas bolas) el
             // pozo se suma al premio y viaja por el mismo pago. Descuento del pozo y
@@ -347,7 +318,7 @@ final class BingoDrawService
                 $isLuckyWinner,
             );
             if ($jackpotUsd > 0) {
-                $jackpotLocal = floor($this->convertToLocal($jackpotUsd, (string) $card->currency_id) * 100) / 100;
+                $jackpotLocal = floor($this->prizes->convertToLocal($jackpotUsd, (string) $card->currency_id) * 100) / 100;
                 $prizeAmounts['usd_amount'] = round($prizeAmounts['usd_amount'] + $jackpotUsd, 4);
                 $prizeAmounts['local_amount'] = round($prizeAmounts['local_amount'] + $jackpotLocal, 2);
             }
@@ -600,8 +571,10 @@ final class BingoDrawService
         return $players;
     }
 
-    public function startDraw(BingoRoom $room) : array
+    public function startDraw(BingoRoom $room, bool $stepped = false) : array
     {
+        $this->stepped = $stepped;
+        $this->drewThisRun = false;
         @set_time_limit(0);
         ignore_user_abort(true);
 
@@ -616,8 +589,8 @@ final class BingoDrawService
         // a 60 s ya superan los 90 min fijos anteriores, permitiendo que otro
         // worker entre mientras el primer sorteo sigue activo.
         $variant = $room->config?->game_variant ?? BingoVariant::BINGO_75;
-        $expectedDrawSeconds = BingoVariant::totalChips($variant) * $this->resolveChipInterval($room);
-        if ($this->isHostPaced($room)) {
+        $expectedDrawSeconds = BingoVariant::totalChips($variant) * $this->pacing->resolveChipInterval($room);
+        if ($this->pacing->isHostPaced($room)) {
             // En vivo: el ritmo lo marca el presentador; margen amplio (el latido
             // se renueva mientras espera, así que un worker muerto se sigue detectando).
             $expectedDrawSeconds = max($expectedDrawSeconds, 6 * 3600);
@@ -633,7 +606,7 @@ final class BingoDrawService
             // tenía murió (deploy, OOM), sin esto la sala quedaba congelada
             // hasta que venciera. El latido lo renueva cada ficha: si está
             // vencido, el dueño anterior ya no sortea y se puede retomar.
-            if (! $this->heartbeatIsStale($roomId, $this->resolveChipInterval($room))) {
+            if (! $this->heartbeat->isStale($roomId, $this->pacing->resolveChipInterval($room))) {
                 Log::warning('[BingoDrawService] Otro worker ya tiene el lock del sorteo — abortando duplicado', [
                     'room_id' => $roomId,
                 ]);
@@ -643,7 +616,7 @@ final class BingoDrawService
 
             Log::warning('[BingoDrawService] Lock del sorteo sin latido — el worker anterior murió, se retoma', [
                 'room_id' => $roomId,
-                'last_heartbeat' => Cache::get(self::heartbeatKey($roomId)),
+                'last_heartbeat' => Cache::get(BingoDrawHeartbeat::key($roomId)),
             ]);
             $drawLock->forceRelease();
 
@@ -652,13 +625,21 @@ final class BingoDrawService
             }
         }
 
-        try {
-            $this->beatHeartbeat($roomId);
+        $deferred = false;
 
-            return $this->runDraw($room);
+        try {
+            $this->heartbeat->beat($roomId);
+
+            $result = $this->runDraw($room);
+            $deferred = (bool) ($result['deferred'] ?? false);
+
+            return $result;
         } finally {
-            Cache::forget(self::heartbeatKey($roomId));
-            Cache::forget(self::heartbeatMissingKey($roomId));
+            // Entre pasos el latido se conserva: la sala sigue viva aunque ningún worker la tenga en este instante.
+            if (! $deferred) {
+                Cache::forget(BingoDrawHeartbeat::key($roomId));
+                Cache::forget(BingoDrawHeartbeat::missingKey($roomId));
+            }
             $drawLock->release();
         }
     }
@@ -711,140 +692,6 @@ final class BingoDrawService
         return $this->activeCardsCache[$withKey];
     }
 
-    /** Ver closeRoomIfFinalRound(): corre tras confirmar el cierre de la sala. */
-    private function afterRoomFinished(BingoRoom $room) : void
-    {
-        // Pagar al creador su comisión (+ fondos del premio en Premio/Servicio
-        // puras) de las ventas con billetera. Nunca lanza: un fallo queda como
-        // alerta de conciliación. Idempotente si el cierre se reintenta.
-        try {
-            app(\App\Domains\Games\Bingo\Services\Room\Metrics\BingoRoomCreatorPayoutService::class)->payoutOnClose($room);
-        } catch (Throwable $e) {
-            Log::error('[BingoDrawService] Error al pagar al creador de la sala', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        try {
-            $room->refresh();
-            $this->statsAggregator->aggregate($room);
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] Error al calcular estadísticas de sala', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-
-        $this->reportGamesPlayed($room);
-    }
-
-    /**
-     * Ronda cerrada sin ganador (p. ej. ningún cartón elegible porque todos los
-     * pagos seguían en revisión) con bote en dinero: queda como alerta de
-     * conciliación para decidir su destino, en vez de quedar el bote olvidado.
-     */
-    private function alertRoundWithoutWinner(BingoRoom $room, BingoRound $round) : void
-    {
-        $pool = (float) ($room->fresh()?->prize_pool ?? 0);
-        if ($pool <= 0) {
-            return;
-        }
-
-        app(\App\Services\Platform\FinancialReconciliationService::class)->record(
-            type: \App\Models\Platform\FinancialReconciliationItem::TYPE_BINGO_ROUND_NO_WINNER,
-            message: "La ronda {$round->round} de la sala #{$room->uuid_code} terminó sin ganador con bote de {$pool} USD: decidir su destino.",
-            amount: $pool,
-            roomId: (string) $room->id,
-            idempotencyKey: "bingo-round-no-winner-{$round->id}",
-            details: ['round_id' => (string) $round->id, 'currency' => 'USD'],
-        );
-    }
-
-    /**
-     * Sala en vivo: espera la señal "siguiente bola" del presentador en vez de
-     * dormir time_chip segundos. Devuelve la bola que el presentador sorteó a
-     * mano (null = la elige el sistema). Respeta la pausa, descarta pulsaciones durante
-     * el mínimo entre bolas (doble clic) y, si el presentador desaparece
-     * (host_idle_auto_seconds), retoma el ritmo automático para no colgar el
-     * worker. Renueva el latido mientras espera y sale si la sala se cancela.
-     */
-    private function awaitHostSignal(BingoRoom $room, bool $first = false) : ?int
-    {
-        $roomId = (string) $room->id;
-        $gap = (int) config('bingo.host_min_gap_seconds', 2);
-
-        // El presentador ya no respondía: la sala sigue en automático hasta que
-        // vuelva a pedir una bola (requestNext limpia esta marca).
-        if (Cache::has(BingoPresenterService::autoKey($roomId))) {
-            if (! Cache::has(BingoPresenterService::nextKey($roomId))) {
-                $auto = $this->resolveChipInterval($room);
-                if ($auto > 0) {
-                    sleep($auto);
-                }
-
-                return null;
-            }
-            Cache::forget(BingoPresenterService::autoKey($roomId));
-        }
-
-        if (! $first && $gap > 0) {
-            sleep($gap);
-        }
-        // Pulsaciones durante la bola anterior / el mínimo: no cuentan. La
-        // señal previa a la primera bola sí vale (el presentador puede adelantarse).
-        if (! $first) {
-            Cache::forget(BingoPresenterService::nextKey($roomId));
-        }
-
-        $idleLimit = (int) config('bingo.host_idle_auto_seconds', 0);
-        $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
-
-        while (true) {
-            $this->beatHeartbeat($roomId);
-
-            if ($this->roomWasCancelled($roomId)) {
-                return null;
-            }
-
-            // Deshacer la última bola vale incluso en pausa. Antes de la primera bola no hay nada que deshacer.
-            if (is_array($undo = Cache::pull(BingoPresenterService::undoKey($roomId)))) {
-                if (! $first) {
-                    $this->pendingUndoBy = isset($undo['by']) ? (string) $undo['by'] : null;
-
-                    return self::HOST_UNDO;
-                }
-            }
-
-            if (Cache::has(BingoPresenterService::pausedKey($roomId))) {
-                // En pausa no corre el reloj de inactividad.
-                $deadline = $idleLimit > 0 ? microtime(true) + $idleLimit : null;
-            } elseif (is_array($signal = Cache::pull(BingoPresenterService::nextKey($roomId)))) {
-                // ['chip' => n] = bola sorteada a mano por el presentador; ['chip' => null] = la elige el sistema.
-                return isset($signal['chip']) ? (int) $signal['chip'] : null;
-            } elseif ($deadline !== null && microtime(true) >= $deadline) {
-                Cache::put(BingoPresenterService::autoKey($roomId), 1, now()->addDay());
-                Log::warning('[BingoDrawService] El presentador no respondió — se retoma el ritmo automático', ['room_id' => $roomId]);
-
-                try {
-                    broadcast(new \App\Domains\Games\Bingo\Events\BingoPresenterUpdated((int) $roomId, 'auto', null));
-                } catch (Throwable $e) {
-                    report($e);
-                }
-
-                return null;
-            }
-
-            usleep(300_000);
-        }
-    }
-
-    /** Marca de "sigo sorteando" del worker que tiene el lock (se renueva cada ficha). */
-    private function beatHeartbeat(string $roomId) : void
-    {
-        Cache::put(self::heartbeatKey($roomId), now()->timestamp, now()->addDay());
-    }
-
     private function broadcastPlayersProgress(BingoRoom $room, array $patternPositions, array $drawnNumbers) : void
     {
         $players = $this->computePlayersProgress($room, $patternPositions, $drawnNumbers);
@@ -882,119 +729,13 @@ final class BingoDrawService
                 ]);
 
                 if (property_exists($event, 'roomId')) {
-                    $this->beatHeartbeat((string) $event->roomId);
+                    $this->heartbeat->beat((string) $event->roomId);
                 }
                 if ((int) $delays[$attempt] > 0) {
                     sleep((int) $delays[$attempt]);
                 }
             }
         }
-    }
-
-    /**
-     * Si la ronda que acaba de terminar es la última configurada para la sala,
-     * cambia el status de la sala a FINISHED y registra finished_at.
-     */
-    private function closeRoomIfFinalRound(BingoRoom $room, BingoRound $round) : void
-    {
-        // Obtener número total de rondas desde la configuración de la sala
-        $config = $room->relationLoaded('config') ? $room->config : $room->load('config')->config;
-        $totalRounds = (int) ($config?->rounds ?? 1);
-
-        // Contar cuántas rondas están ya FINISHED (incluyendo la que acaba de cerrarse)
-        $finishedRounds = BingoRound::where('room_id', (string) $room->id)
-            ->where('status', 'FINISHED')
-            ->count();
-
-        Log::info('[BingoDrawService] Evaluando cierre de sala', [
-            'room_id' => $room->id,
-            'round_finished' => $round->round,
-            'total_rounds' => $totalRounds,
-            'finished_count' => $finishedRounds,
-        ]);
-
-        if ($finishedRounds < $totalRounds) {
-            // Quedan rondas pendientes — no cerrar la sala todavía.
-            $this->scheduleNextRound($room);
-
-            return;
-        }
-
-        // Es la ronda final: cambiar status de la sala a FINISHED
-        $finishedId = GameStatus::codeToId('FINISHED');
-
-        if (! $finishedId) {
-            Log::warning('[BingoDrawService] No existe GameStatus con code=FINISHED — sala no cerrada automáticamente');
-
-            return;
-        }
-
-        $room->update([
-            'status_id' => $finishedId,
-            'finished_at' => now(),
-        ]);
-
-        Log::info('[BingoDrawService] Sala cerrada (FINISHED)', [
-            'room_id' => $room->id,
-            'status_id' => $finishedId,
-            'finished_at' => now()->toISOString(),
-        ]);
-
-        // Efectos externos al cierre (pago al creador, estadísticas, partidas
-        // jugadas) DESPUÉS de confirmar la transacción de closeRoundAndRoom():
-        // dentro de ella alargaban los locks de ronda/sala, y si la transacción
-        // se revertía igual quedaban hechos.
-        DB::afterCommit(fn () => $this->afterRoomFinished($room));
-    }
-
-    /**
-     * Marca la ronda como FINISHED y registra la última ficha.
-     */
-    private function closeRound(BingoRound $round) : void
-    {
-        $round->update([
-            'status' => 'FINISHED',
-            // Filtrar también por round_id para no coger el último chip de otra ronda
-            // en juegos multi-ronda con timestamps de segundo granularity.
-            'last_chip' => BingoDraw::where('room_id', (string) $round->room_id)
-                ->where('round_id', (string) $round->id)
-                ->orderBy('created_at', 'desc')
-                ->value('chip'),
-        ]);
-
-        BingoGameService::forgetRoundCache((string) $round->room_id);
-
-        Log::info('[BingoDrawService] Ronda cerrada', [
-            'round_id' => $round->id,
-            'round' => $round->round,
-        ]);
-    }
-
-    /**
-     * Cierra la ronda y luego la sala (si es la ronda final) dentro de una
-     * transacción para evitar el estado inconsistente "ronda FINISHED + sala IN_PROGRESS".
-     * Si closeRoomIfFinalRound() falla, lanza excepción y la transacción revierte
-     * el cierre de ronda también — el reintento del job lo reintenta completo.
-     */
-    private function closeRoundAndRoom(BingoRound $round, BingoRoom $room) : void
-    {
-        DB::transaction(function() use ($round, $room) {
-            $this->closeRound($round);
-            $this->closeRoomIfFinalRound($room, $round);
-        });
-
-        // Ya confirmado: que el resync (draw-state) vea la ronda nueva y no la que acaba de cerrar.
-        BingoGameService::forgetRoundCache((string) $room->id);
-    }
-
-    /**
-     * Convierte un monto USD a moneda local con la tasa activa de la moneda del
-     * cartón. Sin tasa activa lanza (requireActiveRate): nunca se paga el monto
-     * en USD como si fuera moneda local.
-     */
-    private function convertToLocal(float $usdAmount, string $currencyId) : float
-    {
-        return round($usdAmount * $this->requireActiveRate($currencyId), 4);
     }
 
     private function createDrawRecord(string $roomId, string $roundId, int $chip, int $time, string $variant, array $allDrawnSoFar) : BingoDraw
@@ -1119,7 +860,7 @@ final class BingoDrawService
         $this->recordNearWinners($round, $nearCards, $winningCardIds, count($drawnNumbers));
 
         // Cerrar la ronda y la sala (si es la ronda final) en una sola transacción
-        $this->closeRoundAndRoom($round, $room);
+        $this->closer->closeRoundAndRoom($round, $room);
 
         // Evento de fin de juego para toda la sala. 'prize' es el total repartido
         // en este chip — si dos o más cartones completan el patrón a la vez (cada
@@ -1216,7 +957,7 @@ final class BingoDrawService
         array $drawnNumbers,
         int $lastDrawId,
     ) : array {
-        $this->closeRoundAndRoom($round, $room);
+        $this->closer->closeRoundAndRoom($round, $room);
 
         $winners = $prizes->map(fn (BingoCardPrize $prize) => [
             'user_id' => (int) $prize->creator_user_id,
@@ -1268,80 +1009,11 @@ final class BingoDrawService
         ];
     }
 
-    /**
-     * Obtiene la tasa de cambio activa más reciente para una moneda, delegando
-     * a la fuente única de verdad (CurrencyExchangeRateService → exchange_rates).
-     * Cacheada en memoria por moneda durante la corrida actual del servicio:
-     * un sorteo puede tener decenas de cartones ganadores y todos comparten
-     * la misma tasa vigente en ese instante.
-     *
-     * Devuelve null (en vez de lanzar) si no hay tasa activa: un sorteo ya en
-     * curso no debe interrumpirse a mitad de camino por esto — el llamador
-     * decide cómo proceder (ver convertToLocal) y siempre queda registrado.
-     */
-    private function getActiveRateOrNull(string $currencyId) : ?float
-    {
-        if (array_key_exists($currencyId, $this->rateCache)) {
-            return $this->rateCache[$currencyId];
-        }
-
-        try {
-            return $this->rateCache[$currencyId] = $this->currencyExchangeRate->getActiveRate($currencyId);
-        } catch (ExchangeRateException $e) {
-            Log::error('[BingoDrawService] Sin tasa de cambio activa al calcular premio — monto quedará SIN CONVERTIR (revisar manualmente)', [
-                'currency_id' => $currencyId,
-                'error' => $e->getMessage(),
-            ]);
-
-            return $this->rateCache[$currencyId] = null;
-        }
-    }
-
-    /**
-     * Sin latido reciente: el worker dueño del lock dejó de sortear. Margen de
-     * tres intervalos más 60 s, para no robar el lock a un sorteo vivo que tarde
-     * en emitir una ficha.
-     *
-     * Si el latido no existe pero el lock sigue tomado, no se puede asumir que el dueño vive: la
-     * clave se pierde si Redis la desaloja por memoria o se reinicia sin persistencia, y entonces el
-     * sorteo quedaba congelado hasta que venciera el lock (mínimo 90 min). Se anota cuándo se vio
-     * por primera vez la ausencia y solo se declara vencido si persiste más que ese mismo margen
-     * (un dueño vivo la reescribe en cada ficha; así tampoco se roba el lock en el instante entre
-     * tomarlo y el primer latido, ni a un lock de una versión anterior que aún no latía).
-     */
-    private function heartbeatIsStale(string $roomId, int $interval) : bool
-    {
-        $margin = max($interval, 1) * 3 + self::HEARTBEAT_GRACE_SECONDS;
-        $last = Cache::get(self::heartbeatKey($roomId));
-
-        if ($last === null) {
-            $missingKey = self::heartbeatMissingKey($roomId);
-            $since = Cache::get($missingKey);
-
-            if ($since === null) {
-                Cache::put($missingKey, now()->timestamp, now()->addDay());
-
-                return false;
-            }
-
-            return now()->timestamp - (int) $since > $margin;
-        }
-
-        Cache::forget(self::heartbeatMissingKey($roomId));
-
-        return now()->timestamp - (int) $last > $margin;
-    }
-
     /** Invalida el cache de cartones activos — usar tras cambiar el status de un cartón. */
     private function invalidateActiveCardsCache() : void
     {
         $this->activeCardsCache = [];
         // No resetear currentChipIndex — lo actualiza el draw loop por chip.
-    }
-
-    private function isHostPaced(BingoRoom $room) : bool
-    {
-        return ($room->config?->draw_pacing ?? BingoPresenterService::PACING_AUTO) === BingoPresenterService::PACING_HOST;
     }
 
     /**
@@ -1406,193 +1078,11 @@ final class BingoDrawService
         }
     }
 
-    /**
-     * Registra "partida jugada" (XP/logros) para cada jugador de la sala que ya
-     * cerró. Los ganadores ya recibieron su XP de victoria en claimCardWin(); aquí
-     * solo se les evita duplicar la entrada de "partida jugada" via reportParticipation,
-     * que ya la registra junto con el XP de victoria. Vendedores/administradores de
-     * la sala (role SELLER/ADMIN) no cuentan como jugadores para este propósito.
-     */
-    private function reportGamesPlayed(BingoRoom $room) : void
-    {
-        try {
-            $players = BingoRoomUser::where('room_id', (string) $room->id)->get()
-                ->filter(fn (BingoRoomUser $ru) => $ru->isPlayer());
-
-            $xpForPlaying = $this->userLevelService->calculateXpReward('game_played');
-
-            foreach ($players as $roomUser) {
-                if ($roomUser->winner === 'Y') {
-                    // Ya se registró en claimCardWin() con won=true.
-                    continue;
-                }
-
-                $user = $roomUser->user;
-                if (! $user) {
-                    continue;
-                }
-
-                $this->gameCompletionService->reportParticipation(
-                    user: $user,
-                    game: GameParticipation::GAME_BINGO,
-                    won: false,
-                    xp: $xpForPlaying,
-                    roomId: (string) $room->id,
-                );
-            }
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] Error al registrar partidas jugadas de la sala', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-
-    /**
-     * No permitir fallback 1:1 entre monedas distintas.
-     *
-     * @throws ExchangeRateException
-     */
-    private function requireActiveRate(string $currencyId) : float
-    {
-        $rate = $this->getActiveRateOrNull($currencyId);
-
-        if ($rate === null || $rate <= 0) {
-            throw ExchangeRateException::noActiveRate($currencyId);
-        }
-
-        return $rate;
-    }
-
-    /**
-     * Intervalo efectivo entre bolas, compartido por el TTL del lock y el loop.
-     */
-    private function resolveChipInterval(BingoRoom $room) : int
-    {
-        $configInterval = (int) ($room->config?->time_chip ?? 0);
-
-        return $configInterval > 0
-            ? $configInterval
-            : (app()->environment('local')
-                ? (int) config('bingo.dev_chip_interval_seconds', self::CHIP_INTERVAL_DEV)
-                : self::CHIP_INTERVAL_SECONDS);
-    }
-
-    /**
-     * Bola sorteada a mano por el presentador: solo vale si está en rango y no
-     * salió ya (defensa en profundidad: BingoPresenterService ya lo valida al
-     * recibirla). Si no vale, se cae a la elección del sistema y se deja log.
-     *
-     * @param int[] $drawn
-     */
-    private function resolveHostChip(?int $chip, int $totalChips, array $drawn, string $roomId) : ?int
-    {
-        if ($chip === null) {
-            return null;
-        }
-
-        if ($chip < 1 || $chip > $totalChips || in_array($chip, $drawn, true)) {
-            Log::error('[BingoDrawService] Bola manual del presentador inválida — la elige el sistema', [
-                'room_id' => $roomId,
-                'chip' => $chip,
-            ]);
-
-            return null;
-        }
-
-        return $chip;
-    }
-
-    /**
-     * Monto del premio de UN cartón ganador. Con $shareCount > 1 (varios
-     * cartones completaron el patrón con la misma ficha) cada uno recibe una
-     * parte igual, redondeada hacia abajo para que la suma nunca supere el
-     * premio de la ronda.
-     */
-    private function resolvePrizeAmounts(BingoRoom $room, BingoRound $round, BingoCard $card, int $shareCount = 1) : array
-    {
-        $shareCount = max(1, $shareCount);
-
-        if ($round->prize_type === 'FIXED') {
-            // prizes pre-cargados por claimCardWin() antes de abrir la TX
-            $fixedPrize = $round->prizes->firstWhere('currency_id', (string) $card->currency_id);
-
-            if ($fixedPrize) {
-                $localAmount = self::shareDown((float) $fixedPrize->prize_value, $shareCount, 2);
-                $rate = $this->requireActiveRate((string) $card->currency_id);
-                $usdAmount = round($localAmount / $rate, 4);
-
-                return ['usd_amount' => $usdAmount, 'local_amount' => $localAmount];
-            }
-
-            // Sin precio configurado para la moneda del cartón — sin pago monetario
-            Log::warning('[BingoDrawService] Ronda FIXED sin precio para la moneda del cartón ganador', [
-                'round_id' => $round->id,
-                'room_id' => $room->id,
-                'currency_id' => $card->currency_id,
-            ]);
-
-            return ['usd_amount' => 0.0, 'local_amount' => 0.0];
-        }
-
-        // Rondas de tipo OTHER son premios físicos — sin monto monetario
-        if ($round->prize_type === 'OTHER') {
-            return ['usd_amount' => 0.0, 'local_amount' => 0.0];
-        }
-
-        $totalUsd = (float) ($room->prize_pool ?? 0);
-
-        // Para rondas PCT, el porcentaje está en bingo_round_prizes.prize_value (sin currency_id)
-        if ($round->prize_type === 'PCT') {
-            // prizes pre-cargados por claimCardWin() antes de abrir la TX
-            $pctEntry = $round->prizes->firstWhere('currency_id', null);
-            if ($pctEntry) {
-                $pct = (float) $pctEntry->prize_value;
-            } else {
-                // Fallback 1: rounds_pct del config ÷ número de rondas
-                // Fallback 2: división igualitaria del 100%
-                $totalRounds = max(1, (int) ($room->config?->rounds ?? 1));
-                $pct = $room->config?->rounds_pct !== null
-                    ? (float) $room->config->rounds_pct / $totalRounds
-                    : (100.0 / $totalRounds);
-
-                Log::warning('[BingoDrawService] Ronda PCT sin entrada en bingo_round_prizes — usando fallback', [
-                    'round_id' => $round->id,
-                    'room_id' => $room->id,
-                    'fallback_pct' => $pct,
-                ]);
-            }
-            $usdAmount = round($totalUsd * ($pct / 100.0), 4);
-        } else {
-            $totalRounds = max(1, (int) ($room->config?->rounds ?? 1));
-            $usdAmount = round($totalUsd / $totalRounds, 4);
-        }
-
-        // usd_amount es decimal(12,2): truncar a 2 decimales (MySQL redondearía, a veces hacia arriba).
-        $usdAmount = self::shareDown($usdAmount, $shareCount, 2);
-        $localAmount = $this->convertToLocal($usdAmount, (string) $card->currency_id);
-
-        return [
-            'usd_amount' => $usdAmount,
-            // La billetera acredita con 2 decimales: redondear hacia abajo evita
-            // que el redondeo de cada parte sume más que el premio.
-            'local_amount' => $shareCount > 1 ? floor($localAmount * 100) / 100 : $localAmount,
-        ];
-    }
-
-    private function roomWasCancelled(string $roomId) : bool
-    {
-        $cancelledId = GameStatus::codeToId('CANCELLED');
-
-        return $cancelledId !== null
-            && (string) BingoRoom::whereKey($roomId)->value('status_id') === (string) $cancelledId;
-    }
-
     private function runDraw(BingoRoom $room) : array
     {
         // Limpiar caches de instancia al inicio de cada sorteo para que los datos
         // de una sala no se filtren a sorteos posteriores en el mismo worker process.
-        $this->rateCache = [];
+        $this->prizes->reset();
         $this->invalidateActiveCardsCache();
 
         $roomId = $room->id;
@@ -1769,7 +1259,7 @@ final class BingoDrawService
 
         // Resolver el intervalo aquí — antes del bloque if($resuming) — para que
         // el TTL del cache de resume y el lock distribuido usen el mismo valor.
-        $this->currentInterval = $this->resolveChipInterval($room);
+        $this->currentInterval = $this->pacing->resolveChipInterval($room);
 
         if ($allDone) {
             // Todos los chips ya están en bingo_draws pero la ronda/sala no se cerró.
@@ -1794,7 +1284,7 @@ final class BingoDrawService
                     'room_id' => $roomId,
                     'round_id' => $roundId,
                 ]);
-                $this->closeRoundAndRoom($round, $room);
+                $this->closer->closeRoundAndRoom($round, $room);
 
                 return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
             }
@@ -1804,8 +1294,8 @@ final class BingoDrawService
             }
 
             // Sin ganador tras revisar todos los chips
-            $this->closeRoundAndRoom($round, $room);
-            $this->alertRoundWithoutWinner($room, $round);
+            $this->closer->closeRoundAndRoom($round, $room);
+            $this->closer->alertRoundWithoutWinner($room, $round);
             broadcast(new BingoGameEnded(
                 roomId: (int) $roomId,
                 drawId: (int) ($lastDraw->id ?? 0),
@@ -1857,7 +1347,7 @@ final class BingoDrawService
                     'room_id' => $roomId,
                     'round_id' => $roundId,
                 ]);
-                $this->closeRoundAndRoom($round, $room);
+                $this->closer->closeRoundAndRoom($round, $room);
 
                 return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null, 'alreadyFinished' => true];
             }
@@ -1876,10 +1366,10 @@ final class BingoDrawService
 
             // En vivo: la primera bola también la da el presentador.
             $hostChip = null;
-            if ($this->isHostPaced($room)) {
-                $hostChip = $this->awaitHostSignal($room, first: true);
+            if ($this->pacing->isHostPaced($room)) {
+                $hostChip = $this->pacing->awaitHostSignal($room, first: true);
 
-                if ($this->roomWasCancelled((string) $roomId)) {
+                if ($this->pacing->roomWasCancelled((string) $roomId)) {
                     return ['success' => true, 'room_id' => $roomId, 'total_chips' => 0, 'winner' => null, 'cancelled' => true];
                 }
             }
@@ -1890,7 +1380,7 @@ final class BingoDrawService
             }
 
             // 4. Primera ficha (elegida ahora, no pre-generada) + GameStarted
-            $firstChip = $this->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, [], (string) $roundId);
+            $firstChip = $this->pacing->resolveHostChip($hostChip, $totalChips, [], (string) $roomId) ?? $this->drawNextChip($totalChips, [], (string) $roundId);
             $firstDraw = $this->createDrawRecord($roomId, $roundId, $firstChip, 0, $variant, [$firstChip]);
 
             try {
@@ -1908,6 +1398,7 @@ final class BingoDrawService
             $this->auditLogger->log($room, BingoRoomAuditLogger::EVENT_DRAW_STARTED, 'system', 'Sorteo iniciado', ['round_id' => (string) $roundId, 'variant' => $variant]);
 
             $drawnSoFar = [$firstChip];
+            $this->drewThisRun = true;
             $startIndex = 1;
 
             if ($result = $this->detectWinnerAndEnd($room, $round, $pattern, $patternPositions, $drawnSoFar, $firstDraw->id)) {
@@ -1923,15 +1414,23 @@ final class BingoDrawService
             // sleep() intencional — este método siempre corre en el worker dedicado
             // 'bingo-draw' (StartBingoDrawJob, $timeout=0), nunca en el servidor web.
             $hostChip = null;
-            if ($this->isHostPaced($room)) {
-                $hostChip = $this->awaitHostSignal($room);
+            if ($this->pacing->isHostPaced($room)) {
+                $hostChip = $this->pacing->awaitHostSignal($room);
+            } elseif ($this->stepped && $interval > 0) {
+                // Por pasos: en vez de dormir, se cede el worker y el job vuelve después del intervalo. Un paso nunca
+                // canta antes de tiempo (p. ej. si el cron encoló otro job): espera lo que falte desde la última ficha.
+                $wait = $this->drewThisRun ? $interval : $this->secondsUntilNextChip($roomId, $roundId, $interval);
+
+                if ($wait > 0) {
+                    return ['success' => true, 'room_id' => $roomId, 'deferred' => true, 'delay' => $wait, 'total_chips' => count($drawnSoFar), 'winner' => null];
+                }
             } elseif ($interval > 0) {
                 sleep($interval);
             }
 
             $this->currentChipIndex = $i;
 
-            if ($hostChip === self::HOST_UNDO) {
+            if ($hostChip === BingoDrawPacing::HOST_UNDO) {
                 if ($this->undoLastChip($room, $roundId, $drawnSoFar)) {
                     array_pop($drawnSoFar);
                 }
@@ -1943,7 +1442,7 @@ final class BingoDrawService
 
             // Sorteo anulado por un superadmin mientras corría (voidStartedDraw):
             // no cantar más fichas ni declarar ganadores.
-            if ($this->roomWasCancelled((string) $roomId)) {
+            if ($this->pacing->roomWasCancelled((string) $roomId)) {
                 Log::warning('[BingoDrawService] Sala cancelada durante el sorteo — se detiene', [
                     'room_id' => $roomId,
                     'drawn' => count($drawnSoFar),
@@ -1953,7 +1452,7 @@ final class BingoDrawService
             }
 
             // La ficha se elige recién ahora, entre las que faltan.
-            $chip = $this->resolveHostChip($hostChip, $totalChips, $drawnSoFar, (string) $roomId) ?? $this->drawNextChip($totalChips, $drawnSoFar, (string) $roundId);
+            $chip = $this->pacing->resolveHostChip($hostChip, $totalChips, $drawnSoFar, (string) $roomId) ?? $this->drawNextChip($totalChips, $drawnSoFar, (string) $roundId);
             // time = segundos transcurridos desde la primera ficha (índice * intervalo).
             // Nunca 0 para que el ORDER BY time preserve el orden de inserción.
             // ORDEN CRÍTICO: persist → broadcast → append a $drawnSoFar → detectWinner.
@@ -1976,7 +1475,8 @@ final class BingoDrawService
             // Append después del broadcast: detectWinnerAndEnd no verá el chip
             // hasta aquí, garantizando que los clientes ya lo recibieron.
             $drawnSoFar[] = $chip;
-            $this->beatHeartbeat((string) $roomId);
+            $this->drewThisRun = true;
+            $this->heartbeat->beat((string) $roomId);
 
             if (($totalChips - count($drawnSoFar)) <= 10) {
                 try {
@@ -2001,8 +1501,8 @@ final class BingoDrawService
             ->orderBy('id', 'desc')
             ->first();
 
-        $this->closeRoundAndRoom($round, $room);
-        $this->alertRoundWithoutWinner($room, $round);
+        $this->closer->closeRoundAndRoom($round, $room);
+        $this->closer->alertRoundWithoutWinner($room, $round);
 
         broadcast(new BingoGameEnded(
             roomId: (int) $roomId,
@@ -2025,42 +1525,16 @@ final class BingoDrawService
         return ['success' => true, 'room_id' => $roomId, 'total_chips' => count($drawnSoFar), 'winner' => null];
     }
 
-    /**
-     * Terminó una ronda y quedan más: la siguiente empieza tras la pausa de
-     * la sala (bingo_rooms_config.round_pause_seconds) o, si no la tiene, la
-     * global config('bingo.round_pause_seconds'). Se fija su start_time (runDraw no
-     * la arranca antes), se despacha el sorteo para ese momento y se avisa a
-     * los clientes para la cuenta regresiva. Antes la ronda siguiente empezaba
-     * en el próximo minuto del cron, sin aviso ni pausa.
-     */
-    private function scheduleNextRound(BingoRoom $room) : void
+    /** Segundos que faltan para que toque la siguiente ficha (modo por pasos); 0 si ya toca o no hay fichas aún. */
+    private function secondsUntilNextChip(string $roomId, string $roundId, int $interval) : int
     {
-        $next = BingoRound::where('room_id', (string) $room->id)
-            ->where('status', 'ACTIVE')
-            ->orderBy('round')
-            ->first();
+        $last = BingoDraw::where('room_id', $roomId)->where('round_id', $roundId)->max('created_at');
 
-        if (! $next) {
-            return;
+        if ($last === null) {
+            return 0;
         }
 
-        $pause = $room->config?->round_pause_seconds ?? config('bingo.round_pause_seconds', 30);
-        $startsAt = now()->addSeconds(max(0, (int) $pause));
-        $next->forceFill(['start_time' => $startsAt])->save();
-
-        // El job corre recién al terminar la pausa (el cierre ya está
-        // confirmado); si este cierre se revirtiera, la ronda seguiría ACTIVE y
-        // runDraw la tomaría igual. El aviso a los clientes es informativo.
-        \App\Domains\Games\Bingo\Jobs\StartBingoDrawJob::dispatch((string) $room->id)->delay($startsAt);
-
-        try {
-            broadcast(new \App\Domains\Games\Bingo\Events\BingoRoundStarting((int) $room->id, (int) $next->round, $startsAt->toIso8601String()));
-        } catch (Throwable $e) {
-            Log::warning('[BingoDrawService] No se pudo avisar el inicio de la próxima ronda', [
-                'room_id' => $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
+        return max(0, $interval - (int) \Illuminate\Support\Carbon::parse($last)->diffInSeconds(now(), true));
     }
 
     /**
@@ -2072,8 +1546,7 @@ final class BingoDrawService
      */
     private function undoLastChip(BingoRoom $room, string $roundId, array $drawnSoFar) : bool
     {
-        $by = $this->pendingUndoBy;
-        $this->pendingUndoBy = null;
+        $by = $this->pacing->takeUndoBy();
 
         if ($drawnSoFar === []) {
             return false;
@@ -2097,7 +1570,7 @@ final class BingoDrawService
         $chip = (int) $last->chip;
         $remaining = array_slice($drawnSoFar, 0, -1);
         Cache::put("bingo:draw-state:draw:{$room->id}:{$roundId}", $remaining, max($this->currentInterval + 2, 6));
-        $this->beatHeartbeat((string) $room->id);
+        $this->heartbeat->beat((string) $room->id);
 
         try {
             $this->broadcastReliably(new \App\Domains\Games\Bingo\Events\BingoNumberUndone($chip, (int) $room->id, count($remaining)));
