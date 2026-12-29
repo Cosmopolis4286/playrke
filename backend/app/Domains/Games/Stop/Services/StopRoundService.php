@@ -235,6 +235,14 @@ final class StopRoundService
                 ->map(fn ($id) => (string) $id)
                 ->all();
 
+            // Se prefieren las categorías con palabras aprobadas en el idioma de la sala (las de apellido, comida, etc. son solo en
+            // español: una sala en inglés no puede puntuar «Apellido»). Si no alcanzan, se usan todas las activas (una categoría
+            // creada a mano se sostiene con el consenso de los jugadores).
+            $withWords = $this->withWordsIn((string) $room->locale, $eligible);
+            if (count($withWords) >= $room->categories_per_round) {
+                $eligible = $withWords;
+            }
+
             if (count($eligible) < $room->categories_per_round) {
                 throw StopException::notEnoughCategories();
             }
@@ -425,5 +433,23 @@ final class StopRoundService
         }
 
         return ['round_id' => (string) $round->id, 'totals' => $totals, 'stopper_id' => $stopper, 'stop_adjustment' => (int) $round->stop_adjustment, 'already_closed' => true];
+    }
+
+    /**
+     * @param list<string> $eligible
+     *
+     * @return list<string> las categorías con alguna palabra aprobada en `$locale` (guardado como la cobertura de letras)
+     */
+    private function withWordsIn(string $locale, array $eligible) : array
+    {
+        sort($eligible);
+        $withWords = ShortCache::remember(
+            'stop:categories-with-words:' . $locale . ':' . md5(implode(',', $eligible)),
+            (int) config('stop.letters_cache_seconds'),
+            fn () => StopWord::query()->where('locale', $locale)->where('status', 'approved')->whereIn('category_id', $eligible)
+                ->distinct()->pluck('category_id')->map(fn ($id) => (string) $id)->all(),
+        );
+
+        return array_values(array_intersect($eligible, $withWords));
     }
 }
