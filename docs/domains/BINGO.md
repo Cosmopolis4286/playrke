@@ -230,3 +230,12 @@ Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento po
 Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. `BingoRoomWriter::saveRoomTransact` y `BingoCardGenerateService::generateSale` ya se reparten en fases privadas (bloqueo de la sala, hora de inicio, auditorías; vendedor activo, ejecución con deduplicación, avisos).
 
 Despliegue: migraciones `bingo/2027_01_19_100000` (equidad) y `bingo/2027_01_24_100000` (idempotencia de venta). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`, `BINGO_DRAW_MODE`, `BINGO_SALE_IDEMPOTENCY_STALE_SECONDS`, `BINGO_SALE_IDEMPOTENCY_KEEP_DAYS`.
+
+### Tercera ronda de división
+
+- `RoomMetricsService::updateRoomMetricsWithCommissions` (420 líneas) quedó como orquestador sobre fases privadas: `computeSaleAmounts` (montos USD/local y bote), `creditExternalLegs` (RKE y jackpot), `accumulateMetricsByCurrency`, `recordCreatorSale` y `buildBreakdown` (el desglose que usa `BingoLotSaleReversalService`: todo monto nuevo debe agregarse ahí).
+- `BingoRoomSummaryRowFormatter`: columnas HTML y banderas de permisos de la tabla de salas (antes ~330 líneas dentro de `BingoRoomContextService::resolveSummaryGameRooms`). Test: `BingoRoomSummaryRowFormatterTest`.
+- `BingoReportQueryService` (`Services/Report/`): consultas, alcance por rol y mapeo de filas de los reportes; `BingoReportController` pasó de 1246 a ~400 líneas. Guarda estado por request: no registrarlo como singleton.
+- `BingoCardGenerationService::generateCardsWithinTransaction` (`lockSellableRoom`, `finalizeLot`, `linkExternalPlayerCards`), `BingoCardLotRefundJob::handle` (`refundLot`, `creditRefundToWallet`) y `BingoCardPaymentReviewController::index` (cuatro consultas privadas) divididos en fases.
+- Pendiente (no tocado): las páginas Vue grandes (`Game/Index.vue` ~900 líneas, `BingoCardPayments/Index.vue`); conviene dividirlas con una prueba en navegador a mano.
+
