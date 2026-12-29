@@ -51,36 +51,8 @@ class CancelStaleTriviaRoomsCommand extends Command
                 $roomId = (string) $candidate->id;
 
                 try {
-                    // Reclamar y confirmar el estado en PostgreSQL antes de escribir
-                    // en la wallet MySQL. El estado impide que la partida arranque.
-                    $claimed = DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $cutoff) {
-                        $room = DB::connection('pgsql_trivia')
-                            ->table('trivia_rooms')
-                            ->where('id', $roomId)
-                            ->lockForUpdate()
-                            ->first();
-
-                        if (! $room || ! in_array((string) $room->status, ['waiting', 'cancelling'], true)) {
-                            return false;
-                        }
-
-                        if ((string) $room->status === 'waiting') {
-                            $isStale = $room->scheduled_at !== null
-                                ? Carbon::parse($room->scheduled_at)->lte($cutoff)
-                                : Carbon::parse($room->created_at)->lte($cutoff);
-
-                            if (! $isStale) {
-                                return false;
-                            }
-
-                            DB::connection('pgsql_trivia')
-                                ->table('trivia_rooms')
-                                ->where('id', $roomId)
-                                ->update(['status' => 'cancelling', 'updated_at' => now()]);
-                        }
-
-                        return true;
-                    });
+                    // Reclamar y confirmar el estado en PostgreSQL antes de escribir en la wallet MySQL.
+                    $claimed = $this->claimRoom($roomId, $cutoff);
 
                     if (! $claimed) {
                         continue;
@@ -104,26 +76,9 @@ class CancelStaleTriviaRoomsCommand extends Command
                     $reasonMessage = "La sala '{$room->title}' ({$room->code}) fue cancelada por falta de actividad. Se te reembolsó tu entrada.";
                     $roomRefunded = $refundService->refundConfirmedParticipants($room, $reasonMessage);
 
-                    // Finalizar en una transacción corta. Si falla, la sala queda
-                    // en 'cancelling' y el siguiente cron repetirá sin duplicar saldo.
-                    $finalized = DB::connection('pgsql_trivia')->transaction(function() use ($roomId) {
-                        $locked = DB::connection('pgsql_trivia')
-                            ->table('trivia_rooms')
-                            ->where('id', $roomId)
-                            ->lockForUpdate()
-                            ->first();
-
-                        if (! $locked || (string) $locked->status !== 'cancelling') {
-                            return false;
-                        }
-
-                        DB::connection('pgsql_trivia')
-                            ->table('trivia_rooms')
-                            ->where('id', $roomId)
-                            ->update(['status' => 'cancelled', 'updated_at' => now()]);
-
-                        return true;
-                    });
+                    // Finalizar en una transacción corta. Si falla, la sala queda en 'cancelling' y el siguiente cron
+                    // repetirá sin duplicar saldo.
+                    $finalized = $this->finalizeCancellation($roomId);
 
                     if ($finalized) {
                         $cancelled++;
@@ -161,5 +116,62 @@ class CancelStaleTriviaRoomsCommand extends Command
         if ($status === 'SUCCESS') {
             $this->info($output);
         }
+    }
+
+    /** Reclama la sala para cancelarla: la deja en 'cancelling' si sigue en espera y vencida. false = no aplica. */
+    private function claimRoom(string $roomId, \Carbon\CarbonInterface $cutoff) : bool
+    {
+        // El estado en PostgreSQL impide que la partida arranque mientras se reembolsa.
+        return DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $cutoff) {
+            $room = DB::connection('pgsql_trivia')
+                ->table('trivia_rooms')
+                ->where('id', $roomId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $room || ! in_array((string) $room->status, ['waiting', 'cancelling'], true)) {
+                return false;
+            }
+
+            if ((string) $room->status === 'waiting') {
+                $isStale = $room->scheduled_at !== null
+                    ? Carbon::parse($room->scheduled_at)->lte($cutoff)
+                    : Carbon::parse($room->created_at)->lte($cutoff);
+
+                if (! $isStale) {
+                    return false;
+                }
+
+                DB::connection('pgsql_trivia')
+                    ->table('trivia_rooms')
+                    ->where('id', $roomId)
+                    ->update(['status' => 'cancelling', 'updated_at' => now()]);
+            }
+
+            return true;
+        });
+    }
+
+    /** Cierra la cancelación: 'cancelling' → 'cancelled' con el lock de la sala. false = otro proceso ya la cerró. */
+    private function finalizeCancellation(string $roomId) : bool
+    {
+        return DB::connection('pgsql_trivia')->transaction(function() use ($roomId) {
+            $locked = DB::connection('pgsql_trivia')
+                ->table('trivia_rooms')
+                ->where('id', $roomId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $locked || (string) $locked->status !== 'cancelling') {
+                return false;
+            }
+
+            DB::connection('pgsql_trivia')
+                ->table('trivia_rooms')
+                ->where('id', $roomId)
+                ->update(['status' => 'cancelled', 'updated_at' => now()]);
+
+            return true;
+        });
     }
 }
