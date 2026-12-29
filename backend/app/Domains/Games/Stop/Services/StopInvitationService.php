@@ -7,6 +7,7 @@ namespace App\Domains\Games\Stop\Services;
 use App\Domains\Games\Stop\Enums\StopGameStatus;
 use App\Domains\Games\Stop\Exceptions\StopException;
 use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopGameBan;
 use App\Domains\Games\Stop\Models\StopInvitation;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
@@ -87,6 +88,10 @@ final class StopInvitationService
 
         if (StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
             throw StopException::alreadyInGame();
+        }
+
+        if (StopGameBan::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
+            throw StopException::removedFromRoom();
         }
 
         // Un jugador anfitrión no reinvita a quien ya lo rechazó ni invita sin límite a desconocidos.

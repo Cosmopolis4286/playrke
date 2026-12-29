@@ -17,6 +17,7 @@ use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopPracticeService;
 use App\Domains\Games\Stop\Services\StopRematchService;
 use App\Domains\Games\Stop\Services\StopRoomCode;
+use App\Domains\Games\Stop\Services\StopRoomModeration;
 use App\Domains\Games\Stop\Services\StopSpectating;
 use App\Domains\Games\Stop\Services\StopStatePresenter;
 use App\Http\Controllers\Controller;
@@ -37,6 +38,7 @@ final class StopGameController extends Controller
         private readonly StopSpectating $spectating,
         private readonly StopPracticeService $practice,
         private readonly StopHostingRules $hosting,
+        private readonly StopRoomModeration $moderation,
     ) {
     }
 
@@ -95,6 +97,15 @@ final class StopGameController extends Controller
         $new = $this->rematches->join(StopGame::query()->findOrFail($gameId), (string) Auth::id());
 
         return response()->json(['success' => true, 'game_id' => (string) $new->id]);
+    }
+
+    /** El anfitrión de una partida terminada crea la revancha (mismos ajustes, sala nueva). Misma restricción de rol que crear sala. */
+    /** El anfitrión expulsa a un jugador de su sala mientras espera. El expulsado no puede volver a entrar a esa sala. */
+    public function kick(string $gameId, string $userId) : JsonResponse
+    {
+        $this->moderation->remove(StopGame::query()->findOrFail($gameId), (string) Auth::id(), $userId, asStaff: false);
+
+        return response()->json(['success' => true]);
     }
 
     /** Un jugador sale de la sala (el anfitrión pasa la sala al siguiente) o abandona la partida en curso. */
@@ -160,7 +171,6 @@ final class StopGameController extends Controller
         return response()->json(['success' => true, 'game_id' => (string) $game->id], 201);
     }
 
-    /** El anfitrión de una partida terminada crea la revancha (mismos ajustes, sala nueva). Misma restricción de rol que crear sala. */
     public function rematch(string $gameId) : JsonResponse
     {
         $new = $this->rematches->create(StopGame::query()->findOrFail($gameId), (string) Auth::id());

@@ -8,6 +8,7 @@
 | `stop.game.{gameId}`. Apagado por defecto (EnsureStopEnabled / STOP_ENABLED).
 */
 
+use App\Http\Controllers\Games\Stop\StopAdminRoomsController;
 use App\Http\Controllers\Games\Stop\StopGameController;
 use App\Http\Controllers\Games\Stop\StopInvitationController;
 use App\Http\Controllers\Games\Stop\StopMetricsController;
@@ -35,6 +36,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::post('/games/{gameId}/leave', [StopGameController::class, 'leave'])->name('games.leave');
     Route::post('/games/{gameId}/rematch', [StopGameController::class, 'rematch'])->middleware('throttle:stop-join')->name('games.rematch');
     Route::post('/games/{gameId}/rematch/join', [StopGameController::class, 'joinRematch'])->middleware('throttle:stop-join')->name('games.rematch.join');
+    // El anfitrión expulsa a un jugador mientras la sala espera.
+    Route::post('/games/{gameId}/players/{userId}/kick', [StopGameController::class, 'kick'])->middleware('throttle:stop-invite')->name('games.kick');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
 
     // Estadísticas propias y ranking.
@@ -60,6 +63,10 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
         Route::get('/health', [StopGameController::class, 'health'])->name('health');
         Route::get('/metrics', [StopMetricsController::class, 'page'])->name('metrics');
         Route::get('/metrics/data', [StopMetricsController::class, 'data'])->middleware('throttle:30,1')->name('metrics.data');
+        // Moderar salas abiertas: cerrar una sala o expulsar a un jugador.
+        Route::get('/rooms', [StopAdminRoomsController::class, 'index'])->name('rooms');
+        Route::post('/rooms/{gameId}/close', [StopAdminRoomsController::class, 'close'])->middleware('throttle:30,1')->name('rooms.close');
+        Route::post('/rooms/{gameId}/players/{userId}/remove', [StopAdminRoomsController::class, 'removePlayer'])->middleware('throttle:30,1')->name('rooms.remove');
         Route::get('/words', [StopWordController::class, 'queue'])->name('words');
         Route::put('/words/{wordId}', [StopWordController::class, 'moderate'])->name('words.moderate');
     });

@@ -32,6 +32,11 @@ final class StopException extends DomainException
         return new self('STOP_CANNOT_INVITE_SELF', 422);
     }
 
+    public static function cannotRemoveHost() : self
+    {
+        return new self('STOP_CANNOT_REMOVE_HOST', 422);
+    }
+
     public static function cannotReport() : self
     {
         return new self('STOP_CANNOT_REPORT', 422);
@@ -92,6 +97,11 @@ final class StopException extends DomainException
         return new self('STOP_INVITEE_NOT_FOUND', 404);
     }
 
+    public static function kickNotAvailable() : self
+    {
+        return new self('STOP_KICK_NOT_AVAILABLE', 409);
+    }
+
     public static function notEnoughCategories() : self
     {
         return new self('STOP_NOT_ENOUGH_CATEGORIES', 422);
@@ -135,6 +145,16 @@ final class StopException extends DomainException
     public static function rematchNotAvailable() : self
     {
         return new self('STOP_REMATCH_NOT_AVAILABLE', 409);
+    }
+
+    public static function removedFromRoom() : self
+    {
+        return new self('STOP_REMOVED_FROM_ROOM', 403);
+    }
+
+    public static function roomAlreadyClosed() : self
+    {
+        return new self('STOP_ROOM_ALREADY_CLOSED', 409);
     }
 
     public static function roomCreationNotAllowed() : self
