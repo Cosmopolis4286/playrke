@@ -227,6 +227,6 @@ Se midieron las consultas de las peticiones de Bingo, Trivia y Stop (recuento po
 
 ## Pendiente (decisiones)
 
-Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. Lo más largo que queda son `BingoRoomWriter::saveRoomTransact` y `BingoCardGenerateService::generateSale` (~180 líneas cada una).
+Textos de Bingo a i18n (el frontend no tiene vue-i18n: es una decisión de todo el proyecto) y premios de la liga. `BingoRoomWriter::saveRoomTransact` y `BingoCardGenerateService::generateSale` ya se reparten en fases privadas (bloqueo de la sala, hora de inicio, auditorías; vendedor activo, ejecución con deduplicación, avisos).
 
 Despliegue: migraciones `bingo/2027_01_19_100000` (equidad) y `bingo/2027_01_24_100000` (idempotencia de venta). Variables opcionales: `BINGO_START_DELAY_ALERT_SECONDS`, `BINGO_START_REMINDER_MINUTES`, `BINGO_DRAW_MODE`, `BINGO_SALE_IDEMPOTENCY_STALE_SECONDS`, `BINGO_SALE_IDEMPOTENCY_KEEP_DAYS`.

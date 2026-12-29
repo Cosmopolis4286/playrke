@@ -287,29 +287,7 @@ final class BingoRoomWriter
             $isCreate = $roomOrDto instanceof BingoRoomCreateDTO;
             $dto = $isCreate ? $roomOrDto : $updateDto;
 
-            // Sala base (crear o usar existente). La fila de sala es el mutex
-            // compartido con el worker al iniciar el sorteo, toggle y delete.
-            $room = $isCreate
-                ? null
-                : BingoRoom::whereKey($roomOrDto->getKey())
-                    ->with('status')
-                    ->lockForUpdate()
-                    ->firstOrFail();
-
-            // El estado IN_PROGRESS se persiste al comenzar la primera ronda.
-            // Desde ese momento la sala queda congelada: no se edita aunque se
-            // reenvíe el mismo formulario ni se permitan cambios de campos inocuos.
-            if (! $isCreate && ! in_array($room->status?->code, ['ACTIVE', 'INACTIVE', 'OFFLINE'], true)) {
-                throw BingoRoomException::roomNotEditableStatus();
-            }
-
-            // Defensa adicional ante datos históricos/inconsistentes: aun si por
-            // algún fallo no se actualizó status_id, una ronda iniciada impide editar.
-            $hasStartedRound = ! $isCreate && $this->guard->hasStartedDraw($room);
-
-            if ($hasStartedRound) {
-                throw BingoRoomException::roomNotEditableStatus();
-            }
+            $room = $isCreate ? null : $this->lockEditableRoom($roomOrDto);
 
             // Con jugadores registrados se bloquea, del lado del servidor, el cambio de
             // estado (status_id) — la sala se activa/desactiva desde el botón dedicado
@@ -337,13 +315,7 @@ final class BingoRoomWriter
 
             $previousStartMode = $room->loadMissing('config')->config?->start_mode ?? 'SCHEDULED';
             $startMode = $dto->startMode ?? $previousStartMode;
-            $unixDate = null;
-            if ($startMode === 'SCHEDULED' && $dto->date && $dto->time) {
-                $normalizedTime = substr($dto->time, 0, 5);
-                $dateTime = "{$dto->date} {$normalizedTime}";
-                $creatorTz = $this->resolveCreatorTimezone($userId);
-                $unixDate = Carbon::createFromFormat('Y-m-d H:i', $dateTime, $creatorTz)->timestamp;
-            }
+            $unixDate = $this->resolveUnixDate($dto, $startMode, $userId);
 
             $wasActive = ! $isCreate && (string) $room->status_id === (string) $activeStatusId;
 
@@ -383,17 +355,7 @@ final class BingoRoomWriter
                 $configData,
             );
 
-            if ($configBefore !== null) {
-                $changes = $this->audit->diffSnapshots($configBefore, $this->audit->configSnapshot($room->fresh(), $config->fresh()));
-                if ($changes !== []) {
-                    $this->audit->recordAudit(
-                        $room,
-                        BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
-                        'Configuración de la sala modificada: ' . implode(', ', array_keys($changes)),
-                        ['changes' => $changes, 'had_sales' => $hasSales],
-                    );
-                }
-            }
+            $this->auditConfigChange($room, $config, $configBefore, $hasSales);
 
             // Sala privada activa sin código o contraseña: nadie podría entrar
             // (revierte toda la transacción).
@@ -401,30 +363,7 @@ final class BingoRoomWriter
                 app(BingoPrivateRoomAccess::class)->assertHasCredentials($room->setRelation('config', $config->load('roomType')));
             }
 
-            // Auditoría: registrar la creación de salas sin horario (requieren activación manual)
-            if ($isCreate && ($configData['start_mode'] ?? 'SCHEDULED') === 'MANUAL') {
-                $this->audit->recordAudit(
-                    $room,
-                    BingoRoomAuditLogger::EVENT_CREATED_UNSCHEDULED,
-                    'Sala creada sin horario de inicio — requiere activación manual del anfitrión o un administrador.',
-                );
-            }
-
-            // Auditoría: registrar el cambio de modo de inicio en una sala existente
-            // (Programado <-> Manual). El anfitrión puede alternar el modo mientras
-            // la sala no tenga jugadores registrados (la UI bloquea esa edición).
-            if (! $isCreate && $startMode !== $previousStartMode) {
-                $description = $startMode === 'MANUAL'
-                    ? 'La sala pasó de horario programado a inicio manual — ahora requiere activación manual del anfitrión o un administrador.'
-                    : 'La sala pasó de inicio manual a horario programado — su sorteo se iniciará automáticamente según la fecha y hora configuradas.';
-
-                $this->audit->recordAudit(
-                    $room,
-                    BingoRoomAuditLogger::EVENT_START_MODE_CHANGED,
-                    $description,
-                    ['from' => $previousStartMode, 'to' => $startMode],
-                );
-            }
+            $this->auditStartMode($room, $isCreate, $configData, $startMode, $previousStartMode);
 
             // Actualizar comisión del creador y estado si es update
             if (! $isCreate) {
@@ -696,5 +635,85 @@ final class BingoRoomWriter
 
             BingoRoundPrize::insert($insertRows);
         }
+    }
+
+    /** Audita qué campos de la configuración cambiaron (solo en ediciones). */
+    private function auditConfigChange(BingoRoom $room, BingoRoomConfig $config, ?array $configBefore, bool $hasSales) : void
+    {
+        if ($configBefore === null) {
+            return;
+        }
+
+        $changes = $this->audit->diffSnapshots($configBefore, $this->audit->configSnapshot($room->fresh(), $config->fresh()));
+        if ($changes !== []) {
+            $this->audit->recordAudit(
+                $room,
+                BingoRoomAuditLogger::EVENT_CONFIG_CHANGED,
+                'Configuración de la sala modificada: ' . implode(', ', array_keys($changes)),
+                ['changes' => $changes, 'had_sales' => $hasSales],
+            );
+        }
+    }
+
+    /** Audita la creación de salas sin horario y el cambio de modo de inicio (Programado <-> Manual). */
+    private function auditStartMode(BingoRoom $room, bool $isCreate, array $configData, string $startMode, string $previousStartMode) : void
+    {
+        if ($isCreate && ($configData['start_mode'] ?? 'SCHEDULED') === 'MANUAL') {
+            $this->audit->recordAudit(
+                $room,
+                BingoRoomAuditLogger::EVENT_CREATED_UNSCHEDULED,
+                'Sala creada sin horario de inicio — requiere activación manual del anfitrión o un administrador.',
+            );
+        }
+
+        if (! $isCreate && $startMode !== $previousStartMode) {
+            $description = $startMode === 'MANUAL'
+                ? 'La sala pasó de horario programado a inicio manual — ahora requiere activación manual del anfitrión o un administrador.'
+                : 'La sala pasó de inicio manual a horario programado — su sorteo se iniciará automáticamente según la fecha y hora configuradas.';
+
+            $this->audit->recordAudit(
+                $room,
+                BingoRoomAuditLogger::EVENT_START_MODE_CHANGED,
+                $description,
+                ['from' => $previousStartMode, 'to' => $startMode],
+            );
+        }
+    }
+
+    /**
+     * Bloquea la fila de la sala (mutex compartido con el worker al iniciar el sorteo, toggle y delete) y verifica que
+     * siga editable: el estado IN_PROGRESS se persiste al comenzar la primera ronda y desde ahí queda congelada.
+     */
+    private function lockEditableRoom(BingoRoom $roomOrDto) : BingoRoom
+    {
+        $room = BingoRoom::whereKey($roomOrDto->getKey())
+            ->with('status')
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if (! in_array($room->status?->code, ['ACTIVE', 'INACTIVE', 'OFFLINE'], true)) {
+            throw BingoRoomException::roomNotEditableStatus();
+        }
+
+        // Defensa adicional ante datos históricos/inconsistentes: aun si por
+        // algún fallo no se actualizó status_id, una ronda iniciada impide editar.
+        if ($this->guard->hasStartedDraw($room)) {
+            throw BingoRoomException::roomNotEditableStatus();
+        }
+
+        return $room;
+    }
+
+    /** Hora de inicio (timestamp) en la zona del creador; null si la sala no es programada. */
+    private function resolveUnixDate(BingoRoomCreateDTO|BingoRoomUpdateDTO $dto, string $startMode, int|string|null $userId) : ?int
+    {
+        if ($startMode !== 'SCHEDULED' || ! $dto->date || ! $dto->time) {
+            return null;
+        }
+
+        $normalizedTime = substr($dto->time, 0, 5);
+        $creatorTz = $this->resolveCreatorTimezone($userId);
+
+        return Carbon::createFromFormat('Y-m-d H:i', "{$dto->date} {$normalizedTime}", $creatorTz)->timestamp;
     }
 }

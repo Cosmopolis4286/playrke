@@ -8,6 +8,7 @@ use App\Domains\Games\Bingo\DTOs\Card\Generate\BingoCardGenerateDTO;
 use App\Domains\Games\Bingo\Events\BingoCardSold;
 use App\Domains\Games\Bingo\Exceptions\Card\BingoCardGenerateException;
 use App\Domains\Games\Bingo\Models\Card\CardPayment\BingoCardPayment;
+use App\Domains\Games\Bingo\Models\Room\BingoRoom;
 use App\Domains\Games\Bingo\Services\Card\BingoCardGenerationService;
 use App\Domains\Games\Bingo\Services\Card\BingoCardPriceCalculator;
 use App\Domains\Games\Bingo\ValueObjects\BingoVariant;
@@ -223,6 +224,37 @@ final class BingoCardGenerateService
         return $this->catalog->viewContext($userId);
     }
 
+    /** Actividad en vivo de la venta (best-effort: ya está comprometida). */
+    private function announceSale(BingoRoom $room, Seller $seller, BingoCardGenerateDTO $dto, array $cardOrder, $creatorUser) : void
+    {
+        // 9. Actividad en vivo para admin, el Commerce y — si el seller es de
+        //    agencia — la Subsidiary. Antes solo buyFromGameRooms() emitía
+        //    BingoCardSold, así que la venta principal del punto de venta
+        //    (vendedor → jugador externo) nunca llegaba a los dashboards.
+        //    Best-effort: la venta ya está comprometida, un fallo de
+        //    broadcast no debe convertirse en error para el vendedor.
+        try {
+            $subsidiaryUserId = $seller->subsidiary_id
+                ? \App\Models\Roles\Subsidiary::where('id', $seller->subsidiary_id)->value('user_id')
+                : null;
+
+            broadcast(new BingoCardSold(
+                roomId: (string) $room->id,
+                roomName: (string) $room->uuid_code,
+                quantity: (int) $dto->cardCount,
+                amountUsd: (float) $cardOrder['saleAmountUsd'],
+                creatorUserId: (string) $creatorUser,
+                subsidiaryUserId: $subsidiaryUserId ? (string) $subsidiaryUserId : null,
+                sellerUserId: (string) Auth::id(),
+            ));
+        } catch (Throwable $e) {
+            Log::warning('BingoCardSold: no se pudo emitir la venta del punto de venta', [
+                'room_id' => (string) $room->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     private function assertReceiptNotUsed(string $receiptNumber, array $networkUserIds) : void
     {
         $used = BingoCardPayment::query()
@@ -267,36 +299,57 @@ final class BingoCardGenerateService
         }
     }
 
+    /** Comprobante único por red comercial (o dedupe de efectivo) y transacción atómica de la venta. */
+    private function executeSale(array $cardOrder, BingoRoom $room, BingoCardGenerateDTO $dto, ?string $receiptNumber, $commerceModel, $commerce, ?int $idempotencyId) : array
+    {
+        // 7. Comprobante único por red comercial + transacción atómica.
+        //    El lock serializa dos envíos con el mismo comprobante (doble clic,
+        //    reintento, dos vendedores a la vez) — sin él ambos podían pasar el
+        //    chequeo de duplicado antes de que ninguno comiteara. Sin
+        //    comprobante (efectivo) no hay nada que deduplicar.
+        if ($receiptNumber === null) {
+            // Efectivo: sin comprobante no hay dedupe natural, y un doble clic o
+            // un reintento de red registraba (y cobraba comisión por) dos ventas.
+            // Una venta idéntica dentro de la misma ventana se rechaza.
+            $dedupeKey = 'bingo:pos-dedupe:' . sha1(implode('|', [
+                Auth::id(), $room->id, preg_replace('/\D+/', '', (string) $dto->playerPhone), $dto->cardCount, $dto->paymentMethod,
+            ]));
+
+            if ($idempotencyId === null && ! Cache::add($dedupeKey, 1, 8)) {
+                throw BingoCardGenerateException::duplicateSubmission();
+            }
+
+            try {
+                $result = $this->runSaleUnderExposureLock($cardOrder);
+            } catch (Throwable $e) {
+                // La venta no se registró: el vendedor puede reintentar de inmediato.
+                Cache::forget($dedupeKey);
+
+                throw $e;
+            }
+        } else {
+            $networkUserIds = $commerceModel->networkUserIds();
+            $lock = Cache::lock('bingo:receipt:' . $commerce . ':' . sha1($receiptNumber), 30);
+
+            if (! $lock->get()) {
+                throw BingoCardGenerateException::duplicateReceipt();
+            }
+
+            try {
+                $this->assertReceiptNotUsed($receiptNumber, $networkUserIds);
+
+                $result = $this->runSaleUnderExposureLock($cardOrder);
+            } finally {
+                $lock->release();
+            }
+        }
+
+        return $result;
+    }
+
     private function generateSale(BingoCardGenerateDTO $dto, ?int $idempotencyId) : array
     {
-        // 1. Obtener seller autenticado
-        // resolveCommerce() resuelve el Commerce real sin importar si el
-        // seller reporta directo (manager_user_id) o vía una agencia
-        // intermedia (subsidiary_id → Subsidiary → Commerce) — ver
-        // Seller::resolveCommerce(). Antes se asumía siempre manager_user_id
-        // → Commerce directo, lanzando 'Comercio asociado no encontrado'
-        // para cualquier seller de una Subsidiary.
-        $seller = Seller::select(['id', 'commission', 'manager_user_id', 'subsidiary_id', 'status'])
-            ->where('user_id', Auth::id())
-            ->first();
-
-        if (! $seller) {
-            throw BingoCardGenerateException::sellerNotFound();
-        }
-
-        $commerceModel = $seller->resolveCommerce();
-
-        if (! $commerceModel) {
-            throw BingoCardGenerateException::commerceNotFound();
-        }
-
-        // Bloquear/desactivar el Commerce o la Subsidiary padre no
-        // desactivaba automáticamente a sus Sellers subordinados — sin esta
-        // validación, un seller ACTIVE seguía vendiendo con normalidad
-        // aunque su comercio/agencia estuviera BLOCKED/INACTIVE.
-        if (! $seller->hasActiveHierarchy()) {
-            throw BingoCardGenerateException::hierarchyNotActive();
-        }
+        ['seller' => $seller, 'commerce' => $commerceModel] = $this->resolveActiveSeller();
 
         $creatorUser = $commerceModel->user_id;
         $commerce = $commerceModel->id;
@@ -382,78 +435,13 @@ final class BingoCardGenerateService
             $cardOrder['idempotencyId'] = $idempotencyId;
         }
 
-        // 7. Comprobante único por red comercial + transacción atómica.
-        //    El lock serializa dos envíos con el mismo comprobante (doble clic,
-        //    reintento, dos vendedores a la vez) — sin él ambos podían pasar el
-        //    chequeo de duplicado antes de que ninguno comiteara. Sin
-        //    comprobante (efectivo) no hay nada que deduplicar.
-        if ($receiptNumber === null) {
-            // Efectivo: sin comprobante no hay dedupe natural, y un doble clic o
-            // un reintento de red registraba (y cobraba comisión por) dos ventas.
-            // Una venta idéntica dentro de la misma ventana se rechaza.
-            $dedupeKey = 'bingo:pos-dedupe:' . sha1(implode('|', [
-                Auth::id(), $room->id, preg_replace('/\D+/', '', (string) $dto->playerPhone), $dto->cardCount, $dto->paymentMethod,
-            ]));
-
-            if ($idempotencyId === null && ! Cache::add($dedupeKey, 1, 8)) {
-                throw BingoCardGenerateException::duplicateSubmission();
-            }
-
-            try {
-                $result = $this->runSaleUnderExposureLock($cardOrder);
-            } catch (Throwable $e) {
-                // La venta no se registró: el vendedor puede reintentar de inmediato.
-                Cache::forget($dedupeKey);
-
-                throw $e;
-            }
-        } else {
-            $networkUserIds = $commerceModel->networkUserIds();
-            $lock = Cache::lock('bingo:receipt:' . $commerce . ':' . sha1($receiptNumber), 30);
-
-            if (! $lock->get()) {
-                throw BingoCardGenerateException::duplicateReceipt();
-            }
-
-            try {
-                $this->assertReceiptNotUsed($receiptNumber, $networkUserIds);
-
-                $result = $this->runSaleUnderExposureLock($cardOrder);
-            } finally {
-                $lock->release();
-            }
-        }
+        $result = $this->executeSale($cardOrder, $room, $dto, $receiptNumber, $commerceModel, $commerce, $idempotencyId);
 
         // 8. Emitir evento de actualización de sala via WebSocket (fuera de la transacción)
         //    Recarga los datos frescos después del commit para garantizar consistencia.
         $this->playerPurchases->broadcastRoomUpdated((string) $room->id);
 
-        // 9. Actividad en vivo para admin, el Commerce y — si el seller es de
-        //    agencia — la Subsidiary. Antes solo buyFromGameRooms() emitía
-        //    BingoCardSold, así que la venta principal del punto de venta
-        //    (vendedor → jugador externo) nunca llegaba a los dashboards.
-        //    Best-effort: la venta ya está comprometida, un fallo de
-        //    broadcast no debe convertirse en error para el vendedor.
-        try {
-            $subsidiaryUserId = $seller->subsidiary_id
-                ? \App\Models\Roles\Subsidiary::where('id', $seller->subsidiary_id)->value('user_id')
-                : null;
-
-            broadcast(new BingoCardSold(
-                roomId: (string) $room->id,
-                roomName: (string) $room->uuid_code,
-                quantity: (int) $dto->cardCount,
-                amountUsd: (float) $cardOrder['saleAmountUsd'],
-                creatorUserId: (string) $creatorUser,
-                subsidiaryUserId: $subsidiaryUserId ? (string) $subsidiaryUserId : null,
-                sellerUserId: (string) Auth::id(),
-            ));
-        } catch (Throwable $e) {
-            Log::warning('BingoCardSold: no se pudo emitir la venta del punto de venta', [
-                'room_id' => (string) $room->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
+        $this->announceSale($room, $seller, $dto, $cardOrder, $creatorUser);
 
         return $result;
     }
@@ -465,6 +453,43 @@ final class BingoCardGenerateService
     private function normalizeReceiptNumber(string $receiptNumber) : string
     {
         return strtoupper((string) preg_replace('/\s+/', '', trim($receiptNumber)));
+    }
+
+    /**
+     * @return array{seller: Seller, commerce: \Illuminate\Database\Eloquent\Model}
+     */
+    private function resolveActiveSeller() : array
+    {
+        // 1. Obtener seller autenticado
+        // resolveCommerce() resuelve el Commerce real sin importar si el
+        // seller reporta directo (manager_user_id) o vía una agencia
+        // intermedia (subsidiary_id → Subsidiary → Commerce) — ver
+        // Seller::resolveCommerce(). Antes se asumía siempre manager_user_id
+        // → Commerce directo, lanzando 'Comercio asociado no encontrado'
+        // para cualquier seller de una Subsidiary.
+        $seller = Seller::select(['id', 'commission', 'manager_user_id', 'subsidiary_id', 'status'])
+            ->where('user_id', Auth::id())
+            ->first();
+
+        if (! $seller) {
+            throw BingoCardGenerateException::sellerNotFound();
+        }
+
+        $commerceModel = $seller->resolveCommerce();
+
+        if (! $commerceModel) {
+            throw BingoCardGenerateException::commerceNotFound();
+        }
+
+        // Bloquear/desactivar el Commerce o la Subsidiary padre no
+        // desactivaba automáticamente a sus Sellers subordinados — sin esta
+        // validación, un seller ACTIVE seguía vendiendo con normalidad
+        // aunque su comercio/agencia estuviera BLOCKED/INACTIVE.
+        if (! $seller->hasActiveHierarchy()) {
+            throw BingoCardGenerateException::hierarchyNotActive();
+        }
+
+        return ['seller' => $seller, 'commerce' => $commerceModel];
     }
 
     private function runSaleTransaction(array $cardOrder) : array
