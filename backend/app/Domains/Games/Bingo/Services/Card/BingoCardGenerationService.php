@@ -176,38 +176,86 @@ final class BingoCardGenerationService
         }
     }
 
+    /**
+     * Cierra la venta una vez creado el lote: LTV del jugador, deuda del comercio (venta fuera del sistema), cartones,
+     * comprobante de pago, participaciones de jugador externo, contadores desde los lotes y moneda de la sala.
+     *
+     * @param array<string, mixed> $saleBreakdown
+     */
+    private function finalizeLot(array $cardOrder, BingoRoom $room, int|string $lotID, int|string $roomUserId, ?array $saleBreakdown, float $saleAmountUsd) : void
+    {
+        $creator = $cardOrder['creator'];
+        $currency = $cardOrder['currency'];
+        $roomId = (string) $room->id;
+        $gameModeId = $room->config?->connection_type_id;
+
+        // Valor del jugador (LTV): solo compras con su billetera.
+        if (($cardOrder['saleChannel'] ?? null) === 'wallet') {
+            $this->recordPlayerPurchaseStats((string) $roomUserId, (string) $creator['id'], $saleAmountUsd);
+        }
+
+        // Venta fuera del sistema (el dinero lo tiene el comercio): lo que no
+        // es comisión de la red ni del creador (RKE + jackpot + bote) queda
+        // como deuda del comercio con la plataforma, que es quien paga los
+        // premios y acumula el jackpot (ver PlatformReceivableService).
+        if (is_array($saleBreakdown['receivable_local'] ?? null)) {
+            app(\App\Services\Platform\PlatformReceivableService::class)->record(
+                debtorUserId: (string) $creator['id'],
+                currencyId: (string) $currency,
+                parts: $saleBreakdown['receivable_local'],
+                roomId: (string) $room->id,
+                lotId: (string) $lotID,
+                notes: "Venta – Sala #{$room->uuid_code}",
+                // Venta cruzada: la parte 'creator' es del creador de la sala.
+                creatorPayeeUserId: $saleBreakdown['room_creator_user_id'] ?? null,
+            );
+        }
+
+        // Generar y almacenar los cartones de bingo (lanza excepción si falla)
+        $cardIds = $this->cardManagement->generateAndStoreCards($cardOrder, $lotID);
+
+        // Crear registro de pago para jugadores externos o internos con comprobante
+        // (createCardPayment guarda el comprobante — antes además se guardaba
+        // una segunda copia huérfana vía storeReceiptImage()).
+        if (isset($cardOrder['externalPlayerId']) && $cardOrder['externalPlayerId']) {
+            // Jugador externo
+            $this->createCardPayment($cardOrder, $roomUserId, $lotID);
+        } elseif (isset($cardOrder['receiptNumber']) && $cardOrder['receiptNumber'] && isset($cardOrder['receiptImage'])) {
+            // Jugador interno con comprobante de pago
+            $this->createCardPayment($cardOrder, $roomUserId, $lotID);
+        }
+
+        $this->linkExternalPlayerCards($cardOrder, $cardIds);
+
+        // Los contadores de participantes/cartones se reconstruyen desde los lotes
+        // y participaciones ya persistidos. Nunca se incrementan por deltas.
+        // Reconstruir contadores y métricas financieras desde los lotes
+        // ACTIVE, sin perder el historial financiero ya registrado.
+        app(BingoRoomMetricsSynchronizer::class)->synchronize((string) $room->id);
+
+        // El descuento de billetera para jugadores internos NO ocurre aquí: el único
+        // caller que usa creator.type='player' (BingoCardGenerateService::playerBuyFromGameRooms)
+        // siempre marca playerLink=true y descuenta vía WalletService::recordCardPurchase()
+        // — que ya valida saldo y hace lockForUpdate() sobre la wallet dentro de su propia
+        // transacción. La columna 'usdt'/'saldo' del esquema legacy ya no existe en la
+        // tabla wallets actual (solo tiene 'balance'), así que ese descuento aquí nunca
+        // se ejecuta en la práctica y se eliminó para no mantener una ruta muerta.
+
+        // Registrar moneda en la sala si aún no existe
+        if ($gameModeId && ! CurrencyGameRoom::existsCurrencyGameRoom($currency, $roomId, 'BINGO', $gameModeId)) {
+            CurrencyGameRoom::createNewCurrencyInRoom(
+                ['name' => 'BINGO', 'game_mode' => $gameModeId],
+                $roomId,
+                $currency,
+            );
+        }
+    }
+
     private function generateCardsWithinTransaction(array $cardOrder) : array
     {
         $roomId = $cardOrder['roomId'];
 
-        // Cargamos la sala con su estado directamente
-        try {
-            // Bloquear la sala desde el inicio: registro del participante,
-            // guardas de capacidad, venta y sincronización deben serializarse
-            // bajo la misma fila para evitar duplicados/overbooking concurrente.
-            $room = BingoRoom::with(['status', 'config'])
-                ->where('id', $roomId)
-                ->lockForUpdate()
-                ->first();
-        } catch (Throwable $e) {
-            throw new DomainException('Error al cargar sala: ' . $e->getMessage());
-        }
-
-        if (! $room) {
-            throw new DomainException('Sala no encontrada con ID: ' . $roomId);
-        }
-
-        if (! in_array($room->status?->code, ['ACTIVE', 'IN_PROGRESS'])) {
-            throw new DomainException('Estado inválido: "' . ($room->status?->code ?? 'NULL') . '" — status_id: ' . $room->status_id);
-        }
-
-        // Ninguna vía de compra (billetera del jugador, POS del vendedor) puede
-        // generar cartones con la sala ya iniciada (IN_PROGRESS o unix_date
-        // pasada): el cartón jugaría con fichas ya cantadas. Los callers ya lo
-        // validan antes; esta es la verificación autoritativa dentro de la TX.
-        if ($room->hasStarted()) {
-            throw BingoCardGenerateException::salesClosedRoomStarted();
-        }
+        $room = $this->lockSellableRoom($roomId);
 
         // Sala DEMO (de prueba, sin dinero real): el cartón es gratis sin
         // importar el canal (jugador o POS). Con monto 0 no hay reparto de red,
@@ -324,87 +372,7 @@ final class BingoCardGenerationService
             // Crear lote de cartones
             $lotID = $this->cardManagement->createCardLot($cardOrder, $saleAmount);
 
-            // Valor del jugador (LTV): solo compras con su billetera.
-            if (($cardOrder['saleChannel'] ?? null) === 'wallet') {
-                $this->recordPlayerPurchaseStats((string) $roomUserId, (string) $creator['id'], $saleAmountUsd);
-            }
-
-            // Venta fuera del sistema (el dinero lo tiene el comercio): lo que no
-            // es comisión de la red ni del creador (RKE + jackpot + bote) queda
-            // como deuda del comercio con la plataforma, que es quien paga los
-            // premios y acumula el jackpot (ver PlatformReceivableService).
-            if (is_array($saleBreakdown['receivable_local'] ?? null)) {
-                app(\App\Services\Platform\PlatformReceivableService::class)->record(
-                    debtorUserId: (string) $creator['id'],
-                    currencyId: (string) $currency,
-                    parts: $saleBreakdown['receivable_local'],
-                    roomId: (string) $room->id,
-                    lotId: (string) $lotID,
-                    notes: "Venta – Sala #{$room->uuid_code}",
-                    // Venta cruzada: la parte 'creator' es del creador de la sala.
-                    creatorPayeeUserId: $saleBreakdown['room_creator_user_id'] ?? null,
-                );
-            }
-
-            // Generar y almacenar los cartones de bingo (lanza excepción si falla)
-            $cardIds = $this->cardManagement->generateAndStoreCards($cardOrder, $lotID);
-
-            // Crear registro de pago para jugadores externos o internos con comprobante
-            // (createCardPayment guarda el comprobante — antes además se guardaba
-            // una segunda copia huérfana vía storeReceiptImage()).
-            if (isset($cardOrder['externalPlayerId']) && $cardOrder['externalPlayerId']) {
-                // Jugador externo
-                $this->createCardPayment($cardOrder, $roomUserId, $lotID);
-            } elseif (isset($cardOrder['receiptNumber']) && $cardOrder['receiptNumber'] && isset($cardOrder['receiptImage'])) {
-                // Jugador interno con comprobante de pago
-                $this->createCardPayment($cardOrder, $roomUserId, $lotID);
-            }
-
-            // Vincular cada cartón recién creado a su ExternalPlayer específico —
-            // sin esto, todos los compradores externos de un mismo vendedor
-            // comparten room_user_id y es imposible separar "mis cartones" de
-            // los de otro comprador (ver App\Models\Roles\Player\External\
-            // ExternalPlayerParticipation, patrón polimórfico manual como Audit,
-            // pensado para reusarse en otros juegos además de Bingo).
-            if (isset($cardOrder['externalPlayerId']) && $cardOrder['externalPlayerId']) {
-                // Un solo INSERT para todo el lote (antes uno por cartón, con la
-                // fila de la sala bloqueada durante toda la venta).
-                $now = now();
-                \App\Models\Roles\Player\External\ExternalPlayerParticipation::insert(array_map(
-                    fn ($cardId) => [
-                        'id' => \App\Models\Roles\Player\External\ExternalPlayerParticipation::generateSnowflakeId(),
-                        'external_player_id' => $cardOrder['externalPlayerId'],
-                        'participable_type' => \App\Domains\Games\Bingo\Models\Card\BingoCard::class,
-                        'participable_id' => json_encode($cardId),
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ],
-                    $cardIds,
-                ));
-            }
-
-            // Los contadores de participantes/cartones se reconstruyen desde los lotes
-            // y participaciones ya persistidos. Nunca se incrementan por deltas.
-            // Reconstruir contadores y métricas financieras desde los lotes
-            // ACTIVE, sin perder el historial financiero ya registrado.
-            app(BingoRoomMetricsSynchronizer::class)->synchronize((string) $room->id);
-
-            // El descuento de billetera para jugadores internos NO ocurre aquí: el único
-            // caller que usa creator.type='player' (BingoCardGenerateService::playerBuyFromGameRooms)
-            // siempre marca playerLink=true y descuenta vía WalletService::recordCardPurchase()
-            // — que ya valida saldo y hace lockForUpdate() sobre la wallet dentro de su propia
-            // transacción. La columna 'usdt'/'saldo' del esquema legacy ya no existe en la
-            // tabla wallets actual (solo tiene 'balance'), así que ese descuento aquí nunca
-            // se ejecuta en la práctica y se eliminó para no mantener una ruta muerta.
-
-            // Registrar moneda en la sala si aún no existe
-            if ($gameModeId && ! CurrencyGameRoom::existsCurrencyGameRoom($currency, $roomId, 'BINGO', $gameModeId)) {
-                CurrencyGameRoom::createNewCurrencyInRoom(
-                    ['name' => 'BINGO', 'game_mode' => $gameModeId],
-                    $roomId,
-                    $currency,
-                );
-            }
+            $this->finalizeLot($cardOrder, $room, $lotID, $roomUserId, $saleBreakdown, $saleAmountUsd);
 
             return ['room_user_id' => $roomUserId, 'lot_id' => (string) $lotID];
         } catch (\App\Exceptions\Domain\DomainException $e) {
@@ -421,6 +389,73 @@ final class BingoCardGenerationService
     private function hasHttpRequest() : bool
     {
         return ! app()->runningInConsole() || app()->runningUnitTests();
+    }
+
+    /**
+     * Vincula cada cartón recién creado a su ExternalPlayer específico: sin esto, todos los compradores externos de un
+     * mismo vendedor comparten room_user_id y no se pueden separar los "mis cartones" de cada comprador.
+     */
+    private function linkExternalPlayerCards(array $cardOrder, array $cardIds) : void
+    {
+        // sin esto, todos los compradores externos de un mismo vendedor
+        // comparten room_user_id y es imposible separar "mis cartones" de
+        // los de otro comprador (ver App\Models\Roles\Player\External\
+        // ExternalPlayerParticipation, patrón polimórfico manual como Audit,
+        // pensado para reusarse en otros juegos además de Bingo).
+        if (isset($cardOrder['externalPlayerId']) && $cardOrder['externalPlayerId']) {
+            // Un solo INSERT para todo el lote (antes uno por cartón, con la
+            // fila de la sala bloqueada durante toda la venta).
+            $now = now();
+            \App\Models\Roles\Player\External\ExternalPlayerParticipation::insert(array_map(
+                fn ($cardId) => [
+                    'id' => \App\Models\Roles\Player\External\ExternalPlayerParticipation::generateSnowflakeId(),
+                    'external_player_id' => $cardOrder['externalPlayerId'],
+                    'participable_type' => \App\Domains\Games\Bingo\Models\Card\BingoCard::class,
+                    'participable_id' => json_encode($cardId),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ],
+                $cardIds,
+            ));
+        }
+    }
+
+    /**
+     * Carga la sala bloqueada desde el inicio: registro del participante, guardas de capacidad, venta y
+     * sincronización se serializan bajo la misma fila (evita duplicados y overbooking concurrente). Exige estado
+     * vendible y que la sala no haya iniciado.
+     */
+    private function lockSellableRoom(string $roomId) : BingoRoom
+    {
+        try {
+            // Bloquear la sala desde el inicio: registro del participante,
+            // guardas de capacidad, venta y sincronización deben serializarse
+            // bajo la misma fila para evitar duplicados/overbooking concurrente.
+            $room = BingoRoom::with(['status', 'config'])
+                ->where('id', $roomId)
+                ->lockForUpdate()
+                ->first();
+        } catch (Throwable $e) {
+            throw new DomainException('Error al cargar sala: ' . $e->getMessage());
+        }
+
+        if (! $room) {
+            throw new DomainException('Sala no encontrada con ID: ' . $roomId);
+        }
+
+        if (! in_array($room->status?->code, ['ACTIVE', 'IN_PROGRESS'])) {
+            throw new DomainException('Estado inválido: "' . ($room->status?->code ?? 'NULL') . '" — status_id: ' . $room->status_id);
+        }
+
+        // Ninguna vía de compra (billetera del jugador, POS del vendedor) puede
+        // generar cartones con la sala ya iniciada (IN_PROGRESS o unix_date
+        // pasada): el cartón jugaría con fichas ya cantadas. Los callers ya lo
+        // validan antes; esta es la verificación autoritativa dentro de la TX.
+        if ($room->hasStarted()) {
+            throw BingoCardGenerateException::salesClosedRoomStarted();
+        }
+
+        return $room;
     }
 
     private function purgeStoredProofs() : void

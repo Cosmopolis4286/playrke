@@ -13,6 +13,7 @@ use App\Models\Roles\Subsidiary;
 use App\Services\Roles\Dashboard\NetworkDashboardService;
 use App\Services\Roles\RoleUserService;
 use Carbon\Carbon;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -77,78 +78,7 @@ final class BingoCardPaymentReviewController extends Controller
             ->where('bingo_card_payments.payment_status', 'PENDING')
             ->when($allowed !== null, fn ($q) => $q->whereIn('bingo_card_payments.seller_user_id', $allowed));
 
-        $items = $pending()
-            ->select('bingo_card_payments.*')
-            ->leftJoin('bingo_rooms_config as rc', 'rc.room_id', '=', 'bingo_card_payments.room_id')
-            ->orderByRaw('CASE WHEN rc.unix_date IS NULL THEN 1 ELSE 0 END')
-            ->orderBy('rc.unix_date')
-            ->orderBy('bingo_card_payments.created_at')
-            ->with([
-                'room:id,uuid_code,status_id',
-                'room.status:id,code,label',
-                'room.config:id,room_id,unix_date',
-                'seller:id,username,first_name,last_name',
-                'externalPlayer:id,first_name,last_name,phone,link,country_id',
-                'externalPlayer.country:id,iso_code_2',
-                'cardLot:id,card_count,commerce_id',
-                'currency',
-            ])
-            ->limit(self::MAX_QUEUE)
-            ->get();
-
-        // Vendedor → agencia/comercializadora, y regla de cada comercializadora.
-        $sellers = Seller::whereIn('user_id', $items->pluck('seller_user_id')->filter()->unique())
-            ->with(['subsidiary:id,name,commerce_id', 'subsidiary.commerce:id,user_id,name,pending_payment_policy', 'managerCommerce:id,user_id,name,pending_payment_policy'])
-            ->get()
-            ->keyBy(fn (Seller $s) => (string) $s->user_id);
-
-        $now = now()->timestamp;
-
-        $payments = $items->map(function(BingoCardPayment $p) use ($sellers, $now) {
-            $seller = $sellers->get((string) $p->seller_user_id);
-            $commerce = $seller?->resolveCommerce();
-            $startsAt = $p->room?->config?->unix_date ? (int) $p->room->config->unix_date : null;
-
-            return [
-                'id' => (string) $p->id,
-                'room_uuid_code' => $p->room?->uuid_code,
-                'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
-                'room_status' => $p->room?->status?->code,
-                'room_status_label' => $p->room?->status?->label ?? $p->room?->status?->code,
-                'room_starts_at' => $startsAt ? Carbon::createFromTimestamp($startsAt)->toIso8601String() : null,
-                'room_started' => (bool) $p->room?->hasStarted($now),
-                'seller_name' => $seller?->name
-                    ?: (trim("{$p->seller?->first_name} {$p->seller?->last_name}") ?: $p->seller?->username),
-                'seller_network' => $seller?->subsidiary_id ? $seller->subsidiary?->name : null,
-                'commerce_name' => $commerce?->name,
-                'pending_policy' => $commerce?->pending_payment_policy ?? Commerce::PENDING_POLICY_KEEP,
-                'external_player' => $p->externalPlayer ? [
-                    'name' => trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}"),
-                    'phone' => $p->externalPlayer->phone,
-                    'country_iso2' => $p->externalPlayer->country?->iso_code_2,
-                    'game_url' => $p->externalPlayer->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
-                ] : null,
-                'card_count' => $p->cardLot?->card_count,
-                'payment_amount' => (float) $p->payment_amount,
-                'currency_code' => $p->currency?->iso_code,
-                'amount_label' => $p->currency
-                    ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
-                    : number_format((float) $p->payment_amount, 2, ',', '.'),
-                'transaction_reference' => $p->transaction_reference,
-                // cash → sin comprobante: el revisor confirma que recibió el efectivo.
-                'payment_method' => $p->payment_method,
-                'payment_method_label' => match ($p->payment_method) {
-                    'cash', 'seller_cash' => 'Efectivo',
-                    'mobile_payment' => 'Pago móvil',
-                    'bank_transfer' => 'Transferencia',
-                    default => (string) $p->payment_method,
-                },
-                // Ruta autenticada (proof()), no URL pública del disco.
-                'payment_proof_url' => $p->payment_proof ? route('bingo-card-payments.proof', ['payment' => $p]) : null,
-                'created_at' => $p->created_at?->toIso8601String(),
-                'pending_at_start_at' => $p->pending_at_start_at?->toIso8601String(),
-            ];
-        })->values();
+        $payments = $this->pendingPayments($pending, $allowed);
 
         // Reembolsos con fallos — puramente informativo, complementa la
         // notificación puntual que ya recibe superadmin al abandonar (ver
@@ -156,71 +86,16 @@ final class BingoCardPaymentReviewController extends Controller
         // acción manual aquí: el comando programado (cada 5 min, ver
         // routes/console.php) sigue siendo el único mecanismo de reintento.
         // Comercializadora: solo los de su red (el reembolso se acredita al vendedor).
-        $refundFailures = BingoLotRefundFailure::whereIn('status', ['PENDING', 'ABANDONED'])
-            ->when($allowed !== null, fn ($q) => $q->whereIn('user_id', $allowed))
-            ->with('room:id,uuid_code')
-            ->latest('created_at')
-            ->limit(50)
-            ->get()
-            ->map(fn (BingoLotRefundFailure $f) => [
-                'id' => (string) $f->id,
-                'room_uuid_code' => $f->room?->uuid_code,
-                'amount' => (float) $f->amount,
-                'amount_label' => $network->formatAmount($f->currency_id, (float) $f->amount),
-                'status' => $f->status,
-                'attempts' => $f->attempts,
-                'error_message' => $f->error_message,
-                'last_attempted_at' => $f->last_attempted_at?->toIso8601String(),
-            ])
-            ->values();
+        $refundFailures = $this->refundFailures($network, $allowed);
 
         // Premios que el pago automático no resuelve solo: solo admin (las
         // acciones van por bingo/prize-review, con games.manage).
-        $prizeReviews = $allowed === null && Auth::user()?->checkPermissionTo('games.manage')
-            ? app(BingoPrizeReviewService::class)->pending()->map(fn (array $item) => [
-                'id' => (string) $item['prize']->id,
-                'room_uuid_code' => $item['prize']->room?->uuid_code,
-                'winner' => $item['prize']->externalPlayer
-                    ? trim($item['prize']->externalPlayer->first_name . ' ' . $item['prize']->externalPlayer->last_name) . ' (externo)'
-                    : (trim(($item['prize']->creatorUser?->first_name ?? '') . ' ' . ($item['prize']->creatorUser?->last_name ?? '')) ?: ($item['prize']->creatorUser?->username ?? '—')),
-                'amount_label' => $network->formatAmount((string) $item['prize']->currency_id, (float) $item['prize']->local_amount),
-                'prize_status' => $item['prize']->prize_status,
-                'reason' => $item['reason'],
-                'converted' => (bool) $item['prize']->externalPlayer?->converted_user_id,
-                'attempts' => $item['attempts'],
-                'last_error' => $item['last_error'],
-                'created_at' => $item['prize']->created_at?->toIso8601String(),
-            ])->values()
-            : collect();
+        $prizeReviews = $this->prizeReviews($network, $allowed);
 
         // Pagos aprobados en los últimos días, para poder corregirlos (revertir).
         // La agencia ve la lista (para avisar al comprador) pero no puede revertir.
         $canReverse = $this->reviewerRole() !== 'subsidiary';
-        $recentApproved = BingoCardPayment::query()
-                ->where('payment_status', 'APPROVED')
-                ->where('processed_at', '>=', now()->subDays(3))
-                ->when($allowed !== null, fn ($q) => $q->whereIn('seller_user_id', $allowed))
-                ->with(['room:id,uuid_code', 'seller:id,username', 'externalPlayer:id,first_name,last_name,phone,link,country_id', 'externalPlayer.country:id,iso_code_2', 'cardLot:id,card_count', 'currency'])
-                ->latest('processed_at')
-                ->limit(50)
-                ->get()
-                ->map(fn (BingoCardPayment $p) => [
-                    'id' => (string) $p->id,
-                    'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
-                    'seller_name' => $p->seller?->username,
-                    'buyer' => $p->externalPlayer ? trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}") : null,
-                    'phone' => $p->externalPlayer?->phone,
-                    'country_iso2' => $p->externalPlayer?->country?->iso_code_2,
-                    'game_url' => $p->externalPlayer?->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
-                    'card_count' => $p->cardLot?->card_count,
-                    'amount_label' => $p->currency
-                        ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
-                        : number_format((float) $p->payment_amount, 2, ',', '.'),
-                    'reviewed_by_role' => $p->reviewed_by_role,
-                    'can_reverse' => $canReverse,
-                    'processed_at' => $p->processed_at?->toIso8601String(),
-                ])
-                ->values();
+        $recentApproved = $this->recentApproved($allowed, $canReverse);
 
         return Inertia::render('Roles/Admin/BingoCardPayments/Index', [
             'title' => 'Pagos de Bingo pendientes de revisión',
@@ -322,6 +197,156 @@ final class BingoCardPaymentReviewController extends Controller
         return $this->roleUserService->getActiveUserRolePrefix($userId) === 'commerce'
             ? Commerce::where('user_id', $userId)->first()
             : null;
+    }
+
+    /** Cola de pagos pendientes (más próxima a iniciar primero), con red del vendedor y regla de la comercializadora. */
+    private function pendingPayments(Closure $pending, ?array $allowed) : \Illuminate\Support\Collection
+    {
+        $items = $pending()
+            ->select('bingo_card_payments.*')
+            ->leftJoin('bingo_rooms_config as rc', 'rc.room_id', '=', 'bingo_card_payments.room_id')
+            ->orderByRaw('CASE WHEN rc.unix_date IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('rc.unix_date')
+            ->orderBy('bingo_card_payments.created_at')
+            ->with([
+                'room:id,uuid_code,status_id',
+                'room.status:id,code,label',
+                'room.config:id,room_id,unix_date',
+                'seller:id,username,first_name,last_name',
+                'externalPlayer:id,first_name,last_name,phone,link,country_id',
+                'externalPlayer.country:id,iso_code_2',
+                'cardLot:id,card_count,commerce_id',
+                'currency',
+            ])
+            ->limit(self::MAX_QUEUE)
+            ->get();
+
+        // Vendedor → agencia/comercializadora, y regla de cada comercializadora.
+        $sellers = Seller::whereIn('user_id', $items->pluck('seller_user_id')->filter()->unique())
+            ->with(['subsidiary:id,name,commerce_id', 'subsidiary.commerce:id,user_id,name,pending_payment_policy', 'managerCommerce:id,user_id,name,pending_payment_policy'])
+            ->get()
+            ->keyBy(fn (Seller $s) => (string) $s->user_id);
+
+        $now = now()->timestamp;
+
+        return $items->map(function(BingoCardPayment $p) use ($sellers, $now) {
+            $seller = $sellers->get((string) $p->seller_user_id);
+            $commerce = $seller?->resolveCommerce();
+            $startsAt = $p->room?->config?->unix_date ? (int) $p->room->config->unix_date : null;
+
+            return [
+                'id' => (string) $p->id,
+                'room_uuid_code' => $p->room?->uuid_code,
+                'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
+                'room_status' => $p->room?->status?->code,
+                'room_status_label' => $p->room?->status?->label ?? $p->room?->status?->code,
+                'room_starts_at' => $startsAt ? Carbon::createFromTimestamp($startsAt)->toIso8601String() : null,
+                'room_started' => (bool) $p->room?->hasStarted($now),
+                'seller_name' => $seller?->name
+                    ?: (trim("{$p->seller?->first_name} {$p->seller?->last_name}") ?: $p->seller?->username),
+                'seller_network' => $seller?->subsidiary_id ? $seller->subsidiary?->name : null,
+                'commerce_name' => $commerce?->name,
+                'pending_policy' => $commerce?->pending_payment_policy ?? Commerce::PENDING_POLICY_KEEP,
+                'external_player' => $p->externalPlayer ? [
+                    'name' => trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}"),
+                    'phone' => $p->externalPlayer->phone,
+                    'country_iso2' => $p->externalPlayer->country?->iso_code_2,
+                    'game_url' => $p->externalPlayer->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
+                ] : null,
+                'card_count' => $p->cardLot?->card_count,
+                'payment_amount' => (float) $p->payment_amount,
+                'currency_code' => $p->currency?->iso_code,
+                'amount_label' => $p->currency
+                    ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
+                    : number_format((float) $p->payment_amount, 2, ',', '.'),
+                'transaction_reference' => $p->transaction_reference,
+                // cash → sin comprobante: el revisor confirma que recibió el efectivo.
+                'payment_method' => $p->payment_method,
+                'payment_method_label' => match ($p->payment_method) {
+                    'cash', 'seller_cash' => 'Efectivo',
+                    'mobile_payment' => 'Pago móvil',
+                    'bank_transfer' => 'Transferencia',
+                    default => (string) $p->payment_method,
+                },
+                // Ruta autenticada (proof()), no URL pública del disco.
+                'payment_proof_url' => $p->payment_proof ? route('bingo-card-payments.proof', ['payment' => $p]) : null,
+                'created_at' => $p->created_at?->toIso8601String(),
+                'pending_at_start_at' => $p->pending_at_start_at?->toIso8601String(),
+            ];
+        })->values();
+    }
+
+    /** Premios que el pago automático no resuelve solo: solo admin (las acciones van por bingo/prize-review). */
+    private function prizeReviews(NetworkDashboardService $network, ?array $allowed) : \Illuminate\Support\Collection
+    {
+        return $allowed === null && Auth::user()?->checkPermissionTo('games.manage')
+            ? app(BingoPrizeReviewService::class)->pending()->map(fn (array $item) => [
+                'id' => (string) $item['prize']->id,
+                'room_uuid_code' => $item['prize']->room?->uuid_code,
+                'winner' => $item['prize']->externalPlayer
+                    ? trim($item['prize']->externalPlayer->first_name . ' ' . $item['prize']->externalPlayer->last_name) . ' (externo)'
+                    : (trim(($item['prize']->creatorUser?->first_name ?? '') . ' ' . ($item['prize']->creatorUser?->last_name ?? '')) ?: ($item['prize']->creatorUser?->username ?? '—')),
+                'amount_label' => $network->formatAmount((string) $item['prize']->currency_id, (float) $item['prize']->local_amount),
+                'prize_status' => $item['prize']->prize_status,
+                'reason' => $item['reason'],
+                'converted' => (bool) $item['prize']->externalPlayer?->converted_user_id,
+                'attempts' => $item['attempts'],
+                'last_error' => $item['last_error'],
+                'created_at' => $item['prize']->created_at?->toIso8601String(),
+            ])->values()
+            : collect();
+    }
+
+    /** Pagos aprobados en los últimos días, para poder corregirlos (revertir). */
+    private function recentApproved(?array $allowed, bool $canReverse) : \Illuminate\Support\Collection
+    {
+        return BingoCardPayment::query()
+            ->where('payment_status', 'APPROVED')
+            ->where('processed_at', '>=', now()->subDays(3))
+            ->when($allowed !== null, fn ($q) => $q->whereIn('seller_user_id', $allowed))
+            ->with(['room:id,uuid_code', 'seller:id,username', 'externalPlayer:id,first_name,last_name,phone,link,country_id', 'externalPlayer.country:id,iso_code_2', 'cardLot:id,card_count', 'currency'])
+            ->latest('processed_at')
+            ->limit(50)
+            ->get()
+            ->map(fn (BingoCardPayment $p) => [
+                'id' => (string) $p->id,
+                'room_short_code' => $p->room?->uuid_code ? strtoupper(substr((string) $p->room->uuid_code, 0, 8)) : null,
+                'seller_name' => $p->seller?->username,
+                'buyer' => $p->externalPlayer ? trim("{$p->externalPlayer->first_name} {$p->externalPlayer->last_name}") : null,
+                'phone' => $p->externalPlayer?->phone,
+                'country_iso2' => $p->externalPlayer?->country?->iso_code_2,
+                'game_url' => $p->externalPlayer?->link ? route('external-players.game', ['link' => $p->externalPlayer->link]) : null,
+                'card_count' => $p->cardLot?->card_count,
+                'amount_label' => $p->currency
+                    ? trim(($p->currency->symbol ?? '') . ' ' . $p->currency->formatAmount((float) $p->payment_amount))
+                    : number_format((float) $p->payment_amount, 2, ',', '.'),
+                'reviewed_by_role' => $p->reviewed_by_role,
+                'can_reverse' => $canReverse,
+                'processed_at' => $p->processed_at?->toIso8601String(),
+            ])
+            ->values();
+    }
+
+    /** Reembolsos con fallos (informativo; el reintento lo hace el comando programado). */
+    private function refundFailures(NetworkDashboardService $network, ?array $allowed) : \Illuminate\Support\Collection
+    {
+        return BingoLotRefundFailure::whereIn('status', ['PENDING', 'ABANDONED'])
+            ->when($allowed !== null, fn ($q) => $q->whereIn('user_id', $allowed))
+            ->with('room:id,uuid_code')
+            ->latest('created_at')
+            ->limit(50)
+            ->get()
+            ->map(fn (BingoLotRefundFailure $f) => [
+                'id' => (string) $f->id,
+                'room_uuid_code' => $f->room?->uuid_code,
+                'amount' => (float) $f->amount,
+                'amount_label' => $network->formatAmount($f->currency_id, (float) $f->amount),
+                'status' => $f->status,
+                'attempts' => $f->attempts,
+                'error_message' => $f->error_message,
+                'last_attempted_at' => $f->last_attempted_at?->toIso8601String(),
+            ])
+            ->values();
     }
 
     /**

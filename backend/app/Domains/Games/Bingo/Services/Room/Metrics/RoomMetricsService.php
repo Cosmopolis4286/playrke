@@ -197,32 +197,6 @@ class RoomMetricsService implements RoomMetricsInterface
                 throw BingoCardGenerateException::exchangeRateMissing();
             }
 
-            // Montos en moneda local de la venta, antes de normalizar a USD
-            // (usados para el desglose por moneda en `metrics_by_currency`).
-            $saleAmountLocal = isset($saleData['saleAmountUsd'])
-                ? round((float) $saleData['saleAmountUsd'] * $exchangeRate, 3)
-                : round($saleAmount, 3);
-            $sellerCommissionLocal = isset($saleData['sellerCommissionUsd'])
-                ? round((float) $saleData['sellerCommissionUsd'] * $exchangeRate, 3)
-                : round($sellerCommission, 3);
-
-            $saleAmount = isset($saleData['saleAmountUsd'])
-                ? round((float) $saleData['saleAmountUsd'], 3)
-                : round($saleAmount / $exchangeRate, 3);
-            $sellerCommission = isset($saleData['sellerCommissionUsd'])
-                ? round((float) $saleData['sellerCommissionUsd'], 3)
-                : round($sellerCommission / $exchangeRate, 3);
-
-            // Porciones de agencia/comercializadora del reparto en cascada de la
-            // red (CommissionCalculationService::networkSplit(), moneda local).
-            // Salen del mismo lugar que la del vendedor: antes del bote.
-            $subsidiaryCommissionLocal = round((float) ($saleData['networkCommission']['subsidiary'] ?? 0), 3);
-            $commerceCommissionLocal = round((float) ($saleData['networkCommission']['commerce'] ?? 0), 3);
-            $subsidiaryCommission = round($subsidiaryCommissionLocal / $exchangeRate, 3);
-            $commerceCommission = round($commerceCommissionLocal / $exchangeRate, 3);
-            $networkOverrideLocal = $subsidiaryCommissionLocal + $commerceCommissionLocal;
-            $networkOverride = $subsidiaryCommission + $commerceCommission;
-
             // Obtener configuración de la sala
             $bingoConfig = BingoRoomConfig::where('room_id', $room->id)
                 ->select(['rke_commission', 'room_commission', 'prize_pool_type_id', 'jackpot_pct', 'jackpot_type_id'])
@@ -256,41 +230,27 @@ class RoomMetricsService implements RoomMetricsInterface
                 ? (float) $bingoConfig->jackpot_pct
                 : 0.0;
 
-            // Equivalentes en moneda local, para el desglose por moneda.
-            $creatorCommissionLocal = round(($saleAmountLocal * $bingoConfig->room_commission) / 100, 3);
-            $rkeCommissionLocal = round(($saleAmountLocal * $bingoConfig->rke_commission) / 100, 3);
-            $jackpotContributionLocal = round(($saleAmountLocal * $jackpotPct) / 100, 3);
-            // El aporte al jackpot también sale del bote en moneda local — antes solo
-            // se restaba en USD y el desglose por moneda quedaba inflado con él.
-            $prizePoolLocal = $saleAmountLocal - $rkeCommissionLocal - $creatorCommissionLocal - $sellerCommissionLocal - $networkOverrideLocal - $jackpotContributionLocal;
-
-            // Obtener comisión del creador/casa (comisión por sala)
-            $creatorCommission = round(($saleAmount * $bingoConfig->room_commission) / 100, 3);
-            // Comisión de PlayRKE
-            $rkeCommission = round(($saleAmount * $bingoConfig->rke_commission) / 100, 3);
-            // Aporte al jackpot (solo si la sala tiene un jackpot asignado Y un % configurado)
-            $jackpotContribution = round(($saleAmount * $jackpotPct) / 100, 3);
-            // Restar al bote las comisiones y el aporte al jackpot
-            $prizePool = $saleAmount - $rkeCommission - $creatorCommission - $sellerCommission - $networkOverride - $jackpotContribution;
-
-            // Comisiones + aporte al jackpot por encima de la venta dejarían el bote
-            // (y los premios en % que se calculan sobre él) en negativo. 0.005 de
-            // tolerancia por el redondeo de cada componente. Se rechaza ANTES de
-            // acreditar RKE o aportar al jackpot: la venta completa se revierte.
-            if ($prizePool < -0.005) {
-                Log::error('Venta rechazada: las comisiones superan el monto de la venta', [
-                    'roomId' => $room->id,
-                    'saleAmount' => $saleAmount,
-                    'rke' => $rkeCommission,
-                    'creator' => $creatorCommission,
-                    'seller' => $sellerCommission,
-                    'network' => $networkOverride,
-                    'jackpot' => $jackpotContribution,
-                    'prizePool' => $prizePool,
-                ]);
-
-                throw BingoCardGenerateException::prizePoolWouldBeNegative();
-            }
+            $amounts = $this->computeSaleAmounts($room, $saleData, (float) $exchangeRate, $saleAmount, $sellerCommission, $bingoConfig, $jackpotPct);
+            [
+                'saleAmount' => $saleAmount,
+                'sellerCommission' => $sellerCommission,
+                'saleAmountLocal' => $saleAmountLocal,
+                'sellerCommissionLocal' => $sellerCommissionLocal,
+                'subsidiaryCommissionLocal' => $subsidiaryCommissionLocal,
+                'commerceCommissionLocal' => $commerceCommissionLocal,
+                'subsidiaryCommission' => $subsidiaryCommission,
+                'commerceCommission' => $commerceCommission,
+                'networkOverrideLocal' => $networkOverrideLocal,
+                'networkOverride' => $networkOverride,
+                'creatorCommissionLocal' => $creatorCommissionLocal,
+                'rkeCommissionLocal' => $rkeCommissionLocal,
+                'jackpotContributionLocal' => $jackpotContributionLocal,
+                'prizePoolLocal' => $prizePoolLocal,
+                'creatorCommission' => $creatorCommission,
+                'rkeCommission' => $rkeCommission,
+                'jackpotContribution' => $jackpotContribution,
+                'prizePool' => $prizePool,
+            ] = $amounts;
 
             $updateData = [
                 'rke_commission' => ($room->rke_commission ?? 0) + $rkeCommission,
@@ -301,70 +261,21 @@ class RoomMetricsService implements RoomMetricsInterface
                 $updateData['full_house_prize'] = ($room->full_house_prize ?? 0) + $prizePool;
             }
 
-            // Lo efectivamente acreditado fuera de la sala (para revertirlo exacto
-            // si el lote se reembolsa): cualquiera de las dos acreditaciones puede
-            // fallar en silencio (try/catch de abajo) y entonces no hay nada que revertir.
-            $rkeCreditedLocal = 0.0;
-            $rkeReceivableLocal = 0.0;
-            $jackpotCreditedUsd = 0.0;
-
-            // Canal de la venta: 'wallet' = el jugador pagó con su billetera (el
-            // dinero está en el sistema); 'offline' = venta de vendedor con
-            // comprobante o cobrada en mano por el comercio (el dinero lo tiene
-            // el comercio). En 'offline' el RKE NO se acredita a la wallet de
-            // plataforma: queda como deuda del comercio (PlatformReceivable, la
-            // registra BingoCardGenerationService al crear el lote) y se
-            // acredita recién al cobrarse. Default 'offline': es lo conservador
-            // si un caller nuevo no declara el canal.
-            $saleChannel = ($saleData['saleChannel'] ?? 'offline') === 'wallet' ? 'wallet' : 'offline';
-
-            // Venta cruzada: quien vende (comercio dueño de la red) no es el creador
-            // de la sala (sala PÚBLICA ajena, o creada por la plataforma).
-            $sellerCommerceId = (string) ($saleData['creator']['id'] ?? '');
-            $isCrossSale = $saleChannel === 'offline'
-                && $sellerCommerceId !== ''
-                && (string) $room->creator_user_id !== $sellerCommerceId;
-
-            if ($rkeCommission > 0 && $saleChannel === 'offline') {
-                $rkeCommissionLocal = round($rkeCommission * $exchangeRate, 2);
-                $rkeReceivableLocal = $rkeCommissionLocal;
-            }
-
-            // Acreditar RKE a la billetera de plataforma (convertida a la moneda local de la venta)
-            if ($rkeCommission > 0 && $saleChannel === 'wallet') {
-                $currencyId = $saleData['currency'] ?? null;
-                if (! $currencyId) {
-                    throw new RuntimeException('No se puede acreditar RKE sin moneda de la venta.');
-                }
-
-                $rkeCommissionLocal = round($rkeCommission * $exchangeRate, 2);
-                app(PlatformWalletService::class)->creditRke(
-                    (string) $currencyId,
-                    $rkeCommissionLocal,
-                    'Comisión RKE – Sala #' . $room->uuid_code,
-                );
-                $rkeCreditedLocal = $rkeCommissionLocal;
-            }
-
-            // El aporte al jackpot forma parte de la misma transacción que la venta.
-            // Si no puede registrarse, la venta debe revertirse: nunca vender sin
-            // respaldar el importe que se descontó del pozo de premios.
-            if ($jackpotContribution > 0) {
-                app(JackpotLedgerService::class)->contribute(
-                    jackpotTypeId: (string) $bingoConfig->jackpot_type_id,
-                    amount: $jackpotContribution,
-                    roomId: (string) $room->id,
-                    description: 'Aporte jackpot – Sala #' . $room->uuid_code,
-                    metadata: ['currency_id' => $saleData['currency'] ?? null],
-                );
-                $jackpotCreditedUsd = $jackpotContribution;
-            }
-
+            $credit = $this->creditExternalLegs($room, $saleData, (float) $exchangeRate, $rkeCommission, $rkeCommissionLocal, $jackpotContribution, $bingoConfig);
+            $rkeCommissionLocal = $credit['rkeCommissionLocal'];
             // El RKE local pudo recalcularse arriba desde USD (2 decimales). Rehacer el
             // bote local con ese valor final para que metrics_by_currency, el desglose
             // del lote y bingo_creator_sales coincidan al centavo (antes cada uno usaba
             // un RKE distinto y el bote por moneda se desviaba de la venta).
             $prizePoolLocal = round($saleAmountLocal - $rkeCommissionLocal - $creatorCommissionLocal - $sellerCommissionLocal - $networkOverrideLocal - $jackpotContributionLocal, 3);
+
+            $currencyId = (string) ($saleData['currency'] ?? '');
+            $v = array_merge($amounts, $credit, [
+                'rkeCommissionLocal' => $rkeCommissionLocal,
+                'prizePoolLocal' => $prizePoolLocal,
+                'accruesMoneyPool' => $accruesMoneyPool,
+                'currencyId' => $currencyId,
+            ]);
 
             // Actualizar métricas generales
             $updateData = array_merge($updateData, [
@@ -381,46 +292,8 @@ class RoomMetricsService implements RoomMetricsInterface
                 $updateData['commerce_commission'] = ($room->commerce_commission ?? 0) + $commerceCommission;
             }
 
-            // Desglose por moneda (en moneda local de la venta)
-            $currencyId = (string) ($saleData['currency'] ?? '');
-            if ($currencyId !== '') {
-                $metricsByCurrency = $room->metrics_by_currency ?? [];
-                $current = $metricsByCurrency[$currencyId] ?? [
-                    'total_sales' => 0,
-                    'total_cards' => 0,
-                    'prize_pool' => 0,
-                    'full_house_prize' => 0,
-                    'rke_commission' => 0,
-                    'room_commission' => 0,
-                    'seller_commission' => 0,
-                    'jackpot_contribution' => 0,
-                ];
-
-                $current['total_sales'] = round($current['total_sales'] + $saleAmountLocal, 3);
-                if ($accruesMoneyPool) {
-                    $current['prize_pool'] = round($current['prize_pool'] + $prizePoolLocal, 3);
-                    $current['full_house_prize'] = round($current['full_house_prize'] + $prizePoolLocal, 3);
-                } else {
-                    // Premio/Servicio puro: fondos del premio físico (los pone el creador).
-                    $current['prize_funding'] = round(($current['prize_funding'] ?? 0) + $prizePoolLocal, 3);
-                }
-                $current['rke_commission'] = round($current['rke_commission'] + $rkeCommissionLocal, 3);
-                $current['room_commission'] = round($current['room_commission'] + $creatorCommissionLocal, 3);
-                // Clave nueva: salas con ventas previas no la tienen, de ahí el ?? 0.
-                $current['jackpot_contribution'] = round(($current['jackpot_contribution'] ?? 0) + $jackpotContributionLocal, 3);
-
-                if (isset($saleData['seller'])) {
-                    $current['seller_commission'] = round($current['seller_commission'] + $sellerCommissionLocal, 3);
-                }
-                // Claves nuevas: salas con ventas previas no las tienen, de ahí el ?? 0.
-                if ($subsidiaryCommissionLocal > 0) {
-                    $current['subsidiary_commission'] = round(($current['subsidiary_commission'] ?? 0) + $subsidiaryCommissionLocal, 3);
-                }
-                if ($commerceCommissionLocal > 0) {
-                    $current['commerce_commission'] = round(($current['commerce_commission'] ?? 0) + $commerceCommissionLocal, 3);
-                }
-
-                $metricsByCurrency[$currencyId] = $current;
+            $metricsByCurrency = $this->accumulateMetricsByCurrency($room, $saleData, $v);
+            if ($metricsByCurrency !== null) {
                 $updateData['metrics_by_currency'] = $metricsByCurrency;
             }
 
@@ -429,137 +302,10 @@ class RoomMetricsService implements RoomMetricsInterface
                 throw new RuntimeException('No se pudieron guardar las métricas monetarias de la sala.');
             }
 
-            // Registrar venta por sala/creador/moneda para el panel de Comisiones RKE
-            // (para todo tipo de bote — ver comentario del reparto más arriba).
-            $creatorSale = null;
+            $creatorSale = $this->recordCreatorSale($room, $saleData, $v);
+            $v['creatorSale'] = $creatorSale;
 
-            // A quién se anota la venta: en venta de la red (offline) al comercio
-            // vendedor — reportes de economía la leen como "ventas de mi red";
-            // en compra con billetera del jugador no hay red: se anota al
-            // creador de la sala (antes quedaba a nombre del propio jugador y
-            // el dueño no veía la comisión de esas compras). En venta cruzada,
-            // la parte del creador la custodia la deuda del comercio vendedor
-            // (PlatformReceivable.creator_amount, ver BingoRoomCreatorPayoutService).
-            $creatorUserId = $saleChannel === 'wallet' && $room->creator_user_id
-                ? (string) $room->creator_user_id
-                : (string) ($saleData['creator']['id'] ?? null);
-            $currencyIdStr = (string) ($saleData['currency'] ?? '');
-
-            if ($creatorUserId && $currencyIdStr) {
-                // $rkeCommissionLocal puede haber sido sobreescrito en el bloque
-                // de PlatformWallet con un valor recalculado desde USD.
-                // Recalcular prize_pool con ese valor final para que la integridad
-                // sale_amount == rke + room + seller + jackpot + prize_pool se mantenga.
-                // prize_pool_amount = lo destinado a premios: bote en dinero, o
-                // fondos del premio físico en salas Premio/Servicio puras.
-                $finalRkeLocal = $rkeCommissionLocal;
-                $finalPrizeLocal = $prizePoolLocal;
-
-                $existing = BingoCreatorSale::where('room_id', $room->id)
-                    ->where('creator_user_id', $creatorUserId)
-                    ->where('currency_id', $currencyIdStr)
-                    ->first();
-
-                if ($existing) {
-                    // Una sola sentencia atómica (antes 8 UPDATE seguidos sobre la misma fila, dentro de la transacción de la compra).
-                    BingoCreatorSale::whereKey($existing->getKey())->incrementEach([
-                        'sale_amount' => $saleAmountLocal,
-                        'rke_commission' => $finalRkeLocal,
-                        'room_commission' => $creatorCommissionLocal,
-                        'seller_commission' => $sellerCommissionLocal,
-                        'subsidiary_commission' => $subsidiaryCommissionLocal,
-                        'commerce_commission' => $commerceCommissionLocal,
-                        'jackpot_contribution' => $jackpotContributionLocal,
-                        'prize_pool_amount' => $finalPrizeLocal,
-                    ]);
-                } else {
-                    BingoCreatorSale::create([
-                        'room_id' => $room->id,
-                        'creator_user_id' => $creatorUserId,
-                        'currency_id' => $currencyIdStr,
-                        'sale_amount' => $saleAmountLocal,
-                        'rke_commission' => $finalRkeLocal,
-                        'room_commission' => $creatorCommissionLocal,
-                        'seller_commission' => $sellerCommissionLocal,
-                        'subsidiary_commission' => $subsidiaryCommissionLocal,
-                        'commerce_commission' => $commerceCommissionLocal,
-                        'jackpot_contribution' => $jackpotContributionLocal,
-                        'prize_pool_amount' => $finalPrizeLocal,
-                    ]);
-                }
-
-                $creatorSale = [
-                    'creator_user_id' => $creatorUserId,
-                    'sale_amount' => round($saleAmountLocal, 3),
-                    'rke_commission' => round($finalRkeLocal, 3),
-                    'room_commission' => round($creatorCommissionLocal, 3),
-                    'seller_commission' => round($sellerCommissionLocal, 3),
-                    'subsidiary_commission' => round($subsidiaryCommissionLocal, 3),
-                    'commerce_commission' => round($commerceCommissionLocal, 3),
-                    'jackpot_contribution' => round($jackpotContributionLocal, 3),
-                    'prize_pool_amount' => $finalPrizeLocal,
-                ];
-            }
-
-            // Desglose exacto de lo que ESTA venta sumó en cada lugar — se guarda en
-            // el lote para revertirlo tal cual si se reembolsa (sala cancelada o pago
-            // rechazado). Recalcularlo después con los % de la sala no sirve: la
-            // comisión y el jackpot siguen editables tras vender.
-            // IMPORTANTE: todo monto nuevo que esta venta sume a bingo_rooms,
-            // metrics_by_currency o bingo_creator_sales (ej. comisiones de agencia /
-            // comercializadora) debe agregarse acá con el MISMO nombre de columna/clave:
-            // BingoLotSaleReversalService revierte genéricamente cada clave del desglose.
-            $breakdown = [
-                'version' => 1,
-                'currency_id' => $currencyId !== '' ? $currencyId : null,
-                'room_usd' => [
-                    'total_sales' => round($saleAmount, 3),
-                    'total_cards' => (int) $saleData['cardCount'],
-                    'rke_commission' => $rkeCommission,
-                    'room_commission' => $creatorCommission,
-                    'seller_commission' => isset($saleData['seller']) ? $sellerCommission : 0.0,
-                    'subsidiary_commission' => $subsidiaryCommission,
-                    'commerce_commission' => $commerceCommission,
-                    'prize_pool' => $accruesMoneyPool ? $prizePool : 0.0,
-                ],
-                'room_local' => $currencyId !== '' ? [
-                    'total_sales' => round($saleAmountLocal, 3),
-                    'total_cards' => (int) $saleData['cardCount'],
-                    'prize_pool' => $accruesMoneyPool ? round($prizePoolLocal, 3) : 0.0,
-                    'prize_funding' => $accruesMoneyPool ? 0.0 : round($prizePoolLocal, 3),
-                    'rke_commission' => round($rkeCommissionLocal, 3),
-                    'room_commission' => round($creatorCommissionLocal, 3),
-                    'seller_commission' => isset($saleData['seller']) ? round($sellerCommissionLocal, 3) : 0.0,
-                    'subsidiary_commission' => round($subsidiaryCommissionLocal, 3),
-                    'commerce_commission' => round($commerceCommissionLocal, 3),
-                    'jackpot_contribution' => round($jackpotContributionLocal, 3),
-                ] : null,
-                'creator_sale' => $creatorSale,
-                'channel' => $saleChannel,
-                'rke_credited_local' => $rkeCreditedLocal,
-                'rke_receivable_local' => $rkeReceivableLocal,
-                // Venta fuera del sistema: lo que el comercio retuvo en efectivo y le
-                // debe a la plataforma, que es quien paga los premios a billeteras y
-                // acumula el jackpot. NO incluye las comisiones de la red (vendedor,
-                // agencia, comercializadora) ni la del creador: esas se las queda la
-                // red. prize_pool solo si la sala acumula bote en dinero (en
-                // Premio/Servicio pura esos fondos son del creador, que pone el premio).
-                'receivable_local' => $saleChannel === 'offline' ? [
-                    'rke' => round($rkeReceivableLocal, 2),
-                    'jackpot' => $jackpotCreditedUsd > 0 ? round($jackpotContributionLocal, 2) : 0.0,
-                    'prize_pool' => $accruesMoneyPool ? round(max(0, $prizePoolLocal), 2) : 0.0,
-                    // Venta cruzada: un comercio vende cartones de una sala PÚBLICA
-                    // creada por otro (o por la plataforma). Cobra en efectivo también
-                    // la comisión del creador, que no es suya → entra en la deuda y la
-                    // plataforma se la paga al creador (custodia hasta el cierre).
-                    // En sus propias salas se la queda, como siempre.
-                    'creator' => $isCrossSale ? round($creatorCommissionLocal, 2) : 0.0,
-                ] : null,
-                // A quién le corresponde la parte 'creator' de la deuda.
-                'room_creator_user_id' => $room->creator_user_id ? (string) $room->creator_user_id : null,
-                'jackpot_type_id' => $jackpotCreditedUsd > 0 ? (string) $bingoConfig->jackpot_type_id : null,
-                'jackpot_credited_usd' => $jackpotCreditedUsd,
-            ];
+            $breakdown = $this->buildBreakdown($room, $saleData, $bingoConfig, $v);
 
             return $result;
         } catch (DomainException $e) {
@@ -631,5 +377,364 @@ class RoomMetricsService implements RoomMetricsInterface
 
             return false;
         }
+    }
+
+    /**
+     * Suma esta venta al desglose por moneda (en moneda local) de la sala. null si la venta no trae moneda.
+     *
+     * @return array<string, array<string, float>>|null
+     */
+    private function accumulateMetricsByCurrency(BingoRoom $room, array $saleData, array $v) : ?array
+    {
+        ['accruesMoneyPool' => $accruesMoneyPool, 'commerceCommissionLocal' => $commerceCommissionLocal, 'creatorCommissionLocal' => $creatorCommissionLocal, 'currencyId' => $currencyId, 'jackpotContributionLocal' => $jackpotContributionLocal, 'prizePoolLocal' => $prizePoolLocal, 'rkeCommissionLocal' => $rkeCommissionLocal, 'saleAmountLocal' => $saleAmountLocal, 'sellerCommissionLocal' => $sellerCommissionLocal, 'subsidiaryCommissionLocal' => $subsidiaryCommissionLocal] = $v;
+
+        // Desglose por moneda (en moneda local de la venta)
+        $currencyId = (string) ($saleData['currency'] ?? '');
+        if ($currencyId !== '') {
+            $metricsByCurrency = $room->metrics_by_currency ?? [];
+            $current = $metricsByCurrency[$currencyId] ?? [
+                'total_sales' => 0,
+                'total_cards' => 0,
+                'prize_pool' => 0,
+                'full_house_prize' => 0,
+                'rke_commission' => 0,
+                'room_commission' => 0,
+                'seller_commission' => 0,
+                'jackpot_contribution' => 0,
+            ];
+
+            $current['total_sales'] = round($current['total_sales'] + $saleAmountLocal, 3);
+            if ($accruesMoneyPool) {
+                $current['prize_pool'] = round($current['prize_pool'] + $prizePoolLocal, 3);
+                $current['full_house_prize'] = round($current['full_house_prize'] + $prizePoolLocal, 3);
+            } else {
+                // Premio/Servicio puro: fondos del premio físico (los pone el creador).
+                $current['prize_funding'] = round(($current['prize_funding'] ?? 0) + $prizePoolLocal, 3);
+            }
+            $current['rke_commission'] = round($current['rke_commission'] + $rkeCommissionLocal, 3);
+            $current['room_commission'] = round($current['room_commission'] + $creatorCommissionLocal, 3);
+            // Clave nueva: salas con ventas previas no la tienen, de ahí el ?? 0.
+            $current['jackpot_contribution'] = round(($current['jackpot_contribution'] ?? 0) + $jackpotContributionLocal, 3);
+
+            if (isset($saleData['seller'])) {
+                $current['seller_commission'] = round($current['seller_commission'] + $sellerCommissionLocal, 3);
+            }
+            // Claves nuevas: salas con ventas previas no las tienen, de ahí el ?? 0.
+            if ($subsidiaryCommissionLocal > 0) {
+                $current['subsidiary_commission'] = round(($current['subsidiary_commission'] ?? 0) + $subsidiaryCommissionLocal, 3);
+            }
+            if ($commerceCommissionLocal > 0) {
+                $current['commerce_commission'] = round(($current['commerce_commission'] ?? 0) + $commerceCommissionLocal, 3);
+            }
+
+            $metricsByCurrency[$currencyId] = $current;
+
+            return $metricsByCurrency;
+        }
+
+        return null;
+    }
+
+    /**
+     * Desglose exacto de lo que ESTA venta sumó en cada lugar. Se guarda en el lote para revertirlo tal cual si se
+     * reembolsa (ver BingoLotSaleReversalService): todo monto nuevo que la venta sume debe agregarse aquí.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildBreakdown(BingoRoom $room, array $saleData, BingoRoomConfig $bingoConfig, array $v) : array
+    {
+        ['accruesMoneyPool' => $accruesMoneyPool, 'commerceCommission' => $commerceCommission, 'commerceCommissionLocal' => $commerceCommissionLocal, 'creatorCommission' => $creatorCommission, 'creatorCommissionLocal' => $creatorCommissionLocal, 'creatorSale' => $creatorSale, 'currencyId' => $currencyId, 'isCrossSale' => $isCrossSale, 'jackpotContributionLocal' => $jackpotContributionLocal, 'jackpotCreditedUsd' => $jackpotCreditedUsd, 'prizePool' => $prizePool, 'prizePoolLocal' => $prizePoolLocal, 'rkeCommission' => $rkeCommission, 'rkeCommissionLocal' => $rkeCommissionLocal, 'rkeCreditedLocal' => $rkeCreditedLocal, 'rkeReceivableLocal' => $rkeReceivableLocal, 'saleAmount' => $saleAmount, 'saleAmountLocal' => $saleAmountLocal, 'saleChannel' => $saleChannel, 'sellerCommission' => $sellerCommission, 'sellerCommissionLocal' => $sellerCommissionLocal, 'subsidiaryCommission' => $subsidiaryCommission, 'subsidiaryCommissionLocal' => $subsidiaryCommissionLocal] = $v;
+
+        // Desglose exacto de lo que ESTA venta sumó en cada lugar — se guarda en
+        // el lote para revertirlo tal cual si se reembolsa (sala cancelada o pago
+        // rechazado). Recalcularlo después con los % de la sala no sirve: la
+        // comisión y el jackpot siguen editables tras vender.
+        // IMPORTANTE: todo monto nuevo que esta venta sume a bingo_rooms,
+        // metrics_by_currency o bingo_creator_sales (ej. comisiones de agencia /
+        // comercializadora) debe agregarse acá con el MISMO nombre de columna/clave:
+        // BingoLotSaleReversalService revierte genéricamente cada clave del desglose.
+        $breakdown = [
+            'version' => 1,
+            'currency_id' => $currencyId !== '' ? $currencyId : null,
+            'room_usd' => [
+                'total_sales' => round($saleAmount, 3),
+                'total_cards' => (int) $saleData['cardCount'],
+                'rke_commission' => $rkeCommission,
+                'room_commission' => $creatorCommission,
+                'seller_commission' => isset($saleData['seller']) ? $sellerCommission : 0.0,
+                'subsidiary_commission' => $subsidiaryCommission,
+                'commerce_commission' => $commerceCommission,
+                'prize_pool' => $accruesMoneyPool ? $prizePool : 0.0,
+            ],
+            'room_local' => $currencyId !== '' ? [
+                'total_sales' => round($saleAmountLocal, 3),
+                'total_cards' => (int) $saleData['cardCount'],
+                'prize_pool' => $accruesMoneyPool ? round($prizePoolLocal, 3) : 0.0,
+                'prize_funding' => $accruesMoneyPool ? 0.0 : round($prizePoolLocal, 3),
+                'rke_commission' => round($rkeCommissionLocal, 3),
+                'room_commission' => round($creatorCommissionLocal, 3),
+                'seller_commission' => isset($saleData['seller']) ? round($sellerCommissionLocal, 3) : 0.0,
+                'subsidiary_commission' => round($subsidiaryCommissionLocal, 3),
+                'commerce_commission' => round($commerceCommissionLocal, 3),
+                'jackpot_contribution' => round($jackpotContributionLocal, 3),
+            ] : null,
+            'creator_sale' => $creatorSale,
+            'channel' => $saleChannel,
+            'rke_credited_local' => $rkeCreditedLocal,
+            'rke_receivable_local' => $rkeReceivableLocal,
+            // Venta fuera del sistema: lo que el comercio retuvo en efectivo y le
+            // debe a la plataforma, que es quien paga los premios a billeteras y
+            // acumula el jackpot. NO incluye las comisiones de la red (vendedor,
+            // agencia, comercializadora) ni la del creador: esas se las queda la
+            // red. prize_pool solo si la sala acumula bote en dinero (en
+            // Premio/Servicio pura esos fondos son del creador, que pone el premio).
+            'receivable_local' => $saleChannel === 'offline' ? [
+                'rke' => round($rkeReceivableLocal, 2),
+                'jackpot' => $jackpotCreditedUsd > 0 ? round($jackpotContributionLocal, 2) : 0.0,
+                'prize_pool' => $accruesMoneyPool ? round(max(0, $prizePoolLocal), 2) : 0.0,
+                // Venta cruzada: un comercio vende cartones de una sala PÚBLICA
+                // creada por otro (o por la plataforma). Cobra en efectivo también
+                // la comisión del creador, que no es suya → entra en la deuda y la
+                // plataforma se la paga al creador (custodia hasta el cierre).
+                // En sus propias salas se la queda, como siempre.
+                'creator' => $isCrossSale ? round($creatorCommissionLocal, 2) : 0.0,
+            ] : null,
+            // A quién le corresponde la parte 'creator' de la deuda.
+            'room_creator_user_id' => $room->creator_user_id ? (string) $room->creator_user_id : null,
+            'jackpot_type_id' => $jackpotCreditedUsd > 0 ? (string) $bingoConfig->jackpot_type_id : null,
+            'jackpot_credited_usd' => $jackpotCreditedUsd,
+        ];
+
+        return $breakdown;
+    }
+
+    /**
+     * Montos de UNA venta: normalizados a USD y en moneda local, con la comisión RKE, la del creador, vendedor, red y el
+     * aporte al jackpot ya restados del bote. Rechaza la venta si el bote quedaría negativo.
+     *
+     * @return array<string, float>
+     */
+    private function computeSaleAmounts(BingoRoom $room, array $saleData, float $exchangeRate, float $saleAmount, float $sellerCommission, BingoRoomConfig $bingoConfig, float $jackpotPct) : array
+    {
+        // Montos en moneda local de la venta, antes de normalizar a USD
+        // (usados para el desglose por moneda en `metrics_by_currency`).
+        $saleAmountLocal = isset($saleData['saleAmountUsd'])
+            ? round((float) $saleData['saleAmountUsd'] * $exchangeRate, 3)
+            : round($saleAmount, 3);
+        $sellerCommissionLocal = isset($saleData['sellerCommissionUsd'])
+            ? round((float) $saleData['sellerCommissionUsd'] * $exchangeRate, 3)
+            : round($sellerCommission, 3);
+
+        $saleAmount = isset($saleData['saleAmountUsd'])
+            ? round((float) $saleData['saleAmountUsd'], 3)
+            : round($saleAmount / $exchangeRate, 3);
+        $sellerCommission = isset($saleData['sellerCommissionUsd'])
+            ? round((float) $saleData['sellerCommissionUsd'], 3)
+            : round($sellerCommission / $exchangeRate, 3);
+
+        // Porciones de agencia/comercializadora del reparto en cascada de la
+        // red (CommissionCalculationService::networkSplit(), moneda local).
+        // Salen del mismo lugar que la del vendedor: antes del bote.
+        $subsidiaryCommissionLocal = round((float) ($saleData['networkCommission']['subsidiary'] ?? 0), 3);
+        $commerceCommissionLocal = round((float) ($saleData['networkCommission']['commerce'] ?? 0), 3);
+        $subsidiaryCommission = round($subsidiaryCommissionLocal / $exchangeRate, 3);
+        $commerceCommission = round($commerceCommissionLocal / $exchangeRate, 3);
+        $networkOverrideLocal = $subsidiaryCommissionLocal + $commerceCommissionLocal;
+        $networkOverride = $subsidiaryCommission + $commerceCommission;
+
+        // Equivalentes en moneda local, para el desglose por moneda.
+        $creatorCommissionLocal = round(($saleAmountLocal * $bingoConfig->room_commission) / 100, 3);
+        $rkeCommissionLocal = round(($saleAmountLocal * $bingoConfig->rke_commission) / 100, 3);
+        $jackpotContributionLocal = round(($saleAmountLocal * $jackpotPct) / 100, 3);
+        // El aporte al jackpot también sale del bote en moneda local — antes solo
+        // se restaba en USD y el desglose por moneda quedaba inflado con él.
+        $prizePoolLocal = $saleAmountLocal - $rkeCommissionLocal - $creatorCommissionLocal - $sellerCommissionLocal - $networkOverrideLocal - $jackpotContributionLocal;
+
+        // Obtener comisión del creador/casa (comisión por sala)
+        $creatorCommission = round(($saleAmount * $bingoConfig->room_commission) / 100, 3);
+        // Comisión de PlayRKE
+        $rkeCommission = round(($saleAmount * $bingoConfig->rke_commission) / 100, 3);
+        // Aporte al jackpot (solo si la sala tiene un jackpot asignado Y un % configurado)
+        $jackpotContribution = round(($saleAmount * $jackpotPct) / 100, 3);
+        // Restar al bote las comisiones y el aporte al jackpot
+        $prizePool = $saleAmount - $rkeCommission - $creatorCommission - $sellerCommission - $networkOverride - $jackpotContribution;
+
+        // Comisiones + aporte al jackpot por encima de la venta dejarían el bote
+        // (y los premios en % que se calculan sobre él) en negativo. 0.005 de
+        // tolerancia por el redondeo de cada componente. Se rechaza ANTES de
+        // acreditar RKE o aportar al jackpot: la venta completa se revierte.
+        if ($prizePool < -0.005) {
+            Log::error('Venta rechazada: las comisiones superan el monto de la venta', [
+                'roomId' => $room->id,
+                'saleAmount' => $saleAmount,
+                'rke' => $rkeCommission,
+                'creator' => $creatorCommission,
+                'seller' => $sellerCommission,
+                'network' => $networkOverride,
+                'jackpot' => $jackpotContribution,
+                'prizePool' => $prizePool,
+            ]);
+
+            throw BingoCardGenerateException::prizePoolWouldBeNegative();
+        }
+
+        return compact('saleAmount', 'sellerCommission', 'saleAmountLocal', 'sellerCommissionLocal', 'subsidiaryCommissionLocal', 'commerceCommissionLocal', 'subsidiaryCommission', 'commerceCommission', 'networkOverrideLocal', 'networkOverride', 'creatorCommissionLocal', 'rkeCommissionLocal', 'jackpotContributionLocal', 'prizePoolLocal', 'creatorCommission', 'rkeCommission', 'jackpotContribution', 'prizePool');
+    }
+
+    /**
+     * Acredita fuera de la sala lo que la venta debe: la comisión RKE a la billetera de plataforma (canal 'wallet') o
+     * como deuda del comercio (canal 'offline'), y el aporte al jackpot. Forma parte de la transacción de la venta: si
+     * algo falla se revierte completa.
+     *
+     * @return array{rkeCommissionLocal: float, rkeCreditedLocal: float, rkeReceivableLocal: float, jackpotCreditedUsd: float, saleChannel: string, isCrossSale: bool}
+     */
+    private function creditExternalLegs(BingoRoom $room, array $saleData, float $exchangeRate, float $rkeCommission, float $rkeCommissionLocal, float $jackpotContribution, BingoRoomConfig $bingoConfig) : array
+    {
+        // Lo efectivamente acreditado fuera de la sala (para revertirlo exacto
+        // si el lote se reembolsa): cualquiera de las dos acreditaciones puede
+        // fallar en silencio (try/catch de abajo) y entonces no hay nada que revertir.
+        $rkeCreditedLocal = 0.0;
+        $rkeReceivableLocal = 0.0;
+        $jackpotCreditedUsd = 0.0;
+
+        // Canal de la venta: 'wallet' = el jugador pagó con su billetera (el
+        // dinero está en el sistema); 'offline' = venta de vendedor con
+        // comprobante o cobrada en mano por el comercio (el dinero lo tiene
+        // el comercio). En 'offline' el RKE NO se acredita a la wallet de
+        // plataforma: queda como deuda del comercio (PlatformReceivable, la
+        // registra BingoCardGenerationService al crear el lote) y se
+        // acredita recién al cobrarse. Default 'offline': es lo conservador
+        // si un caller nuevo no declara el canal.
+        $saleChannel = ($saleData['saleChannel'] ?? 'offline') === 'wallet' ? 'wallet' : 'offline';
+
+        // Venta cruzada: quien vende (comercio dueño de la red) no es el creador
+        // de la sala (sala PÚBLICA ajena, o creada por la plataforma).
+        $sellerCommerceId = (string) ($saleData['creator']['id'] ?? '');
+        $isCrossSale = $saleChannel === 'offline'
+            && $sellerCommerceId !== ''
+            && (string) $room->creator_user_id !== $sellerCommerceId;
+
+        if ($rkeCommission > 0 && $saleChannel === 'offline') {
+            $rkeCommissionLocal = round($rkeCommission * $exchangeRate, 2);
+            $rkeReceivableLocal = $rkeCommissionLocal;
+        }
+
+        // Acreditar RKE a la billetera de plataforma (convertida a la moneda local de la venta)
+        if ($rkeCommission > 0 && $saleChannel === 'wallet') {
+            $currencyId = $saleData['currency'] ?? null;
+            if (! $currencyId) {
+                throw new RuntimeException('No se puede acreditar RKE sin moneda de la venta.');
+            }
+
+            $rkeCommissionLocal = round($rkeCommission * $exchangeRate, 2);
+            app(PlatformWalletService::class)->creditRke(
+                (string) $currencyId,
+                $rkeCommissionLocal,
+                'Comisión RKE – Sala #' . $room->uuid_code,
+            );
+            $rkeCreditedLocal = $rkeCommissionLocal;
+        }
+
+        // El aporte al jackpot forma parte de la misma transacción que la venta.
+        // Si no puede registrarse, la venta debe revertirse: nunca vender sin
+        // respaldar el importe que se descontó del pozo de premios.
+        if ($jackpotContribution > 0) {
+            app(JackpotLedgerService::class)->contribute(
+                jackpotTypeId: (string) $bingoConfig->jackpot_type_id,
+                amount: $jackpotContribution,
+                roomId: (string) $room->id,
+                description: 'Aporte jackpot – Sala #' . $room->uuid_code,
+                metadata: ['currency_id' => $saleData['currency'] ?? null],
+            );
+            $jackpotCreditedUsd = $jackpotContribution;
+        }
+
+        return compact('rkeCommissionLocal', 'rkeCreditedLocal', 'rkeReceivableLocal', 'jackpotCreditedUsd', 'saleChannel', 'isCrossSale');
+    }
+
+    /**
+     * Registra la venta por sala/creador/moneda para el panel de Comisiones RKE. Devuelve lo anotado (para el desglose
+     * del lote) o null si no hay creador o moneda.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function recordCreatorSale(BingoRoom $room, array $saleData, array $v) : ?array
+    {
+        ['commerceCommissionLocal' => $commerceCommissionLocal, 'creatorCommissionLocal' => $creatorCommissionLocal, 'jackpotContributionLocal' => $jackpotContributionLocal, 'prizePoolLocal' => $prizePoolLocal, 'rkeCommissionLocal' => $rkeCommissionLocal, 'saleAmountLocal' => $saleAmountLocal, 'saleChannel' => $saleChannel, 'sellerCommissionLocal' => $sellerCommissionLocal, 'subsidiaryCommissionLocal' => $subsidiaryCommissionLocal] = $v;
+
+        $creatorSale = null;
+
+        // Registrar venta por sala/creador/moneda para el panel de Comisiones RKE
+        // (para todo tipo de bote — ver comentario del reparto más arriba).
+
+        // A quién se anota la venta: en venta de la red (offline) al comercio
+        // vendedor — reportes de economía la leen como "ventas de mi red";
+        // en compra con billetera del jugador no hay red: se anota al
+        // creador de la sala (antes quedaba a nombre del propio jugador y
+        // el dueño no veía la comisión de esas compras). En venta cruzada,
+        // la parte del creador la custodia la deuda del comercio vendedor
+        // (PlatformReceivable.creator_amount, ver BingoRoomCreatorPayoutService).
+        $creatorUserId = $saleChannel === 'wallet' && $room->creator_user_id
+            ? (string) $room->creator_user_id
+            : (string) ($saleData['creator']['id'] ?? null);
+        $currencyIdStr = (string) ($saleData['currency'] ?? '');
+
+        if ($creatorUserId && $currencyIdStr) {
+            // $rkeCommissionLocal puede haber sido sobreescrito en el bloque
+            // de PlatformWallet con un valor recalculado desde USD.
+            // Recalcular prize_pool con ese valor final para que la integridad
+            // sale_amount == rke + room + seller + jackpot + prize_pool se mantenga.
+            // prize_pool_amount = lo destinado a premios: bote en dinero, o
+            // fondos del premio físico en salas Premio/Servicio puras.
+            $finalRkeLocal = $rkeCommissionLocal;
+            $finalPrizeLocal = $prizePoolLocal;
+
+            $existing = BingoCreatorSale::where('room_id', $room->id)
+                ->where('creator_user_id', $creatorUserId)
+                ->where('currency_id', $currencyIdStr)
+                ->first();
+
+            if ($existing) {
+                // Una sola sentencia atómica (antes 8 UPDATE seguidos sobre la misma fila, dentro de la transacción de la compra).
+                BingoCreatorSale::whereKey($existing->getKey())->incrementEach([
+                    'sale_amount' => $saleAmountLocal,
+                    'rke_commission' => $finalRkeLocal,
+                    'room_commission' => $creatorCommissionLocal,
+                    'seller_commission' => $sellerCommissionLocal,
+                    'subsidiary_commission' => $subsidiaryCommissionLocal,
+                    'commerce_commission' => $commerceCommissionLocal,
+                    'jackpot_contribution' => $jackpotContributionLocal,
+                    'prize_pool_amount' => $finalPrizeLocal,
+                ]);
+            } else {
+                BingoCreatorSale::create([
+                    'room_id' => $room->id,
+                    'creator_user_id' => $creatorUserId,
+                    'currency_id' => $currencyIdStr,
+                    'sale_amount' => $saleAmountLocal,
+                    'rke_commission' => $finalRkeLocal,
+                    'room_commission' => $creatorCommissionLocal,
+                    'seller_commission' => $sellerCommissionLocal,
+                    'subsidiary_commission' => $subsidiaryCommissionLocal,
+                    'commerce_commission' => $commerceCommissionLocal,
+                    'jackpot_contribution' => $jackpotContributionLocal,
+                    'prize_pool_amount' => $finalPrizeLocal,
+                ]);
+            }
+
+            $creatorSale = [
+                'creator_user_id' => $creatorUserId,
+                'sale_amount' => round($saleAmountLocal, 3),
+                'rke_commission' => round($finalRkeLocal, 3),
+                'room_commission' => round($creatorCommissionLocal, 3),
+                'seller_commission' => round($sellerCommissionLocal, 3),
+                'subsidiary_commission' => round($subsidiaryCommissionLocal, 3),
+                'commerce_commission' => round($commerceCommissionLocal, 3),
+                'jackpot_contribution' => round($jackpotContributionLocal, 3),
+                'prize_pool_amount' => $finalPrizeLocal,
+            ];
+        }
+
+        return $creatorSale;
     }
 }
