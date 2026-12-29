@@ -17,7 +17,10 @@ const props = defineProps<{
   categories: string[]
   stats: { waiting: number; playing: number; total: number }
   filters: { search: string; category: string }
+  pvpEnabled?: boolean
 }>()
+
+const showPvp = computed(() => props.pvpEnabled === true)
 
 // Error de "Tengo un código" (código inválido o usuario bloqueado).
 const page = usePage()
@@ -74,6 +77,19 @@ const openRoom = (room: LobbyRoom) => router.get(getRoute('roomLobby', { code: r
       <span class="min-w-0 flex-1">
         <span class="block font-black text-sky-200">Práctica contra bots</span>
         <span class="block text-xs text-slate-300">Entrena en solitario, sin costo ni estadísticas.</span>
+      </span>
+      <span aria-hidden="true">→</span>
+    </Link>
+
+    <Link
+      v-if="showPvp"
+      :href="getRoute('pvp')"
+      class="flex items-center gap-3 rounded-xl border-2 border-emerald-400/40 bg-emerald-400/10 px-4 py-3 transition hover:bg-emerald-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+    >
+      <span class="text-2xl" aria-hidden="true">⚔️</span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-black text-emerald-200">Partida rápida PvP</span>
+        <span class="block text-xs text-slate-300">Elige cuántos rivales y cuánto entras: más rivales, más premio.</span>
       </span>
       <span aria-hidden="true">→</span>
     </Link>

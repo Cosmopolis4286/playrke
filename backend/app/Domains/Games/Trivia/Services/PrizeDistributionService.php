@@ -457,8 +457,12 @@ final class PrizeDistributionService
             return [];
         }
 
-        // Garantizar mínimo 3 posiciones en modelo pool
-        $split = $this->ensureMinPositions($split, self::MIN_PAID_POSITIONS_POOL);
+        // Garantizar mínimo 3 posiciones en modelo pool. Las mesas PvP (partida rápida) eligen su propio reparto, que
+        // incluye "el ganador se lleva todo": la protección anti-winner-takes-all no aplica porque cada jugador lo vio
+        // antes de pagar y el reparto lo fija la configuración, no el creador de la sala.
+        if (! ($room->settings['pvp'] ?? false)) {
+            $split = $this->ensureMinPositions($split, self::MIN_PAID_POSITIONS_POOL);
+        }
 
         return array_map(fn ($s) => [
             'rank' => $s['rank'],

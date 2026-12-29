@@ -182,3 +182,15 @@ export interface TriviaResponsibleGamingMetrics {
   /** Inscripciones frenadas sobre (frenadas + de pago), en %. */
   blocked_pct: number | null
 }
+
+export interface TriviaPvpMetrics {
+  enabled: boolean
+  range: TriviaRange
+  searching_now: number
+  tickets: { total: number; matched: number; expired: number; cancelled: number; failed: number; fill_pct: number | null }
+  wait_seconds: { avg: number | null; p90: number | null }
+  fail_reasons: Record<string, number>
+  by_size: { size: number; players: number; tables: number }[]
+  money: { currency: string; tables: number; collected: number; paid_out: number; house: number }[]
+  abuse: { signal: string; flags: number; users: number }[]
+}

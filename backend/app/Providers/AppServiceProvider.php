@@ -197,6 +197,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(40)->by($request->user()?->id ?? $request->ip());
         });
 
+        // Partida rápida PvP: la pantalla consulta el estado cada pocos segundos mientras busca.
+        RateLimiter::for('trivia-pvp', function(Request $request) {
+            return Limit::perMinute(60)->by($request->user()?->id ?? $request->ip());
+        });
+
         RateLimiter::for('trivia-report', function(Request $request) {
             return Limit::perMinute(10)->by($request->user()?->id ?? $request->ip());
         });

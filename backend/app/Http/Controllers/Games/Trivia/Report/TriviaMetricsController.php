@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use App\Models\ExchangeRate;
 use App\Models\Games\Trivia\TriviaParticipant;
 use App\Models\User;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -24,6 +23,85 @@ final class TriviaMetricsController extends Controller
 {
     /** Respuestas mínimas para que una pregunta pueda marcarse como "muy fácil / difícil / clave dudosa". */
     private const MIN_SAMPLE = 30;
+
+    /** GET /trivia/metrics/anticheat?from=&to= */
+    public function anticheat(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $flags = fn () => DB::table('anti_cheat_flags')->where('game_slug', 'trivia')->whereBetween('created_at', [$from, $to]);
+        $labels = collect(\App\Enums\Games\Common\AntiCheatSignalType::cases())->mapWithKeys(fn ($c) => [$c->value => $c->label()]);
+
+        $bySignal = $flags()->groupBy('signal_type')->orderByDesc(DB::raw('COUNT(*)'))->get(['signal_type', DB::raw('COUNT(*) as flags'), DB::raw('COUNT(DISTINCT user_id) as users'), DB::raw('COALESCE(SUM(triggered_suspension), 0) as suspensions')])
+            ->map(fn ($r) => ['signal' => $r->signal_type, 'label' => $labels[$r->signal_type] ?? $r->signal_type, 'flags' => (int) $r->flags, 'users' => (int) $r->users, 'suspensions' => (int) $r->suspensions])->all();
+
+        $susp = DB::table('user_suspensions as s')->join('anti_cheat_flags as f', 'f.id', '=', 's.triggering_flag_id')
+            ->where('f.game_slug', 'trivia')->whereBetween('s.created_at', [$from, $to]);
+        $outcomes = (clone $susp)->whereNotNull('s.resolved_at')->groupBy('s.outcome')->selectRaw('s.outcome, COUNT(*) as n')->pluck('n', 'outcome');
+        $confirmed = (int) ($outcomes['confirmed'] ?? 0);
+        $falsePos = (int) ($outcomes['false_positive'] ?? 0);
+
+        $answers = (int) $this->pg()->table('trivia_answers')->whereNull('deleted_at')->whereBetween('created_at', [$from, $to])->count();
+        $flagTotal = (int) $flags()->count();
+
+        $topGames = $flags()->whereNotNull('game_id')->groupBy('game_id')->orderByDesc(DB::raw('COUNT(*)'))->limit(10)->pluck(DB::raw('COUNT(*)'), 'game_id');
+        $rooms = $this->pg()->table('trivia_games as g')->join('trivia_rooms as r', 'r.id', '=', 'g.room_id')->whereIn('g.id', $topGames->keys())->get(['g.id', 'r.code', 'r.title'])->keyBy('id');
+
+        // Jugadores con velocidad y aciertos poco humanos: muchas respuestas, rápidas y casi todas correctas.
+        $fastMs = (int) config('anticheat.trivia.suspicious_avg_ms', 1200);
+        $suspects = $this->pg()->table('trivia_answers')->whereNull('deleted_at')->where('selected_option_index', '>=', 0)->whereBetween('created_at', [$from, $to])
+            ->groupBy('player_id')->havingRaw('COUNT(*) >= 20 AND AVG(response_time_ms) < ? AND SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) * 1.0 / COUNT(*) >= 0.9', [$fastMs])
+            ->orderByRaw('AVG(response_time_ms)')->limit(10)
+            ->get(['player_id', DB::raw('COUNT(*) as answers'), DB::raw('ROUND(AVG(response_time_ms)) as avg_ms'), DB::raw('ROUND(100.0 * SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) / COUNT(*), 1) as correct_pct')]);
+        $names = User::whereIn('id', $suspects->pluck('player_id'))->pluck('username', 'id');
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'flags' => ['total' => $flagTotal, 'users' => (int) $flags()->distinct()->count('user_id'), 'per_1000_answers' => $answers > 0 ? round($flagTotal / $answers * 1000, 2) : null, 'by_signal' => $bySignal],
+            'suspensions' => [
+                'created' => (int) (clone $susp)->count(), 'resolved' => (int) (clone $susp)->whereNotNull('s.resolved_at')->count(),
+                'confirmed' => $confirmed, 'false_positive' => $falsePos,
+                'false_positive_pct' => ($confirmed + $falsePos) > 0 ? round($falsePos / ($confirmed + $falsePos) * 100, 1) : null,
+            ],
+            'top_games' => $topGames->map(fn ($n, $gid) => ['game_id' => (string) $gid, 'room' => $rooms[$gid]->title ?? '—', 'room_code' => $rooms[$gid]->code ?? null, 'flags' => (int) $n])->values()->all(),
+            'fast_accurate_players' => $suspects->map(fn ($r) => [
+                'username' => $names[$r->player_id] ?? ('#' . substr((string) $r->player_id, -6)), 'answers' => (int) $r->answers,
+                'avg_ms' => (int) $r->avg_ms, 'correct_pct' => (float) $r->correct_pct,
+            ])->all(),
+            'fast_threshold_ms' => $fastMs,
+        ]);
+    }
+
+    /** GET /trivia/metrics/difficulty?from=&to= — dificultad declarada vs real, por categoría. */
+    public function difficulty(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        [$rows] = $this->questionRows($from, $to);
+        $real = fn (float $pct) => $pct >= 75 ? 'easy' : ($pct >= 40 ? 'medium' : 'hard');
+
+        $matrix = collect($rows)->groupBy(fn ($r) => ($r['category'] ?: 'Sin categoría') . '|' . ($r['difficulty'] ?: 'sin dato'))->map(function($g, $k) {
+            [$cat, $diff] = explode('|', $k);
+            $answers = $g->sum('answers');
+
+            return [
+                'category' => $cat, 'declared' => $diff, 'questions' => $g->count(), 'answers' => $answers,
+                'correct_pct' => round($g->sum(fn ($r) => $r['correct_pct'] * $r['answers']) / max(1, $answers), 1),
+                'avg_ms' => (int) round($g->filter(fn ($r) => $r['avg_ms'] !== null)->avg('avg_ms') ?? 0),
+            ];
+        })->sortBy([['category', 'asc'], ['declared', 'asc']])->values()->all();
+
+        $mismatches = collect($rows)->filter(fn ($r) => $r['answers'] >= self::MIN_SAMPLE && in_array($r['difficulty'], ['easy', 'medium', 'hard'], true) && $real($r['correct_pct']) !== $r['difficulty'])
+            ->map(fn ($r) => ['question_id' => $r['question_id'], 'text' => $r['text'], 'category' => $r['category'], 'declared' => $r['difficulty'], 'real' => $real($r['correct_pct']), 'correct_pct' => $r['correct_pct'], 'answers' => $r['answers']])
+            ->sortByDesc('answers')->values();
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'min_sample' => self::MIN_SAMPLE,
+            'thresholds' => ['easy_from_pct' => 75, 'hard_below_pct' => 40],
+            'matrix' => $matrix,
+            'mismatch_count' => $mismatches->count(),
+            'mismatches' => $mismatches->take(50)->all(),
+        ]);
+    }
 
     /** GET /trivia/metrics/disputes?from=&to= */
     public function disputes(Request $request) : JsonResponse
@@ -162,9 +240,85 @@ final class TriviaMetricsController extends Controller
         ]);
     }
 
+    /** GET /trivia/metrics/latency?from=&to= — retraso y respuestas tardías por dispositivo y tipo de conexión. */
+    public function latency(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $base = fn () => $this->pg()->table('trivia_answers')->whereNull('deleted_at')->whereBetween('created_at', [$from, $to])->whereNotNull('net_delay_ms');
+        $group = function(string $column) use ($base) {
+            return $base()->groupBy(DB::raw("COALESCE({$column}, 'desconocido')"))->orderByDesc(DB::raw('COUNT(*)'))->get([
+                DB::raw("COALESCE({$column}, 'desconocido') as key"), DB::raw('COUNT(*) as answers'),
+                DB::raw('AVG(net_delay_ms) as avg_delay'), DB::raw('percentile_cont(0.95) WITHIN GROUP (ORDER BY net_delay_ms) as p95_delay'),
+                DB::raw('SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late'),
+                DB::raw('SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) as correct'),
+            ])->map(fn ($r) => [
+                'key' => $r->key, 'answers' => (int) $r->answers, 'avg_delay_ms' => (int) round((float) $r->avg_delay), 'p95_delay_ms' => (int) round((float) $r->p95_delay),
+                'late_pct' => round($r->late / max(1, $r->answers) * 100, 1), 'correct_pct' => round($r->correct / max(1, $r->answers) * 100, 1),
+            ])->all();
+        };
+
+        $total = (int) $base()->count();
+        $buckets = $base()->selectRaw("CASE WHEN net_delay_ms < 100 THEN '0-100' WHEN net_delay_ms < 300 THEN '100-300' WHEN net_delay_ms < 1000 THEN '300-1000' ELSE '1000+' END as b, "
+            . 'COUNT(*) as n, SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late')->groupBy('b')->get()->keyBy('b');
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'answers' => $total,
+            'network_known_pct' => $total > 0 ? round((int) $base()->whereNotNull('network_type')->count() / $total * 100, 1) : null,
+            'by_device' => $group('device'),
+            'by_network' => $group('network_type'),
+            'by_delay' => collect(['0-100', '100-300', '300-1000', '1000+'])->map(fn ($b) => [
+                'bucket' => $b, 'answers' => (int) ($buckets[$b]->n ?? 0),
+                'late_pct' => ($buckets[$b]->n ?? 0) > 0 ? round($buckets[$b]->late / $buckets[$b]->n * 100, 1) : null,
+            ])->all(),
+            'note' => 'Retraso = tiempo medido por el servidor − tiempo que reporta el cliente (cota de lo que tardó la respuesta en llegar). El tipo de conexión solo existe en navegadores que lo exponen (Chrome/Android); Safari y Firefox quedan como «desconocido». Solo respuestas posteriores a esta función.',
+        ]);
+    }
+
     public function page() : Response
     {
         return Inertia::render('Games/Trivia/Metrics', ['title' => 'Métricas de Trivia']);
+    }
+
+    /** GET /trivia/metrics/peak-hours?from=&to= — cuándo se inscribe y juega la gente (hora de la aplicación). */
+    public function peakHours(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        $regs = $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('status', '!=', 'abandoned')->whereBetween('created_at', [$from, $to])
+            ->selectRaw('EXTRACT(DOW FROM created_at)::int as dow, EXTRACT(HOUR FROM created_at)::int as hour, COUNT(*) as n')->groupBy('dow', 'hour')->get();
+        $games = $this->pg()->table('trivia_games')->whereNull('deleted_at')->whereNotNull('started_at')->whereBetween('started_at', [$from, $to])
+            ->selectRaw('EXTRACT(DOW FROM started_at)::int as dow, EXTRACT(HOUR FROM started_at)::int as hour, COUNT(*) as games, COALESCE(SUM(player_count), 0) as players')->groupBy('dow', 'hour')->get();
+        $fill = $this->pg()->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'closed')->whereNotNull('started_at')->where('max_players', '>', 0)->whereBetween('started_at', [$from, $to])
+            ->selectRaw('EXTRACT(HOUR FROM started_at)::int as hour, AVG(current_players * 100.0 / max_players) as occ')->groupBy('hour')->pluck('occ', 'hour');
+
+        $heat = array_fill(0, 7, array_fill(0, 24, 0));
+        foreach ($regs as $r) {
+            $heat[(int) $r->dow][(int) $r->hour] = (int) $r->n;
+        }
+        $hours = [];
+        for ($h = 0; $h < 24; $h++) {
+            $g = $games->where('hour', $h);
+            $hours[] = [
+                'hour' => $h, 'registrations' => array_sum(array_column($heat, $h)),
+                'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players'),
+                'avg_occupancy_pct' => isset($fill[$h]) ? round((float) $fill[$h], 1) : null,
+            ];
+        }
+        $days = [];
+        foreach (['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'] as $d => $label) {
+            $g = $games->where('dow', $d);
+            $days[] = ['dow' => $d, 'label' => $label, 'registrations' => array_sum($heat[$d]), 'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players')];
+        }
+        $peak = collect($hours)->sortByDesc('registrations')->first();
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'timezone' => config('app.timezone'),
+            'peak_hour' => ($peak && $peak['registrations'] > 0) ? $peak['hour'] : null,
+            'by_hour' => $hours,
+            'by_weekday' => $days,
+            'heatmap' => $heat,
+        ]);
     }
 
     /** GET /trivia/metrics/powerups?from=&to= */
@@ -218,6 +372,73 @@ final class TriviaMetricsController extends Controller
             'by_type' => $byType,
             'players_vs_winners' => ['used' => $shape($cmp['used'] ?? null), 'not_used' => $shape($cmp['not_used'] ?? null)],
             'note' => 'Aciertos medidos en la pregunta donde se usó (vs. el acierto general del rango). El uso empezó a registrarse con esta función.',
+        ]);
+    }
+
+    /** GET /trivia/metrics/pvp?from=&to= — partida rápida PvP: búsquedas, espera, mesas, dinero y señales de abuso. */
+    public function pvp(Request $request, \App\Domains\Games\Trivia\Services\TriviaPvpMetricsService $metrics) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+
+        return response()->json($metrics->report($from, $to));
+    }
+
+    /** GET /trivia/metrics/questions?from=&to= */
+    public function questions(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+        [$rows, $answeredIds] = $this->questionRows($from, $to);
+
+        $group = function(string $key) use ($rows) {
+            return collect($rows)->groupBy(fn ($r) => $r[$key] ?: 'Sin dato')->map(fn ($g, $k) => [
+                'key' => $k, 'questions' => $g->count(), 'answers' => $g->sum('answers'),
+                'correct_pct' => round($g->sum(fn ($r) => $r['correct_pct'] * $r['answers']) / max(1, $g->sum('answers')), 1),
+                'avg_ms' => (int) round($g->filter(fn ($r) => $r['avg_ms'] !== null)->avg('avg_ms') ?? 0),
+            ])->sortByDesc('answers')->values()->all();
+        };
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'min_sample' => self::MIN_SAMPLE,
+            'questions_answered' => count($rows),
+            'active_without_answers' => (int) $this->pg()->table('trivia_questions')->whereNull('deleted_at')->where('is_active', true)->whereNotIn('id', $answeredIds)->count(),
+            'flagged' => count(array_filter($rows, fn ($r) => $r['flags'] !== [])),
+            'by_category' => $group('category'),
+            'by_difficulty' => $group('difficulty'),
+            'questions' => array_slice($rows, 0, 100),
+        ]);
+    }
+
+    /**
+     * GET /trivia/metrics/responsible-gaming?from=&to= — eficacia de los límites y la autoexclusión en Trivia.
+     * Solo conteos: nunca los montos de límite de un jugador concreto ni su identidad.
+     */
+    public function responsibleGaming(Request $request) : JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+
+        $blocked = $this->pg()->table('trivia_blocked_joins')->whereBetween('created_at', [$from, $to]);
+        $byReason = (clone $blocked)->selectRaw('reason, COUNT(*) as n')->groupBy('reason')->pluck('n', 'reason');
+        $byPeriod = (clone $blocked)->whereNotNull('period')->selectRaw('period, COUNT(*) as n')->groupBy('period')->pluck('n', 'period');
+        $total = (int) (clone $blocked)->count();
+
+        $paidJoins = (int) $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('paid_amount', '>', 0)
+            ->whereBetween('registered_at', [$from, $to])->count();
+
+        return response()->json([
+            'range' => $this->rangeOut($from, $to),
+            'players_with_limits' => (int) DB::table('player_gaming_limits')->where(fn ($q) => $q
+                ->whereNotNull('daily_limit_usd')->orWhereNotNull('weekly_limit_usd')->orWhereNotNull('monthly_limit_usd'))->count(),
+            'self_excluded_now' => (int) DB::table('player_gaming_limits')->where('self_excluded_until', '>', now())->count(),
+            'blocked' => [
+                'total' => $total,
+                'users' => (int) (clone $blocked)->distinct()->count('user_id'),
+                'by_reason' => ['self_excluded' => (int) ($byReason['self_excluded'] ?? 0), 'limit_exceeded' => (int) ($byReason['limit_exceeded'] ?? 0)],
+                'by_period' => ['daily' => (int) ($byPeriod['daily'] ?? 0), 'weekly' => (int) ($byPeriod['weekly'] ?? 0), 'monthly' => (int) ($byPeriod['monthly'] ?? 0)],
+                'amount_usd' => round((float) (clone $blocked)->sum('amount_usd'), 2),
+            ],
+            'paid_joins' => $paidJoins,
+            'blocked_pct' => ($total + $paidJoins) > 0 ? round($total / ($total + $paidJoins) * 100, 1) : null,
         ]);
     }
 
@@ -289,218 +510,9 @@ final class TriviaMetricsController extends Controller
         ]);
     }
 
-    /** GET /trivia/metrics/anticheat?from=&to= */
-    public function anticheat(Request $request) : JsonResponse
+    private function pg() : \Illuminate\Database\Connection
     {
-        [$from, $to] = $this->range($request);
-        $flags = fn () => DB::table('anti_cheat_flags')->where('game_slug', 'trivia')->whereBetween('created_at', [$from, $to]);
-        $labels = collect(\App\Enums\Games\Common\AntiCheatSignalType::cases())->mapWithKeys(fn ($c) => [$c->value => $c->label()]);
-
-        $bySignal = $flags()->groupBy('signal_type')->orderByDesc(DB::raw('COUNT(*)'))->get(['signal_type', DB::raw('COUNT(*) as flags'), DB::raw('COUNT(DISTINCT user_id) as users'), DB::raw('COALESCE(SUM(triggered_suspension), 0) as suspensions')])
-            ->map(fn ($r) => ['signal' => $r->signal_type, 'label' => $labels[$r->signal_type] ?? $r->signal_type, 'flags' => (int) $r->flags, 'users' => (int) $r->users, 'suspensions' => (int) $r->suspensions])->all();
-
-        $susp = DB::table('user_suspensions as s')->join('anti_cheat_flags as f', 'f.id', '=', 's.triggering_flag_id')
-            ->where('f.game_slug', 'trivia')->whereBetween('s.created_at', [$from, $to]);
-        $outcomes = (clone $susp)->whereNotNull('s.resolved_at')->groupBy('s.outcome')->selectRaw('s.outcome, COUNT(*) as n')->pluck('n', 'outcome');
-        $confirmed = (int) ($outcomes['confirmed'] ?? 0);
-        $falsePos = (int) ($outcomes['false_positive'] ?? 0);
-
-        $answers = (int) $this->pg()->table('trivia_answers')->whereNull('deleted_at')->whereBetween('created_at', [$from, $to])->count();
-        $flagTotal = (int) $flags()->count();
-
-        $topGames = $flags()->whereNotNull('game_id')->groupBy('game_id')->orderByDesc(DB::raw('COUNT(*)'))->limit(10)->pluck(DB::raw('COUNT(*)'), 'game_id');
-        $rooms = $this->pg()->table('trivia_games as g')->join('trivia_rooms as r', 'r.id', '=', 'g.room_id')->whereIn('g.id', $topGames->keys())->get(['g.id', 'r.code', 'r.title'])->keyBy('id');
-
-        // Jugadores con velocidad y aciertos poco humanos: muchas respuestas, rápidas y casi todas correctas.
-        $fastMs = (int) config('anticheat.trivia.suspicious_avg_ms', 1200);
-        $suspects = $this->pg()->table('trivia_answers')->whereNull('deleted_at')->where('selected_option_index', '>=', 0)->whereBetween('created_at', [$from, $to])
-            ->groupBy('player_id')->havingRaw('COUNT(*) >= 20 AND AVG(response_time_ms) < ? AND SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) * 1.0 / COUNT(*) >= 0.9', [$fastMs])
-            ->orderByRaw('AVG(response_time_ms)')->limit(10)
-            ->get(['player_id', DB::raw('COUNT(*) as answers'), DB::raw('ROUND(AVG(response_time_ms)) as avg_ms'), DB::raw('ROUND(100.0 * SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) / COUNT(*), 1) as correct_pct')]);
-        $names = User::whereIn('id', $suspects->pluck('player_id'))->pluck('username', 'id');
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'flags' => ['total' => $flagTotal, 'users' => (int) $flags()->distinct()->count('user_id'), 'per_1000_answers' => $answers > 0 ? round($flagTotal / $answers * 1000, 2) : null, 'by_signal' => $bySignal],
-            'suspensions' => [
-                'created' => (int) (clone $susp)->count(), 'resolved' => (int) (clone $susp)->whereNotNull('s.resolved_at')->count(),
-                'confirmed' => $confirmed, 'false_positive' => $falsePos,
-                'false_positive_pct' => ($confirmed + $falsePos) > 0 ? round($falsePos / ($confirmed + $falsePos) * 100, 1) : null,
-            ],
-            'top_games' => $topGames->map(fn ($n, $gid) => ['game_id' => (string) $gid, 'room' => $rooms[$gid]->title ?? '—', 'room_code' => $rooms[$gid]->code ?? null, 'flags' => (int) $n])->values()->all(),
-            'fast_accurate_players' => $suspects->map(fn ($r) => [
-                'username' => $names[$r->player_id] ?? ('#' . substr((string) $r->player_id, -6)), 'answers' => (int) $r->answers,
-                'avg_ms' => (int) $r->avg_ms, 'correct_pct' => (float) $r->correct_pct,
-            ])->all(),
-            'fast_threshold_ms' => $fastMs,
-        ]);
-    }
-
-    /** GET /trivia/metrics/difficulty?from=&to= — dificultad declarada vs real, por categoría. */
-    public function difficulty(Request $request) : JsonResponse
-    {
-        [$from, $to] = $this->range($request);
-        [$rows] = $this->questionRows($from, $to);
-        $real = fn (float $pct) => $pct >= 75 ? 'easy' : ($pct >= 40 ? 'medium' : 'hard');
-
-        $matrix = collect($rows)->groupBy(fn ($r) => ($r['category'] ?: 'Sin categoría') . '|' . ($r['difficulty'] ?: 'sin dato'))->map(function($g, $k) {
-            [$cat, $diff] = explode('|', $k);
-            $answers = $g->sum('answers');
-
-            return [
-                'category' => $cat, 'declared' => $diff, 'questions' => $g->count(), 'answers' => $answers,
-                'correct_pct' => round($g->sum(fn ($r) => $r['correct_pct'] * $r['answers']) / max(1, $answers), 1),
-                'avg_ms' => (int) round($g->filter(fn ($r) => $r['avg_ms'] !== null)->avg('avg_ms') ?? 0),
-            ];
-        })->sortBy([['category', 'asc'], ['declared', 'asc']])->values()->all();
-
-        $mismatches = collect($rows)->filter(fn ($r) => $r['answers'] >= self::MIN_SAMPLE && in_array($r['difficulty'], ['easy', 'medium', 'hard'], true) && $real($r['correct_pct']) !== $r['difficulty'])
-            ->map(fn ($r) => ['question_id' => $r['question_id'], 'text' => $r['text'], 'category' => $r['category'], 'declared' => $r['difficulty'], 'real' => $real($r['correct_pct']), 'correct_pct' => $r['correct_pct'], 'answers' => $r['answers']])
-            ->sortByDesc('answers')->values();
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'min_sample' => self::MIN_SAMPLE,
-            'thresholds' => ['easy_from_pct' => 75, 'hard_below_pct' => 40],
-            'matrix' => $matrix,
-            'mismatch_count' => $mismatches->count(),
-            'mismatches' => $mismatches->take(50)->all(),
-        ]);
-    }
-
-    /** GET /trivia/metrics/latency?from=&to= — retraso y respuestas tardías por dispositivo y tipo de conexión. */
-    public function latency(Request $request) : JsonResponse
-    {
-        [$from, $to] = $this->range($request);
-        $base = fn () => $this->pg()->table('trivia_answers')->whereNull('deleted_at')->whereBetween('created_at', [$from, $to])->whereNotNull('net_delay_ms');
-        $group = function(string $column) use ($base) {
-            return $base()->groupBy(DB::raw("COALESCE({$column}, 'desconocido')"))->orderByDesc(DB::raw('COUNT(*)'))->get([
-                DB::raw("COALESCE({$column}, 'desconocido') as key"), DB::raw('COUNT(*) as answers'),
-                DB::raw('AVG(net_delay_ms) as avg_delay'), DB::raw('percentile_cont(0.95) WITHIN GROUP (ORDER BY net_delay_ms) as p95_delay'),
-                DB::raw('SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late'),
-                DB::raw('SUM(CASE WHEN is_correct THEN 1 ELSE 0 END) as correct'),
-            ])->map(fn ($r) => [
-                'key' => $r->key, 'answers' => (int) $r->answers, 'avg_delay_ms' => (int) round((float) $r->avg_delay), 'p95_delay_ms' => (int) round((float) $r->p95_delay),
-                'late_pct' => round($r->late / max(1, $r->answers) * 100, 1), 'correct_pct' => round($r->correct / max(1, $r->answers) * 100, 1),
-            ])->all();
-        };
-
-        $total = (int) $base()->count();
-        $buckets = $base()->selectRaw("CASE WHEN net_delay_ms < 100 THEN '0-100' WHEN net_delay_ms < 300 THEN '100-300' WHEN net_delay_ms < 1000 THEN '300-1000' ELSE '1000+' END as b, "
-            . 'COUNT(*) as n, SUM(CASE WHEN is_late THEN 1 ELSE 0 END) as late')->groupBy('b')->get()->keyBy('b');
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'answers' => $total,
-            'network_known_pct' => $total > 0 ? round((int) $base()->whereNotNull('network_type')->count() / $total * 100, 1) : null,
-            'by_device' => $group('device'),
-            'by_network' => $group('network_type'),
-            'by_delay' => collect(['0-100', '100-300', '300-1000', '1000+'])->map(fn ($b) => [
-                'bucket' => $b, 'answers' => (int) ($buckets[$b]->n ?? 0),
-                'late_pct' => ($buckets[$b]->n ?? 0) > 0 ? round($buckets[$b]->late / $buckets[$b]->n * 100, 1) : null,
-            ])->all(),
-            'note' => 'Retraso = tiempo medido por el servidor − tiempo que reporta el cliente (cota de lo que tardó la respuesta en llegar). El tipo de conexión solo existe en navegadores que lo exponen (Chrome/Android); Safari y Firefox quedan como «desconocido». Solo respuestas posteriores a esta función.',
-        ]);
-    }
-
-    /** GET /trivia/metrics/peak-hours?from=&to= — cuándo se inscribe y juega la gente (hora de la aplicación). */
-    public function peakHours(Request $request) : JsonResponse
-    {
-        [$from, $to] = $this->range($request);
-        $regs = $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('status', '!=', 'abandoned')->whereBetween('created_at', [$from, $to])
-            ->selectRaw('EXTRACT(DOW FROM created_at)::int as dow, EXTRACT(HOUR FROM created_at)::int as hour, COUNT(*) as n')->groupBy('dow', 'hour')->get();
-        $games = $this->pg()->table('trivia_games')->whereNull('deleted_at')->whereNotNull('started_at')->whereBetween('started_at', [$from, $to])
-            ->selectRaw('EXTRACT(DOW FROM started_at)::int as dow, EXTRACT(HOUR FROM started_at)::int as hour, COUNT(*) as games, COALESCE(SUM(player_count), 0) as players')->groupBy('dow', 'hour')->get();
-        $fill = $this->pg()->table('trivia_rooms')->whereNull('deleted_at')->where('status', 'closed')->whereNotNull('started_at')->where('max_players', '>', 0)->whereBetween('started_at', [$from, $to])
-            ->selectRaw('EXTRACT(HOUR FROM started_at)::int as hour, AVG(current_players * 100.0 / max_players) as occ')->groupBy('hour')->pluck('occ', 'hour');
-
-        $heat = array_fill(0, 7, array_fill(0, 24, 0));
-        foreach ($regs as $r) {
-            $heat[(int) $r->dow][(int) $r->hour] = (int) $r->n;
-        }
-        $hours = [];
-        for ($h = 0; $h < 24; $h++) {
-            $g = $games->where('hour', $h);
-            $hours[] = [
-                'hour' => $h, 'registrations' => array_sum(array_column($heat, $h)),
-                'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players'),
-                'avg_occupancy_pct' => isset($fill[$h]) ? round((float) $fill[$h], 1) : null,
-            ];
-        }
-        $days = [];
-        foreach (['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'] as $d => $label) {
-            $g = $games->where('dow', $d);
-            $days[] = ['dow' => $d, 'label' => $label, 'registrations' => array_sum($heat[$d]), 'games' => (int) $g->sum('games'), 'players' => (int) $g->sum('players')];
-        }
-        $peak = collect($hours)->sortByDesc('registrations')->first();
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'timezone' => config('app.timezone'),
-            'peak_hour' => ($peak && $peak['registrations'] > 0) ? $peak['hour'] : null,
-            'by_hour' => $hours,
-            'by_weekday' => $days,
-            'heatmap' => $heat,
-        ]);
-    }
-
-    /**
-     * GET /trivia/metrics/responsible-gaming?from=&to= — eficacia de los límites y la autoexclusión en Trivia.
-     * Solo conteos: nunca los montos de límite de un jugador concreto ni su identidad.
-     */
-    public function responsibleGaming(Request $request) : JsonResponse
-    {
-        [$from, $to] = $this->range($request);
-
-        $blocked = $this->pg()->table('trivia_blocked_joins')->whereBetween('created_at', [$from, $to]);
-        $byReason = (clone $blocked)->selectRaw('reason, COUNT(*) as n')->groupBy('reason')->pluck('n', 'reason');
-        $byPeriod = (clone $blocked)->whereNotNull('period')->selectRaw('period, COUNT(*) as n')->groupBy('period')->pluck('n', 'period');
-        $total = (int) (clone $blocked)->count();
-
-        $paidJoins = (int) $this->pg()->table('trivia_participants')->whereNull('deleted_at')->where('paid_amount', '>', 0)
-            ->whereBetween('registered_at', [$from, $to])->count();
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'players_with_limits' => (int) DB::table('player_gaming_limits')->where(fn ($q) => $q
-                ->whereNotNull('daily_limit_usd')->orWhereNotNull('weekly_limit_usd')->orWhereNotNull('monthly_limit_usd'))->count(),
-            'self_excluded_now' => (int) DB::table('player_gaming_limits')->where('self_excluded_until', '>', now())->count(),
-            'blocked' => [
-                'total' => $total,
-                'users' => (int) (clone $blocked)->distinct()->count('user_id'),
-                'by_reason' => ['self_excluded' => (int) ($byReason['self_excluded'] ?? 0), 'limit_exceeded' => (int) ($byReason['limit_exceeded'] ?? 0)],
-                'by_period' => ['daily' => (int) ($byPeriod['daily'] ?? 0), 'weekly' => (int) ($byPeriod['weekly'] ?? 0), 'monthly' => (int) ($byPeriod['monthly'] ?? 0)],
-                'amount_usd' => round((float) (clone $blocked)->sum('amount_usd'), 2),
-            ],
-            'paid_joins' => $paidJoins,
-            'blocked_pct' => ($total + $paidJoins) > 0 ? round($total / ($total + $paidJoins) * 100, 1) : null,
-        ]);
-    }
-
-    /** GET /trivia/metrics/questions?from=&to= */
-    public function questions(Request $request) : JsonResponse
-    {
-        [$from, $to] = $this->range($request);
-        [$rows, $answeredIds] = $this->questionRows($from, $to);
-
-        $group = function(string $key) use ($rows) {
-            return collect($rows)->groupBy(fn ($r) => $r[$key] ?: 'Sin dato')->map(fn ($g, $k) => [
-                'key' => $k, 'questions' => $g->count(), 'answers' => $g->sum('answers'),
-                'correct_pct' => round($g->sum(fn ($r) => $r['correct_pct'] * $r['answers']) / max(1, $g->sum('answers')), 1),
-                'avg_ms' => (int) round($g->filter(fn ($r) => $r['avg_ms'] !== null)->avg('avg_ms') ?? 0),
-            ])->sortByDesc('answers')->values()->all();
-        };
-
-        return response()->json([
-            'range' => $this->rangeOut($from, $to),
-            'min_sample' => self::MIN_SAMPLE,
-            'questions_answered' => count($rows),
-            'active_without_answers' => (int) $this->pg()->table('trivia_questions')->whereNull('deleted_at')->where('is_active', true)->whereNotIn('id', $answeredIds)->count(),
-            'flagged' => count(array_filter($rows, fn ($r) => $r['flags'] !== [])),
-            'by_category' => $group('category'),
-            'by_difficulty' => $group('difficulty'),
-            'questions' => array_slice($rows, 0, 100),
-        ]);
+        return DB::connection('pgsql_trivia');
     }
 
     /**
@@ -563,11 +575,6 @@ final class TriviaMetricsController extends Controller
         usort($rows, fn ($a, $b) => [count($b['flags']), $b['answers']] <=> [count($a['flags']), $a['answers']]);
 
         return [$rows, $stats->keys()->map(fn ($k) => (string) $k)->all()];
-    }
-
-    private function pg() : \Illuminate\Database\Connection
-    {
-        return DB::connection('pgsql_trivia');
     }
 
     /** @return array{0: Carbon, 1: Carbon} */

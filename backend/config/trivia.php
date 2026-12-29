@@ -128,6 +128,46 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trivia PvP (partida rápida con elección de contrincantes)
+    |--------------------------------------------------------------------------
+    | El jugador elige entrada y mesa (nº de jugadores); el pozo es entrada × jugadores, menos la comisión de la casa, y
+    | se reparte según `payouts`. Apagado por defecto: mueve dinero real (revisar legalidad por país antes de activarlo).
+    | La entrada se cobra al emparejar, no al buscar.
+    */
+    'pvp' => [
+        'enabled' => filter_var(env('TRIVIA_PVP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        // Comisión de la casa sobre el pozo (%). 10 = en una mesa de 10 con entrada 5, el pozo es 50 y el ganador cobra 45.
+        'rake_percent' => (float) env('TRIVIA_PVP_RAKE_PERCENT', 10),
+        // Tamaños de mesa (jugadores en total, contrincantes = tamaño − 1).
+        'sizes' => array_map('intval', array_filter(explode(',', (string) env('TRIVIA_PVP_SIZES', '2,3,5,10')))),
+        // Entradas permitidas por moneda (ISO) en importe de esa moneda. Solo se ofrecen las monedas activas.
+        'entries' => ['USD' => array_map('floatval', array_filter(explode(',', (string) env('TRIVIA_PVP_ENTRIES_USD', '1,2,5,10'))))],
+        // Reparto del pozo neto por tamaño de mesa, en % por puesto (suma 100). Sin entrada para el tamaño = ganador se lleva todo.
+        'payouts' => [
+            2 => [100],
+            3 => [100],
+            5 => [100],
+            10 => [100],
+        ],
+        'questions' => (int) env('TRIVIA_PVP_QUESTIONS', 7),
+        'seconds_per_question' => (int) env('TRIVIA_PVP_SECONDS', 15),
+        // Búsqueda: segundos hasta vencer el ticket (sin cobrar nada) y ventana de rating (+ ampliación cada 10 s de espera).
+        'search_timeout_seconds' => (int) env('TRIVIA_PVP_SEARCH_TIMEOUT', 60),
+        'rating_window' => (int) env('TRIVIA_PVP_RATING_WINDOW', 200),
+        'rating_widen_per_10s' => (int) env('TRIVIA_PVP_RATING_WIDEN', 100),
+        'default_rating' => 1000,
+        // Anti-colusión: máximo de mesas que dos mismos jugadores pueden compartir en 24 h (0 = sin tope).
+        'max_repeat_pairing_24h' => (int) env('TRIVIA_PVP_MAX_REPEAT_PAIRING', 3),
+        // "Anfitrión" de las salas creadas por el sistema (host_id es obligatorio en la tabla).
+        'system_host_id' => '0',
+        // Cola de los jobs de emparejamiento.
+        'queue' => env('TRIVIA_PVP_QUEUE', 'trivia') ?: null,
+        // Días que se conservan los tickets cerrados (para métricas).
+        'retention_days' => (int) env('TRIVIA_PVP_RETENTION_DAYS', 90),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Timeout de sesión Postgres (conexiones 'pgsql'/'pgsql_trivia')
     |--------------------------------------------------------------------------
     |
