@@ -29,12 +29,19 @@ final class TriviaPvpMatchJob implements ShouldQueue
         public readonly string $currencyId,
         public readonly string $entryFee,
         public readonly int $size,
+        public readonly ?string $challengeCode = null,
     ) {
         $this->onQueue((string) (config('trivia.pvp.queue') ?: 'default'));
     }
 
     public function handle(TriviaPvpMatcher $matcher) : void
     {
+        if ($this->challengeCode !== null) {
+            $matcher->matchChallenge($this->challengeCode);
+
+            return;
+        }
+
         $matcher->matchBucket($this->currencyId, (float) $this->entryFee, $this->size);
     }
 }

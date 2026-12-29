@@ -51,16 +51,58 @@ final class TriviaPvpMatcher
         return $started;
     }
 
+    /**
+     * Arranca el reto si están todos. Entre amigos no se aplican las reglas de red/dispositivo/repetición (juegan juntos
+     * a propósito), pero sí el cobro con sus validaciones y el reembolso si algo falla. true si la partida empezó.
+     */
+    public function matchChallenge(string $code) : bool
+    {
+        $lock = Cache::lock('trivia:pvp:challenge:' . $code, 60);
+        if (! $lock->get()) {
+            return false;
+        }
+
+        try {
+            $db = DB::connection('pgsql_trivia');
+            $tickets = $db->table('trivia_pvp_tickets')->where('challenge_code', $code)->where('status', 'searching')->where('expires_at', '>', now())
+                ->orderBy('created_at')->orderBy('id')->get()->all();
+            if ($tickets === [] || count($tickets) < (int) $tickets[0]->size) {
+                return false;
+            }
+
+            $group = array_slice($tickets, 0, (int) $tickets[0]->size);
+            $ids = array_map(fn ($t) => (string) $t->id, $group);
+            if ($db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'searching')->update(['status' => 'matching']) !== count($ids)) {
+                $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->whereNull('room_id')->update(['status' => 'searching']);
+
+                return false;
+            }
+
+            return $this->tables->play($group);
+        } finally {
+            $lock->release();
+        }
+    }
+
     /** Buckets con suficientes tickets abiertos para armar al menos una mesa. @return array<int, array{currency_id: string, entry_fee: string, size: int}> */
     public function readyBuckets() : array
     {
         return DB::connection('pgsql_trivia')->table('trivia_pvp_tickets')
-            ->where('status', 'searching')->where('expires_at', '>', now())
+            ->where('status', 'searching')->where('expires_at', '>', now())->whereNull('challenge_code')
             ->groupBy('currency_id', 'entry_fee', 'size')
             ->havingRaw('COUNT(*) >= size')
             ->get(['currency_id', 'entry_fee', 'size'])
             ->map(fn ($r) => ['currency_id' => (string) $r->currency_id, 'entry_fee' => (string) $r->entry_fee, 'size' => (int) $r->size])
             ->all();
+    }
+
+    /** Retos por código con todos los jugadores ya dentro. @return list<string> */
+    public function readyChallenges() : array
+    {
+        return DB::connection('pgsql_trivia')->table('trivia_pvp_tickets')
+            ->where('status', 'searching')->where('expires_at', '>', now())->whereNotNull('challenge_code')
+            ->groupBy('challenge_code')->havingRaw('COUNT(*) >= MAX(size)')
+            ->pluck('challenge_code')->map(fn ($c) => (string) $c)->all();
     }
 
     /**
@@ -73,7 +115,7 @@ final class TriviaPvpMatcher
         $db = DB::connection('pgsql_trivia');
         $tickets = $db->table('trivia_pvp_tickets')
             ->where('status', 'searching')->where('expires_at', '>', now())
-            ->where('currency_id', $currencyId)->where('entry_fee', number_format($entry, 8, '.', ''))->where('size', $size)
+            ->whereNull('challenge_code')->where('currency_id', $currencyId)->where('entry_fee', number_format($entry, 8, '.', ''))->where('size', $size)
             ->orderBy('created_at')->limit(self::MAX_TICKETS)->get()->all();
 
         if (count($tickets) < $size) {

@@ -187,7 +187,7 @@ export interface TriviaPvpMetrics {
   enabled: boolean
   range: TriviaRange
   searching_now: number
-  tickets: { total: number; matched: number; expired: number; cancelled: number; failed: number; fill_pct: number | null }
+  tickets: { total: number; matched: number; expired: number; cancelled: number; failed: number; challenge_matched: number; fill_pct: number | null }
   wait_seconds: { avg: number | null; p90: number | null }
   fail_reasons: Record<string, number>
   by_size: { size: number; players: number; tables: number }[]

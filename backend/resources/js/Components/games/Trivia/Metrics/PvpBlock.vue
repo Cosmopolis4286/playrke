@@ -134,7 +134,7 @@ const REASONS: Record<string, string> = {
         </div>
 
         <p class="small mb-1">
-          Búsquedas vencidas: <strong>{{ data.tickets.expired }}</strong> · canceladas: <strong>{{ data.tickets.cancelled }}</strong> · fallidas: <strong>{{ data.tickets.failed }}</strong>
+          Búsquedas vencidas: <strong>{{ data.tickets.expired }}</strong> · canceladas: <strong>{{ data.tickets.cancelled }}</strong> · fallidas: <strong>{{ data.tickets.failed }}</strong> · jugadores en retos entre amigos: <strong>{{ data.tickets.challenge_matched }}</strong>
         </p>
         <ul v-if="Object.keys(data.fail_reasons).length > 0" class="small mb-1">
           <li v-for="(n, reason) in data.fail_reasons" :key="reason">

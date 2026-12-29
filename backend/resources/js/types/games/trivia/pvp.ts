@@ -22,6 +22,10 @@ export interface PvpStatus {
   game_id: string | null
   fail_reason: string | null
   message: string | null
+  /** Código del reto entre amigos (null en la búsqueda abierta). */
+  challenge_code: string | null
+  /** Jugadores ya dentro del reto (solo mientras espera). */
+  joined: number | null
 }
 
 export interface PvpProps {

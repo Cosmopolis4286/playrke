@@ -30,6 +30,10 @@ class TriviaPvpSweepCommand extends Command
                 $tables += $matcher->matchBucket($bucket['currency_id'], (float) $bucket['entry_fee'], $bucket['size']);
             }
 
+            foreach ($matcher->readyChallenges() as $code) {
+                $tables += $matcher->matchChallenge($code) ? 1 : 0;
+            }
+
             $pruned = (int) now()->format('i') === 0 ? $queue->prune() : 0;
             $output = "Trivia PvP: {$tables} mesas armadas, {$expired} búsquedas vencidas, {$released} liberadas, {$pruned} tickets borrados.";
         } catch (Throwable $e) {

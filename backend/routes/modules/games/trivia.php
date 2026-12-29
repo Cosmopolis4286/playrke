@@ -98,6 +98,8 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     Route::get('/pvp', [TriviaPvpController::class, 'show'])->name('pvp');
     Route::get('/pvp/status', [TriviaPvpController::class, 'status'])->middleware('throttle:trivia-pvp')->name('pvp.status');
     Route::post('/pvp/queue', [TriviaPvpController::class, 'queue'])->middleware('throttle:trivia-pvp')->name('pvp.queue');
+    Route::post('/pvp/challenge', [TriviaPvpController::class, 'challenge'])->middleware('throttle:trivia-pvp')->name('pvp.challenge');
+    Route::post('/pvp/challenge/join', [TriviaPvpController::class, 'joinChallenge'])->middleware('throttle:trivia-pvp')->name('pvp.challenge.join');
     Route::delete('/pvp/queue', [TriviaPvpController::class, 'cancel'])->middleware('throttle:trivia-pvp')->name('pvp.cancel');
 
     // Reportar una pregunta jugada (respuesta incorrecta, confusa, desactualizada…).

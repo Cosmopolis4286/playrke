@@ -27,6 +27,44 @@ final class TriviaPvpController extends Controller
         return response()->json(['success' => true]);
     }
 
+    public function challenge(Request $request, TriviaPvpQueue $queue) : JsonResponse
+    {
+        $data = $request->validate([
+            'currency_id' => ['required', 'string', 'max:20'],
+            'entry' => ['required', 'numeric', 'gt:0'],
+            'size' => ['required', 'integer', 'min:2', 'max:50'],
+            'client_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $result = $queue->createChallenge(
+            (string) $request->user()->id,
+            $data['currency_id'],
+            (float) $data['entry'],
+            (int) $data['size'],
+            TriviaIntegrityService::networkHash($request->ip()),
+            $data['client_id'] ?? null,
+        );
+
+        return $this->challengeResponse($request, $queue, $result);
+    }
+
+    public function joinChallenge(Request $request, TriviaPvpQueue $queue) : JsonResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'min:4', 'max:8'],
+            'client_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $result = $queue->joinChallenge(
+            (string) $request->user()->id,
+            $data['code'],
+            TriviaIntegrityService::networkHash($request->ip()),
+            $data['client_id'] ?? null,
+        );
+
+        return $this->challengeResponse($request, $queue, $result);
+    }
+
     public function queue(Request $request, TriviaPvpQueue $queue) : JsonResponse
     {
         $data = $request->validate([
@@ -76,5 +114,18 @@ final class TriviaPvpController extends Controller
     public function status(Request $request, TriviaPvpQueue $queue) : JsonResponse
     {
         return response()->json(['status' => $queue->statusFor((string) $request->user()->id)]);
+    }
+
+    /** @param array<string, mixed> $result */
+    private function challengeResponse(Request $request, TriviaPvpQueue $queue, array $result) : JsonResponse
+    {
+        if (! $result['ok']) {
+            return response()->json(['success' => false, 'code' => $result['code'], 'message' => $result['message']], $result['code'] === 'disabled' ? 403 : 422);
+        }
+
+        // Si con este jugador ya están todos, la mesa se arma de inmediato.
+        TriviaPvpMatchJob::dispatch('', '0', 0, $result['code']);
+
+        return response()->json(['success' => true, 'status' => $queue->statusFor((string) $request->user()->id)]);
     }
 }

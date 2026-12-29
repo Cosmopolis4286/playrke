@@ -54,5 +54,6 @@ El registro de preguntas enviadas/cerradas es *best-effort*: un fallo se deja en
 
 - **Endpoint:** `GET /trivia/metrics/pvp?from=&to=` (permiso `games.trivia.stats.view`), bloque «Partida rápida PvP» en `/trivia/metrics`. Servicio `TriviaPvpMetricsService`.
 - **Búsquedas:** buscando ahora, tickets por estado (emparejados, vencidos, cancelados, fallidos), % de búsquedas que terminan en partida (`matched / (matched + vencidos + cancelados + fallidos)`), espera media y p90 hasta emparejarse, y motivos de fallo (saldo, límite, sin billetera, no pudo empezar).
+- **Retos entre amigos:** `tickets.challenge_matched` cuenta los jugadores que jugaron en un reto por código (ya incluidos en los emparejados).
 - **Mesas y dinero:** mesas y jugadores por tamaño; por moneda, lo cobrado, lo pagado en premios y la diferencia (la comisión de la casa), solo de salas PvP cerradas en el rango.
 - **Abuso:** banderas anti-trampa de partidas PvP agrupadas por señal (conteo de banderas y de jugadores). Solo agregados: nunca identidades.

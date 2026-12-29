@@ -53,6 +53,8 @@ export const triviaRoutes = {
   practice: '/trivia-game/practice',
   pvp: '/trivia-game/pvp',
   pvpQueue: '/trivia-game/pvp/queue',
+  pvpChallenge: '/trivia-game/pvp/challenge',
+  pvpChallengeJoin: '/trivia-game/pvp/challenge/join',
   pvpStatus: '/trivia-game/pvp/status',
   practiceStart: '/trivia-game/practice/start',
   practiceBegin: '/trivia-game/practice/begin',
