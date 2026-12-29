@@ -354,6 +354,86 @@ class GameEngineService implements GameEngineInterface
      */
     public function startGame(string $roomId, array $playerIds) : GameStateDTO
     {
+        [$room, $game, $playerIds, $insufficient] = $this->createGameLocked($roomId, $playerIds);
+
+        if ($insufficient !== null) {
+            throw TriviaGameException::insufficientQuestions(...$insufficient);
+        }
+
+        // Crear estado inicial en Redis
+        $gameState = new GameStateDTO(
+            gameId: (string) $game->id,
+            roomId: $roomId,
+            status: 'active',
+            currentQuestionIndex: 0,
+            totalQuestions: $game->total_questions,
+            startTime: time(),
+            endTime: null,
+            playerIds: $playerIds,
+            scores: [],
+            metadata: [
+                'game_code' => $game->game_code,
+                'room_title' => $room->title,
+                'last_activity' => time(),
+            ],
+        );
+
+        $this->stateRepository->saveState($gameState->gameId, $gameState);
+
+        // Inicializar puntuaciones
+        foreach ($playerIds as $playerId) {
+            $this->scoreService->updateScore($gameState->gameId, $playerId, 0);
+        }
+
+        // Emitir evento de dominio
+        event(new GameStarted($gameState));
+
+        // Broadcast WebSocket para que WaitingRoom redirija a /play/{gameId}
+        try {
+            broadcast(new TriviaGameStarted(
+                roomId: $roomId,
+                roomCode: $room->code,
+                gameId: (string) $game->id,
+                totalQuestions: $game->total_questions,
+                timePerQuestion: $room->time_per_question,
+            ));
+        } catch (Throwable $e) {
+            Log::warning('[GameEngine] broadcast TriviaGameStarted falló: ' . $e->getMessage());
+        }
+
+        return $gameState;
+    }
+
+    /** DTO de la pregunta desde el banco global (question_text, options jsonb, correct_option_index, time_limit_seconds). */
+    private function buildQuestionDto(TriviaQuestion $question, string $gameId, ?TriviaRoom $room, int $questionNumber) : QuestionDTO
+    {
+        return new QuestionDTO(
+            questionId: (string) $question->id,
+            gameId: $gameId,
+            questionNumber: $questionNumber,
+            questionText: $question->question_text,
+            imageUrl: $question->image_url ?? null,
+            options: is_array($question->options) ? $question->options : json_decode($question->options, true) ?? [],
+            // El tiempo lo fija la sala (decisión del anfitrión). El límite propio
+            // de la pregunta solo aplica si la sala no define uno: la columna
+            // time_limit_seconds es NOT NULL con default 15, así que antes el
+            // "tiempo por pregunta" configurado en la sala se ignoraba siempre.
+            timeLimitSeconds: (int) ($room?->time_per_question ?: $question->time_limit_seconds ?: 20),
+            correctAnswer: (string) ($question->correct_option_index ?? 0),
+            points: (int) ($question->points ?? 100),
+            serverTimestampMs: microtime(true) * 1000,
+            explanation: filled($question->explanation) ? (string) $question->explanation : null,
+        );
+    }
+
+    /**
+     * Fase transaccional del arranque: bloquea la sala, toma el snapshot de inscritos, verifica que haya preguntas
+     * suficientes y crea la partida. Devuelve [sala, partida|null, jugadores, [disponibles, requeridas]|null].
+     *
+     * @return array{0: TriviaRoom, 1: ?TriviaGame, 2: array<int, string>, 3: ?array{0: int, 1: int}}
+     */
+    private function createGameLocked(string $roomId, array $playerIds) : array
+    {
         // lockForUpdate() serializa dos StartGameAction concurrentes sobre la
         // misma sala (doble clic del host, o el cron de scheduled_at
         // corriendo justo cuando el host también inicia manualmente): sin el
@@ -361,7 +441,7 @@ class GameEngineService implements GameEngineInterface
         // el TriviaGame, resultando en dos partidas 'playing' para la misma
         // sala y, más grave, en PrizeDistributionService::distribute()
         // ejecutándose dos veces al finalizar cada una.
-        [$room, $game, $playerIds, $insufficient] = DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerIds) {
+        return DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerIds) {
             $room = TriviaRoom::lockForUpdate()->findOrFail($roomId);
 
             if (! $room->canStart()) {
@@ -426,53 +506,6 @@ class GameEngineService implements GameEngineInterface
 
             return [$room, $game, $playerIds, null];
         });
-
-        if ($insufficient !== null) {
-            throw TriviaGameException::insufficientQuestions(...$insufficient);
-        }
-
-        // Crear estado inicial en Redis
-        $gameState = new GameStateDTO(
-            gameId: (string) $game->id,
-            roomId: $roomId,
-            status: 'active',
-            currentQuestionIndex: 0,
-            totalQuestions: $game->total_questions,
-            startTime: time(),
-            endTime: null,
-            playerIds: $playerIds,
-            scores: [],
-            metadata: [
-                'game_code' => $game->game_code,
-                'room_title' => $room->title,
-                'last_activity' => time(),
-            ],
-        );
-
-        $this->stateRepository->saveState($gameState->gameId, $gameState);
-
-        // Inicializar puntuaciones
-        foreach ($playerIds as $playerId) {
-            $this->scoreService->updateScore($gameState->gameId, $playerId, 0);
-        }
-
-        // Emitir evento de dominio
-        event(new GameStarted($gameState));
-
-        // Broadcast WebSocket para que WaitingRoom redirija a /play/{gameId}
-        try {
-            broadcast(new TriviaGameStarted(
-                roomId: $roomId,
-                roomCode: $room->code,
-                gameId: (string) $game->id,
-                totalQuestions: $game->total_questions,
-                timePerQuestion: $room->time_per_question,
-            ));
-        } catch (Throwable $e) {
-            Log::warning('[GameEngine] broadcast TriviaGameStarted falló: ' . $e->getMessage());
-        }
-
-        return $gameState;
     }
 
     /** Entrega las Pistas de Battle al abrir la pregunta; un fallo nunca detiene la partida. */
@@ -490,6 +523,28 @@ class GameEngineService implements GameEngineInterface
         } catch (Throwable $e) {
             Log::error('[GameEngine] Error entregando Pistas de Battle: ' . $e->getMessage(), ['game_id' => $gameId]);
         }
+    }
+
+    /**
+     * Elige la siguiente pregunta del banco global sin repetir las ya enviadas; prefiere la categoría de la sala y
+     * cae al banco completo si esa categoría se agotó.
+     *
+     * @param array<int, string> $usedIds
+     */
+    private function pickNextQuestion(?TriviaRoom $room, array $usedIds) : ?TriviaQuestion
+    {
+        $query = TriviaQuestion::where('is_active', true)
+            ->whereNotIn('id', $usedIds);
+
+        if ($room?->category) {
+            // Intenta con la categoría de la sala primero
+            $questionWithCat = (clone $query)->where('category', $room->category)->inRandomOrder()->first();
+            $question = $questionWithCat ?? $query->inRandomOrder()->first();
+        } else {
+            $question = $query->inRandomOrder()->first();
+        }
+
+        return $question;
     }
 
     /** Métrica: cierre de la pregunta con cuántos respondieron y cuántos acertaron. */
@@ -605,16 +660,7 @@ class GameEngineService implements GameEngineInterface
         // IDs ya usados en este juego (guardados en metadata del estado)
         $usedIds = $state->metadata['used_question_ids'] ?? [];
 
-        $query = TriviaQuestion::where('is_active', true)
-            ->whereNotIn('id', $usedIds);
-
-        if ($room?->category) {
-            // Intenta con la categoría de la sala primero
-            $questionWithCat = (clone $query)->where('category', $room->category)->inRandomOrder()->first();
-            $question = $questionWithCat ?? $query->inRandomOrder()->first();
-        } else {
-            $question = $query->inRandomOrder()->first();
-        }
+        $question = $this->pickNextQuestion($room, $usedIds);
 
         if (! $question) {
             // No quedan preguntas disponibles → terminar juego
@@ -646,23 +692,7 @@ class GameEngineService implements GameEngineInterface
         $this->stateRepository->saveState($gameId, $newState);
 
         // Crear DTO desde el banco global (campos: question_text, options jsonb, correct_option_index, time_limit_seconds)
-        $questionDto = new QuestionDTO(
-            questionId: (string) $question->id,
-            gameId: $gameId,
-            questionNumber: $newState->currentQuestionIndex,
-            questionText: $question->question_text,
-            imageUrl: $question->image_url ?? null,
-            options: is_array($question->options) ? $question->options : json_decode($question->options, true) ?? [],
-            // El tiempo lo fija la sala (decisión del anfitrión). El límite propio
-            // de la pregunta solo aplica si la sala no define uno: la columna
-            // time_limit_seconds es NOT NULL con default 15, así que antes el
-            // "tiempo por pregunta" configurado en la sala se ignoraba siempre.
-            timeLimitSeconds: (int) ($room?->time_per_question ?: $question->time_limit_seconds ?: 20),
-            correctAnswer: (string) ($question->correct_option_index ?? 0),
-            points: (int) ($question->points ?? 100),
-            serverTimestampMs: microtime(true) * 1000,
-            explanation: filled($question->explanation) ? (string) $question->explanation : null,
-        );
+        $questionDto = $this->buildQuestionDto($question, $gameId, $room, (int) $newState->currentQuestionIndex);
 
         // Guardar en Redis
         $this->stateRepository->saveCurrentQuestion($gameId, $questionDto->toArray());
