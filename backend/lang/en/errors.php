@@ -230,6 +230,7 @@ return [
     'STOP_GAME_NOT_JOINABLE' => 'The game has already started or ended: you cannot join it.',
     'STOP_GAME_NOT_PLAYING' => 'The game is not in progress.',
     'STOP_INCOMPLETE_ANSWERS' => 'Fill in every category before pressing STOP!.',
+    'STOP_INVALID_CATEGORY_SELECTION' => 'Pick at least as many categories as are played per round, and only categories available in the room language.',
     'STOP_NOT_ENOUGH_CATEGORIES' => 'There are not enough active categories to build the round.',
     'STOP_NOT_ENOUGH_PLAYERS' => 'At least :min players are needed to start.',
     'STOP_NOT_HOST' => 'Only the host can start the game.',
