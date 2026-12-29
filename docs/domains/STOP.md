@@ -289,3 +289,11 @@ El estado de la partida (`GET /stop/games/{id}`) solo incluye `my_votes` de las 
 - **Lista de jugadores juntada:** igual que el lobby (`STOP_LOBBY_COALESCE_SECONDS`, 1 s; 0 lo desactiva): el primer aviso de una ráfaga de entradas o salidas sale al instante y el resto se resume en un único aviso final (`PublishStopPlayers`) con la lista del momento. Antes, 50 entradas seguidas eran 50 avisos y 50 consultas de clasificación. Si alguna del grupo cambió el anfitrión, el aviso final lo conserva (`host_changed`).
 - **Vuelta atrás sin tocar código:** `STOP_BROADCAST_QUEUED=false` los vuelve síncronos como antes. Los clientes ya se resincronizan por HTTP (cada 15 s y al volver a la pestaña) si pierden un aviso.
 - Tras desplegar: `docker compose up -d queue queue-stop-events`.
+
+## Estructura del código (refactor)
+
+Sin cambios de comportamiento: se separaron las clases grandes en piezas con una sola responsabilidad. Las firmas públicas de `StopRoundService` y `StopStatePresenter` se mantienen.
+
+- **Ronda:** `StopRoundService` (STOP, guardar respuesta, iniciar ronda; `closeRound` delega) · `StopRoundSelector` (letra y categorías jugables, con la caché de cobertura) · `StopRoundCloser` (cierre en fases: validar → consenso de palabras desconocidas → registrar pendientes → puntuar → guardar por lotes → sumar puntos; idempotente).
+- **Presentación:** `StopStatePresenter` (snapshot y clasificación) · `StopRoundPresenter` (datos y tiempos de la ronda) · `StopRevealPresenter` (revisión de la ronda cerrada: parte común en caché + lo propio de cada jugador, privacidad de respuestas ajenas).
+- **Partida e invitaciones:** `StopGameService::leave` se divide en `leavePlaying`/`leaveWaiting` y `advance` en `startNextRound`; `StopInvitationService::invite` en `resolveInvitee` y `storeInvitation`.
