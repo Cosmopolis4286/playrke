@@ -31,6 +31,22 @@ class StopRewardsTest extends TestCase
     }
 
     #[Test]
+    public function a_game_with_an_invalid_answer_is_not_perfect_and_there_is_no_my_rewards_without_a_reward() : void
+    {
+        (new \Database\Seeders\StopAchievementSeeder)->run();
+        [$a, $b] = User::factory()->count(2)->create();
+        $game = $this->game([[$a, 1, [1, 2, 3]], [$b, 2, [1, 2, 3]]], rounds: 3);
+        \App\Domains\Games\Stop\Models\StopAnswer::query()->where('user_id', $b->id)->limit(1)->update(['status' => 'invalid']);
+        config(['stop.rewards.enabled' => false]);
+
+        app(StopRewardsService::class)->award((string) $game->id);
+
+        $this->assertSame(0, \App\Models\UserAchievement::count());
+        config(['stop.enabled' => true]);
+        $this->assertNull($this->actingAs($a)->getJson(route('stop.games.show', $game->id))->assertOk()->json('my_rewards'));
+    }
+
+    #[Test]
     public function a_player_must_answer_in_at_least_half_of_the_rounds() : void
     {
         [$a, $b] = User::factory()->count(2)->create();
@@ -118,6 +134,30 @@ class StopRewardsTest extends TestCase
         $this->assertFalse($wins[$b->id]->won);
         $this->assertGreaterThan($wins[$b->id]->xp_awarded, $wins[$a->id]->xp_awarded, 'ganar da más XP que jugar');
         $this->assertGreaterThan(0, $wins[$b->id]->xp_awarded);
+    }
+
+    #[Test]
+    public function stop_achievements_unlock_for_wins_and_perfect_games_and_the_final_screen_shows_the_rewards() : void
+    {
+        (new \Database\Seeders\StopAchievementSeeder)->run();
+        (new \Database\Seeders\StopAchievementSeeder)->run(); // idempotente
+        $this->assertSame(5, \App\Models\Achievement::where('code', 'like', 'stop\\_%')->count());
+
+        [$a, $b] = User::factory()->count(2)->create();
+        $game = $this->game([[$a, 1, [1, 2, 3]], [$b, 2, [1, 2, 3]]], rounds: 3);
+        \App\Domains\Games\Stop\Models\StopPlayerStat::create(['user_id' => $a->id, 'games_played' => 1, 'games_won' => 1]); // lo que dejan las estadísticas al terminar
+
+        app(StopRewardsService::class)->award((string) $game->id);
+
+        $codes = fn (User $u) => \App\Models\UserAchievement::where('user_id', $u->id)->with('achievement')->get()->pluck('achievement.code')->sort()->values()->all();
+        $this->assertSame(['stop_champion', 'stop_perfect_game'], $codes($a));
+        $this->assertSame(['stop_perfect_game'], $codes($b), 'perder también puede ser una partida perfecta');
+
+        config(['stop.enabled' => true]);
+        $mine = $this->actingAs($a)->getJson(route('stop.games.show', $game->id))->assertOk()->json('my_rewards');
+        $this->assertTrue($mine['won']);
+        $this->assertGreaterThan(0, $mine['xp']);
+        $this->assertEqualsCanonicalizing(['Campeón de Stop', 'Partida perfecta'], $mine['achievements']);
     }
 
     #[Test]

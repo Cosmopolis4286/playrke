@@ -16,7 +16,9 @@ use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Domains\Games\Stop\Models\StopWord;
 use App\Domains\Games\Stop\Models\StopWordVote;
+use App\Models\GameParticipation;
 use App\Models\User;
+use App\Models\UserAchievement;
 use App\Support\ShortCache;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
@@ -131,6 +133,11 @@ final class StopStatePresenter
             'my_reports' => [],
             'reveal' => null,
         ];
+
+        // Partida terminada: lo que recibió el jugador (XP y logros de esta partida); null si no hubo recompensa.
+        if ($game->status === StopGameStatus::FINISHED->value) {
+            $snapshot['my_rewards'] = $this->rewardsFor($game, $userId);
+        }
 
         if ($round && $round->status !== StopRoundStatus::CLOSED->value) {
             $snapshot['my_answers'] = (object) StopAnswer::query()
@@ -266,6 +273,22 @@ final class StopStatePresenter
         return StopWord::query()->where(['locale' => $locale, 'status' => 'pending'])
             ->whereIn('category_id', $round->category_ids)->whereIn('word', $normalized)->get()
             ->mapWithKeys(fn (StopWord $w) => [$w->category_id . '|' . $w->word => (string) $w->id])->all();
+    }
+
+    /** @return array{xp: int, won: bool, achievements: list<string>}|null */
+    private function rewardsFor(StopGame $game, string $userId) : ?array
+    {
+        $part = GameParticipation::query()->where(['user_id' => $userId, 'game' => GameParticipation::GAME_STOP, 'room_id' => (string) $game->id])->first(['xp_awarded', 'won', 'created_at']);
+        if (! $part) {
+            return null;
+        }
+
+        // Logros de Stop desbloqueados al terminar esta partida (en el mismo minuto que su participación).
+        $achievements = UserAchievement::query()->where('user_id', $userId)->where('unlocked_at', '>=', $part->created_at->copy()->subSeconds(5))
+            ->whereHas('achievement', fn ($q) => $q->where('code', 'like', 'stop\_%'))->with('achievement:id,name')->get()
+            ->map(fn (UserAchievement $u) => (string) $u->achievement->name)->values()->all();
+
+        return ['xp' => (int) $part->xp_awarded, 'won' => (bool) $part->won, 'achievements' => $achievements];
     }
 
     private function roomLocale(StopRound $round) : string

@@ -73,6 +73,8 @@ export interface StopSnapshot {
   my_answers: Record<string, string>
   my_votes: Record<string, 'approve' | 'reject'>
   my_reports?: string[]
+  /** Partida terminada: XP y logros que recibió el jugador (null o ausente si no hubo recompensa). */
+  my_rewards?: { xp: number; won: boolean; achievements: string[] } | null
   reveal: StopReveal | null
 }
 
