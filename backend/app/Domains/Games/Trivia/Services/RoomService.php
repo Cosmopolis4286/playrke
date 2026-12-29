@@ -297,64 +297,10 @@ class RoomService implements RoomServiceInterface
     public function leaveRoom(string $roomId, string $playerId) : void
     {
         TriviaRoomAccess::forget($playerId, $roomId);
+
         // Persistir primero la salida: Redis es una proyección en tiempo real,
         // no la fuente de verdad para decidir si el participante sigue inscrito.
-        $roomStatus = null;
-        $activeCount = null;
-        $hasPersistedParticipant = false;
-
-        DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerId, &$roomStatus, &$activeCount, &$hasPersistedParticipant) {
-            $room = DB::connection('pgsql_trivia')
-                ->table('trivia_rooms')
-                ->where('id', $roomId)
-                ->lockForUpdate()
-                ->first();
-
-            if (! $room) {
-                return;
-            }
-
-            $roomStatus = (string) $room->status;
-
-            // Algunas rutas heredadas solo mantienen jugadores en Redis. Si
-            // existe una inscripción persistida, PostgreSQL gobierna su salida
-            // y el contador; si no, conservamos el comportamiento legacy.
-            $hasPersistedParticipant = DB::connection('pgsql_trivia')
-                ->table('trivia_participants')
-                ->where('room_id', $roomId)
-                ->where('user_id', $playerId)
-                ->whereNull('deleted_at')
-                ->exists();
-
-            // Una salida del lobby abandona la inscripción. No cambiar el
-            // estado de participantes durante una partida: el motor necesita
-            // conservar su snapshot para resolver resultados y premios.
-            if ($roomStatus === 'waiting' && $hasPersistedParticipant) {
-                DB::connection('pgsql_trivia')
-                    ->table('trivia_participants')
-                    ->where('room_id', $roomId)
-                    ->where('user_id', $playerId)
-                    ->whereNull('deleted_at')
-                    ->whereNotIn('status', ['abandoned'])
-                    ->update([
-                        'status' => 'abandoned',
-                        'left_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-
-                $activeCount = DB::connection('pgsql_trivia')
-                    ->table('trivia_participants')
-                    ->where('room_id', $roomId)
-                    ->whereNull('deleted_at')
-                    ->whereNotIn('status', ['abandoned'])
-                    ->count();
-
-                DB::connection('pgsql_trivia')
-                    ->table('trivia_rooms')
-                    ->where('id', $roomId)
-                    ->update(['current_players' => $activeCount]);
-            }
-        });
+        ['roomStatus' => $roomStatus, 'activeCount' => $activeCount, 'hasPersistedParticipant' => $hasPersistedParticipant] = $this->persistLeave($roomId, $playerId);
 
         // Salir del lobby devuelve la entrada (MySQL, fuera de la transacción de PostgreSQL). Si el jugador
         // vuelve a entrar se le cobra de nuevo. Durante la partida no se toca: ya jugó con su inscripción.
@@ -362,61 +308,7 @@ class RoomService implements RoomServiceInterface
             app(TriviaRoomRefundService::class)->refundLeavingParticipant($roomId, $playerId);
         }
 
-        // Actualizar Redis aunque el jugador falte en su lista (caché obsoleta).
-        // No retornar temprano basándose únicamente en playerIds cacheados.
-        try {
-            $roomDto = $this->getRoom($roomId);
-            $wasCached = in_array($playerId, $roomDto->playerIds, true);
-
-            if ($wasCached) {
-                $updatedRoom = $roomDto->removePlayer($playerId);
-                $this->saveRoomToRedis($updatedRoom);
-            } else {
-                $updatedRoom = $roomDto;
-            }
-
-            $this->deletePlayerFromRedis($playerId, $roomId);
-
-            $remainingPlayerIds = array_values(array_filter(
-                $roomDto->playerIds,
-                fn ($id) => (string) $id !== $playerId,
-            ));
-
-            // Si hay participantes persistidos, PostgreSQL define el conteo.
-            // Para salas legacy sin fila en trivia_participants, conservar el
-            // contador derivado del DTO/Redis como hacía la implementación previa.
-            $countToPublish = $activeCount;
-            if ($countToPublish === null && $roomStatus === 'waiting' && $wasCached) {
-                $countToPublish = $updatedRoom->currentPlayers;
-
-                DB::connection('pgsql_trivia')
-                    ->table('trivia_rooms')
-                    ->where('id', $roomId)
-                    ->update(['current_players' => $countToPublish]);
-            }
-
-            if ($countToPublish !== null) {
-                // El DTO puede estar desactualizado; publicar el conteo confirmado
-                // por PostgreSQL cuando hay inscripción, o el conteo legacy calculado.
-                $updatedRoom = new RoomDTO(
-                    roomId: $roomDto->roomId,
-                    code: $roomDto->code,
-                    title: $roomDto->title,
-                    status: $roomDto->status,
-                    maxPlayers: $roomDto->maxPlayers,
-                    currentPlayers: $countToPublish,
-                    hostId: $roomDto->hostId,
-                    playerIds: $remainingPlayerIds,
-                    settings: $roomDto->settings,
-                    createdAt: $roomDto->createdAt,
-                    startedAt: $roomDto->startedAt,
-                    endedAt: $roomDto->endedAt,
-                );
-                $this->saveRoomToRedis($updatedRoom);
-            }
-        } catch (Throwable) {
-            // La salida ya quedó persistida; Redis se reconstruye al próximo acceso.
-        }
+        $updatedRoom = $this->syncRedisAfterLeave($roomId, $playerId, $roomStatus, $activeCount);
 
         try {
             broadcast(new TriviaPlayerLeft(
@@ -789,6 +681,74 @@ class RoomService implements RoomServiceInterface
     }
 
     /**
+     * Fase PostgreSQL de la salida: bloquea la sala, marca la inscripción como abandonada (solo en el lobby) y recalcula
+     * el contador.
+     *
+     * @return array{roomStatus: ?string, activeCount: ?int, hasPersistedParticipant: bool}
+     */
+    private function persistLeave(string $roomId, string $playerId) : array
+    {
+        $roomStatus = null;
+        $activeCount = null;
+        $hasPersistedParticipant = false;
+
+        DB::connection('pgsql_trivia')->transaction(function() use ($roomId, $playerId, &$roomStatus, &$activeCount, &$hasPersistedParticipant) {
+            $room = DB::connection('pgsql_trivia')
+                ->table('trivia_rooms')
+                ->where('id', $roomId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $room) {
+                return;
+            }
+
+            $roomStatus = (string) $room->status;
+
+            // Algunas rutas heredadas solo mantienen jugadores en Redis. Si
+            // existe una inscripción persistida, PostgreSQL gobierna su salida
+            // y el contador; si no, conservamos el comportamiento legacy.
+            $hasPersistedParticipant = DB::connection('pgsql_trivia')
+                ->table('trivia_participants')
+                ->where('room_id', $roomId)
+                ->where('user_id', $playerId)
+                ->whereNull('deleted_at')
+                ->exists();
+
+            // Una salida del lobby abandona la inscripción. No cambiar el
+            // estado de participantes durante una partida: el motor necesita
+            // conservar su snapshot para resolver resultados y premios.
+            if ($roomStatus === 'waiting' && $hasPersistedParticipant) {
+                DB::connection('pgsql_trivia')
+                    ->table('trivia_participants')
+                    ->where('room_id', $roomId)
+                    ->where('user_id', $playerId)
+                    ->whereNull('deleted_at')
+                    ->whereNotIn('status', ['abandoned'])
+                    ->update([
+                        'status' => 'abandoned',
+                        'left_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+
+                $activeCount = DB::connection('pgsql_trivia')
+                    ->table('trivia_participants')
+                    ->where('room_id', $roomId)
+                    ->whereNull('deleted_at')
+                    ->whereNotIn('status', ['abandoned'])
+                    ->count();
+
+                DB::connection('pgsql_trivia')
+                    ->table('trivia_rooms')
+                    ->where('id', $roomId)
+                    ->update(['current_players' => $activeCount]);
+            }
+        });
+
+        return ['roomStatus' => $roomStatus, 'activeCount' => $activeCount, 'hasPersistedParticipant' => $hasPersistedParticipant];
+    }
+
+    /**
      * Invalidar el cache antes de releer: getRoom() prioriza Redis, que tras un
      * update todavía tiene el DTO de antes — sin este borrado, getRoom()
      * devuelve (y vuelve a guardar) el valor viejo, dejando el cambio invisible
@@ -863,5 +823,72 @@ class RoomService implements RoomServiceInterface
         } catch (Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('[RoomService] No se pudo encolar el inicio exacto: ' . $e->getMessage(), ['room_id' => (string) $room->id]);
         }
+    }
+
+    /**
+     * Fase Redis de la salida (proyección en tiempo real): quita al jugador de la sala y publica el conteo confirmado.
+     * Devuelve la sala actualizada, o null si Redis falló (se reconstruye en el próximo acceso).
+     */
+    private function syncRedisAfterLeave(string $roomId, string $playerId, ?string $roomStatus, ?int $activeCount) : ?RoomDTO
+    {
+        $updatedRoom = null;
+
+        // Actualizar Redis aunque el jugador falte en su lista (caché obsoleta).
+        // No retornar temprano basándose únicamente en playerIds cacheados.
+        try {
+            $roomDto = $this->getRoom($roomId);
+            $wasCached = in_array($playerId, $roomDto->playerIds, true);
+
+            if ($wasCached) {
+                $updatedRoom = $roomDto->removePlayer($playerId);
+                $this->saveRoomToRedis($updatedRoom);
+            } else {
+                $updatedRoom = $roomDto;
+            }
+
+            $this->deletePlayerFromRedis($playerId, $roomId);
+
+            $remainingPlayerIds = array_values(array_filter(
+                $roomDto->playerIds,
+                fn ($id) => (string) $id !== $playerId,
+            ));
+
+            // Si hay participantes persistidos, PostgreSQL define el conteo.
+            // Para salas legacy sin fila en trivia_participants, conservar el
+            // contador derivado del DTO/Redis como hacía la implementación previa.
+            $countToPublish = $activeCount;
+            if ($countToPublish === null && $roomStatus === 'waiting' && $wasCached) {
+                $countToPublish = $updatedRoom->currentPlayers;
+
+                DB::connection('pgsql_trivia')
+                    ->table('trivia_rooms')
+                    ->where('id', $roomId)
+                    ->update(['current_players' => $countToPublish]);
+            }
+
+            if ($countToPublish !== null) {
+                // El DTO puede estar desactualizado; publicar el conteo confirmado
+                // por PostgreSQL cuando hay inscripción, o el conteo legacy calculado.
+                $updatedRoom = new RoomDTO(
+                    roomId: $roomDto->roomId,
+                    code: $roomDto->code,
+                    title: $roomDto->title,
+                    status: $roomDto->status,
+                    maxPlayers: $roomDto->maxPlayers,
+                    currentPlayers: $countToPublish,
+                    hostId: $roomDto->hostId,
+                    playerIds: $remainingPlayerIds,
+                    settings: $roomDto->settings,
+                    createdAt: $roomDto->createdAt,
+                    startedAt: $roomDto->startedAt,
+                    endedAt: $roomDto->endedAt,
+                );
+                $this->saveRoomToRedis($updatedRoom);
+            }
+        } catch (Throwable) {
+            // La salida ya quedó persistida; Redis se reconstruye al próximo acceso.
+        }
+
+        return $updatedRoom;
     }
 }

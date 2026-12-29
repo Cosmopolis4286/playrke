@@ -351,3 +351,14 @@ Al crear o editar una sala con premio **garantizado fijo** y cuota de entrada en
 - **Estadísticas globales (`/trivia/stats`):** de ~22 consultas a 9; cada tabla se recorre una vez con agregados `FILTER` (con 200 000 participantes, las cinco cifras de participantes pasaron de 140 ms a 91 ms). Sigue cacheado `TRIVIA_REPORTS_CACHE_SECONDS` (60 s).
 - **«Tengo un código»:** `upper(code) = ?` no podía usar el índice de `code` y recorría toda la tabla de salas en cada intento (100 000 salas: 15,8 ms → 0,4 ms). Migración `2027_01_06_000001_add_trivia_rooms_code_upper_index` con un índice sobre `upper(code)`. Tras desplegar: `php artisan migrate --database=pgsql_trivia --path=database/migrations/trivia`.
 - Sin N+1 ni consultas repetidas relevantes en las rutas de partida (`answer`, `join`, `state`).
+
+## Estructura del código (refactor)
+
+Los controladores y el motor quedaron como adaptadores finos; la lógica vive en colaboradores de `app/Domains/Games/Trivia/Services/`:
+
+- `TriviaAnswerSubmissionService` — recibir una respuesta (`TriviaAnswerController::store` solo valida el formato y traduce a HTTP): inscripción, pregunta activa, plazo con reloj del servidor, bot gate, puntos, transacción respuesta+score y cierre anticipado.
+- `TriviaLobbyPresenter`, `TriviaWaitingRoomPresenter`, `TriviaPlayPagePresenter`, `TriviaResultsPagePresenter` — datos de las páginas del jugador (antes eran métodos de 110–220 líneas en `TriviaGameController`, ahora ~265 líneas en total).
+- `TriviaGameFinisher` — cierre de partida con el lock ya tomado (ranking, premios, equipos, broadcasts). `GameEngineService::finishGame` conserva el lock y delega.
+- `GameEngineService::startGame` y `sendNextQuestionLocked`, `RoomService::leaveRoom` y `CancelStaleTriviaRoomsCommand::handle` se dividieron en fases privadas (`createGameLocked`, `pickNextQuestion`, `buildQuestionDto`, `persistLeave`/`syncRedisAfterLeave`, `claimRoom`/`finalizeCancellation`).
+
+Sin cambios de comportamiento, rutas, migraciones ni variables.
