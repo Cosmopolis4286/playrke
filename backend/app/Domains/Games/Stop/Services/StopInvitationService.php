@@ -74,57 +74,12 @@ final class StopInvitationService
             throw StopException::gameNotJoinable();
         }
 
-        // Exacto primero (usa el índice de username); la comparación sin distinguir mayúsculas solo se hace si no acierta.
-        $name = trim($username);
-        $invitee = User::query()->where('username', $name)->first()
-            ?? User::query()->whereRaw('LOWER(username) = ?', [mb_strtolower($name)])->first();
-        if (! $invitee) {
-            throw StopException::inviteeNotFound();
-        }
-
-        if ((string) $invitee->id === $hostId) {
-            throw StopException::cannotInviteSelf();
-        }
-
-        if (StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
-            throw StopException::alreadyInGame();
-        }
-
-        if (StopGameBan::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
-            throw StopException::removedFromRoom();
-        }
+        $invitee = $this->resolveInvitee($game, $hostId, $username);
 
         // Un jugador anfitrión no reinvita a quien ya lo rechazó ni invita sin límite a desconocidos.
         $this->hosting->assertCanInvite(User::query()->findOrFail($hostId), (string) $invitee->id);
 
-        $invitation = DB::transaction(function() use ($game, $hostId, $invitee) : array {
-            // Bloquea la partida para que dos invitaciones simultáneas no se salten el tope.
-            StopGame::query()->lockForUpdate()->findOrFail($game->id);
-
-            $existing = StopInvitation::query()->where(['game_id' => $game->id, 'invitee_id' => $invitee->id])->first();
-            if ($existing) {
-                if ($existing->status === StopInvitation::DECLINED) {
-                    throw StopException::invitationDeclined();
-                }
-
-                // Aceptó, salió de la sala y el anfitrión lo reinvita (ya comprobamos que no está dentro): se reabre y se avisa.
-                if ($existing->status !== StopInvitation::PENDING) {
-                    $existing->update(['status' => StopInvitation::PENDING, 'responded_at' => null]);
-
-                    return [$existing, true];
-                }
-
-                return [$existing, false];
-            }
-
-            if (StopInvitation::query()->where('game_id', $game->id)->count() >= (int) config('stop.invitations.max_per_game')) {
-                throw StopException::tooManyInvitations();
-            }
-
-            return [StopInvitation::create(['game_id' => $game->id, 'inviter_id' => $hostId, 'invitee_id' => $invitee->id, 'status' => StopInvitation::PENDING]), true];
-        });
-
-        [$record, $isNew] = $invitation;
+        [$record, $isNew] = $this->storeInvitation($game, $hostId, $invitee);
         if ($isNew) {
             $this->notify($record, $room, $hostId);
         }
@@ -172,7 +127,6 @@ final class StopInvitationService
         return $out;
     }
 
-    /** El aviso es secundario: si falla (Reverb, Telegram), la invitación sigue en pie y se ve en la pantalla de Stop. */
     private function notify(StopInvitation $invitation, StopRoom $room, string $hostId) : void
     {
         try {
@@ -210,5 +164,67 @@ final class StopInvitationService
         }
 
         return $invitation;
+    }
+
+    /** El aviso es secundario: si falla (Reverb, Telegram), la invitación sigue en pie y se ve en la pantalla de Stop. */
+
+    /** El invitado por nombre de usuario: existe, no es el anfitrión, no está ya en la sala ni fue expulsado de ella. */
+    private function resolveInvitee(StopGame $game, string $hostId, string $username) : User
+    {
+        // Exacto primero (usa el índice de username); la comparación sin distinguir mayúsculas solo se hace si no acierta.
+        $name = trim($username);
+        $invitee = User::query()->where('username', $name)->first()
+            ?? User::query()->whereRaw('LOWER(username) = ?', [mb_strtolower($name)])->first();
+        if (! $invitee) {
+            throw StopException::inviteeNotFound();
+        }
+
+        if ((string) $invitee->id === $hostId) {
+            throw StopException::cannotInviteSelf();
+        }
+
+        if (StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
+            throw StopException::alreadyInGame();
+        }
+
+        if (StopGameBan::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
+            throw StopException::removedFromRoom();
+        }
+
+        return $invitee;
+    }
+
+    /**
+     * Crea o reabre la invitación con la partida bloqueada (dos invitaciones simultáneas no se saltan el tope).
+     *
+     * @return array{0: StopInvitation, 1: bool} la invitación y si hay que avisar al invitado
+     */
+    private function storeInvitation(StopGame $game, string $hostId, User $invitee) : array
+    {
+        return DB::transaction(function() use ($game, $hostId, $invitee) : array {
+            StopGame::query()->lockForUpdate()->findOrFail($game->id);
+
+            $existing = StopInvitation::query()->where(['game_id' => $game->id, 'invitee_id' => $invitee->id])->first();
+            if ($existing) {
+                if ($existing->status === StopInvitation::DECLINED) {
+                    throw StopException::invitationDeclined();
+                }
+
+                // Aceptó, salió de la sala y el anfitrión lo reinvita (ya comprobamos que no está dentro): se reabre y se avisa.
+                if ($existing->status !== StopInvitation::PENDING) {
+                    $existing->update(['status' => StopInvitation::PENDING, 'responded_at' => null]);
+
+                    return [$existing, true];
+                }
+
+                return [$existing, false];
+            }
+
+            if (StopInvitation::query()->where('game_id', $game->id)->count() >= (int) config('stop.invitations.max_per_game')) {
+                throw StopException::tooManyInvitations();
+            }
+
+            return [StopInvitation::create(['game_id' => $game->id, 'inviter_id' => $hostId, 'invitee_id' => $invitee->id, 'status' => StopInvitation::PENDING]), true];
+        });
     }
 }

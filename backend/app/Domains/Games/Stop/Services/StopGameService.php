@@ -59,19 +59,7 @@ final class StopGameService
                 return null;
             }
 
-            try {
-                return $this->rounds->startRound($game, $now);
-            } catch (StopException $e) {
-                if ($e->errorCode() !== 'STOP_NOT_ENOUGH_CATEGORIES') {
-                    throw $e;
-                }
-
-                // Se desactivaron categorías a mitad de partida: sin esto la partida quedaba atascada para siempre.
-                Log::error('[Stop] sin categorías suficientes para la siguiente ronda: se termina la partida con la clasificación actual', ['game_id' => (string) $game->id]);
-                $this->finish($game, $room, $now);
-
-                return null;
-            }
+            return $this->startNextRound($game, $room, $now);
         });
     }
 
@@ -139,39 +127,14 @@ final class StopGameService
             $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
 
             if ($game->status === StopGameStatus::PLAYING->value) {
-                StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->whereNull('left_at')->update(['left_at' => now()]);
-
-                // Práctica: si el único humano se va, los bots no juegan solos.
-                $room = StopRoom::query()->findOrFail($game->room_id);
-                if ($room->is_practice && (string) $room->host_id === $userId) {
-                    $this->cancelPlaying($game, $room);
-                }
-
-                return 'left';
+                return $this->leavePlaying($game, $userId);
             }
 
             if ($game->status !== StopGameStatus::WAITING->value) {
                 throw StopException::gameNotJoinable();
             }
 
-            $room = StopRoom::query()->lockForUpdate()->findOrFail($game->room_id);
-            StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->forceDelete();
-
-            if ((string) $room->host_id !== $userId) {
-                return 'left';
-            }
-
-            $next = StopPlayer::query()->where('game_id', $game->id)->orderBy('id')->first();
-            if (! $next) {
-                $game->update(['status' => StopGameStatus::CANCELLED->value]);
-                $room->update(['status' => StopGameStatus::CANCELLED->value]);
-
-                return 'closed';
-            }
-
-            $room->update(['host_id' => $next->user_id]);
-
-            return 'host_changed';
+            return $this->leaveWaiting($game, $userId);
         });
 
         // Fuera de la transacción: un fallo de Reverb no revierte la salida.
@@ -255,5 +218,60 @@ final class StopGameService
             app(StopRewardsService::class)->award($gameId);
             app(StopIntegrityService::class)->analyze($gameId);
         });
+    }
+
+    /** Salida en partida en curso: queda ausente (conserva su puntaje). */
+    private function leavePlaying(StopGame $game, string $userId) : string
+    {
+        StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->whereNull('left_at')->update(['left_at' => now()]);
+
+        // Práctica: si el único humano se va, los bots no juegan solos.
+        $room = StopRoom::query()->findOrFail($game->room_id);
+        if ($room->is_practice && (string) $room->host_id === $userId) {
+            $this->cancelPlaying($game, $room);
+        }
+
+        return 'left';
+    }
+
+    /** Salida en la sala de espera: deja de ser jugador; si era el anfitrión, la sala pasa a otro o se cierra. */
+    private function leaveWaiting(StopGame $game, string $userId) : string
+    {
+        $room = StopRoom::query()->lockForUpdate()->findOrFail($game->room_id);
+        StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->forceDelete();
+
+        if ((string) $room->host_id !== $userId) {
+            return 'left';
+        }
+
+        $next = StopPlayer::query()->where('game_id', $game->id)->orderBy('id')->first();
+        if (! $next) {
+            $game->update(['status' => StopGameStatus::CANCELLED->value]);
+            $room->update(['status' => StopGameStatus::CANCELLED->value]);
+
+            return 'closed';
+        }
+
+        $room->update(['host_id' => $next->user_id]);
+
+        return 'host_changed';
+    }
+
+    /** Inicia la siguiente ronda; si ya no hay categorías suficientes, termina la partida con la clasificación actual. */
+    private function startNextRound(StopGame $game, StopRoom $room, ?CarbonInterface $now) : ?StopRound
+    {
+        try {
+            return $this->rounds->startRound($game, $now);
+        } catch (StopException $e) {
+            if ($e->errorCode() !== 'STOP_NOT_ENOUGH_CATEGORIES') {
+                throw $e;
+            }
+
+            // Se desactivaron categorías a mitad de partida: sin esto la partida quedaba atascada para siempre.
+            Log::error('[Stop] sin categorías suficientes para la siguiente ronda: se termina la partida con la clasificación actual', ['game_id' => (string) $game->id]);
+            $this->finish($game, $room, $now);
+
+            return null;
+        }
     }
 }
