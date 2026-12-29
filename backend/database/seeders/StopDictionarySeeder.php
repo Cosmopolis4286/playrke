@@ -52,6 +52,18 @@ class StopDictionarySeeder extends Seeder
             $words += $this->seedWords($category, 'en', $def['words']);
         }
 
+        // Categorías que solo existen en español (apellido, comida, deporte…): se crean aquí y no tienen palabras en inglés,
+        // así que una sala en inglés no las usa (ver StopRoundService::startRound).
+        foreach ((array) require __DIR__ . '/data/stop_dictionary_es_categories.php' as $slug => $def) {
+            $category = StopCategory::withTrashed()->firstOrNew(['slug' => $slug]);
+            $category->fill(['name' => $def['name'], 'name_es' => $def['name_es'], 'difficulty' => $def['difficulty'], 'is_active' => $category->exists ? $category->is_active : true]);
+            $category->deleted_at = null;
+            $category->save();
+            $categories++;
+
+            $wordsEs += $this->seedWords($category, 'es', $def['words']);
+        }
+
         // Español: mismas categorías (por slug), sin traducciones. Base curada y paquete de Venezuela/Latinoamérica.
         foreach (['stop_dictionary_es.php', 'stop_dictionary_es_ve.php'] as $file) {
             foreach ((array) require __DIR__ . '/data/' . $file as $slug => $block) {

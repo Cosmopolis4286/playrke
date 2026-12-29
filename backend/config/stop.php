@@ -34,7 +34,7 @@ return [
     // a categorías donde el plural no tiene sentido (por slug).
     'plural_folding' => [
         'enabled' => filter_var(env('STOP_PLURAL_FOLDING', true), FILTER_VALIDATE_BOOLEAN),
-        'skip_categories' => ['country', 'city', 'name'],
+        'skip_categories' => ['country', 'city', 'name', 'surname', 'brand'],
     ],
 
     'min_seconds_before_stop' => (int) env('STOP_MIN_SECONDS_BEFORE_STOP', 8),
