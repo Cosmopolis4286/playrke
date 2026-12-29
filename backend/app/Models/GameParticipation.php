@@ -11,6 +11,7 @@ class GameParticipation extends Model
     use SnowflakeId;
 
     public const GAME_BINGO = 'bingo';
+    public const GAME_STOP = 'stop';
     public const GAME_TRIVIA = 'trivia';
 
     public $incrementing = false;

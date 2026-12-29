@@ -252,6 +252,7 @@ final class StopGameService
         $gameId = (string) $game->id;
         DB::afterCommit(function() use ($gameId) : void {
             app(StopPlayerStatsService::class)->recordFinishedGame($gameId);
+            app(StopRewardsService::class)->award($gameId);
             app(StopIntegrityService::class)->analyze($gameId);
         });
     }
