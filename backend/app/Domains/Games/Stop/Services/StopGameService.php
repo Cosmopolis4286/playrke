@@ -9,6 +9,7 @@ use App\Domains\Games\Stop\Enums\StopRoundStatus;
 use App\Domains\Games\Stop\Exceptions\StopException;
 use App\Domains\Games\Stop\Models\StopAnswer;
 use App\Domains\Games\Stop\Models\StopGame;
+use App\Domains\Games\Stop\Models\StopGameBan;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Models\StopRound;
@@ -99,6 +100,10 @@ final class StopGameService
             $game = StopGame::query()->lockForUpdate()->findOrFail($game->id);
             if ($game->status !== StopGameStatus::WAITING->value) {
                 throw StopException::gameNotJoinable();
+            }
+
+            if (StopGameBan::query()->where(['game_id' => $game->id, 'user_id' => $userId])->exists()) {
+                throw StopException::removedFromRoom();
             }
 
             $existing = StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $userId])->first();

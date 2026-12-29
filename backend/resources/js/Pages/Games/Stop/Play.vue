@@ -11,7 +11,7 @@ import StopTimer from '@js/Components/games/Stop/StopTimer.vue'
 
 const props = defineProps<{ gameId: string; userId: string; uiLocale: string }>()
 const t = stopText(props.uiLocale)
-const g = useStopGame(props.gameId, t)
+const g = useStopGame(props.gameId, t, props.userId)
 const sounds = useStopSounds()
 
 // Sonidos: arranque de ronda, últimos 5 segundos, ¡STOP! y revisión. Solo suenan cuando el estado cambia en vivo.
@@ -124,7 +124,15 @@ function medal(position: number | null): string {
       <span><strong class="mr-2 rounded-full bg-sky-400 px-2 py-0.5 text-xs font-black uppercase text-[#06202e]">{{ t('spectate.badge') }}</strong>{{ t('spectate.notice') }}</span>
       <a href="/stop" class="rounded-lg border border-sky-300/60 px-3 py-1 text-sm font-bold">{{ t('spectate.leave') }}</a>
     </p>
-    <p v-if="g.loading.value" class="text-center text-lg">
+    <!-- Expulsado de la sala -->
+    <StopPanel v-if="g.removed.value" tone="warning">
+      <p class="mb-3 text-center text-lg font-bold" role="alert">
+        {{ t('play.removed') }}
+      </p>
+      <a href="/stop" class="block rounded-xl bg-amber-400 p-3 text-center text-lg font-black text-[#1f1030]">{{ t('play.playAgain') }}</a>
+    </StopPanel>
+
+    <p v-else-if="g.loading.value" class="text-center text-lg">
       {{ t('play.loading') }}
     </p>
 
@@ -137,8 +145,18 @@ function medal(position: number | null): string {
         {{ t('play.inviteCode') }} <strong class="select-all text-2xl tracking-widest text-amber-300">{{ g.room.value.code }}</strong>
       </p>
       <ul class="mb-3 flex flex-wrap gap-2">
-        <li v-for="s in g.standings.value" :key="s.user_id" class="rounded-full bg-white/10 px-3 py-1">
+        <li v-for="s in g.standings.value" :key="s.user_id" class="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1">
           {{ s.name }}
+          <button
+            v-if="g.room.value?.is_host && s.user_id !== userId"
+            type="button"
+            class="rounded-full bg-red-600/80 px-2 text-sm font-bold leading-6 text-white"
+            :aria-label="t('play.kick', { name: s.name })"
+            :title="t('play.kick', { name: s.name })"
+            @click="g.kick(s.user_id)"
+          >
+            ✕
+          </button>
         </li>
       </ul>
       <form v-if="g.room.value?.is_host" class="mb-3 flex flex-col gap-2" @submit.prevent="invite">

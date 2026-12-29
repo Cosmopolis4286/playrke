@@ -28,7 +28,7 @@ const connection = {
 vi.mock('@js/plugins/echo', () => ({ getEchoInstance: () => ({ private: privateChannel, leave, connector: { pusher: { connection } } }) }))
 
 const api = vi.hoisted(() => ({
-  show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn(), reportAnswer: vi.fn()
+  show: vi.fn(), answer: vi.fn(), stop: vi.fn(), start: vi.fn(), vote: vi.fn(), reportAnswer: vi.fn(), kick: vi.fn()
 }))
 vi.mock('./stopApi', () => ({ stopApi: api }))
 
@@ -55,8 +55,8 @@ function snapshot(over: Partial<StopSnapshot> = {}): StopSnapshot {
   }
 }
 
-async function mountGame() {
-  const game = useStopGame('g1')
+async function mountGame(myUserId = '') {
+  const game = useStopGame('g1', stopText('es'), myUserId)
   await Promise.all(mounted.map((fn) => fn()))
   return game
 }
@@ -263,6 +263,36 @@ describe('useStopGame', () => {
     expect(g.standings.value.map((s) => s.name)).toEqual(['Ana']) // no pinta la lista del aviso: pide el estado completo
     await vi.advanceTimersByTimeAsync(2000)
     expect(api.show).toHaveBeenCalledTimes(1)
+  })
+
+  it('el anfitrión expulsa a un jugador: sale de la lista; si falla, avisa y no toca la lista', async () => {
+    const waiting = snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null, standings: [{ user_id: 'u1', name: 'Ana', total_score: 0, position: null }, { user_id: 'u2', name: 'Beto', total_score: 0, position: null }] })
+    api.show.mockResolvedValue({ ok: true, status: 200, data: waiting })
+    const g = await mountGame('u1')
+
+    api.kick.mockResolvedValueOnce({ ok: false, status: 409, data: { success: false, message: 'Ya empezó' } })
+    await g.kick('u2')
+    expect(g.error.value).toBe('Ya empezó')
+    expect(g.standings.value).toHaveLength(2)
+
+    api.kick.mockResolvedValueOnce({ ok: true, status: 200, data: { success: true } })
+    await g.kick('u2')
+    expect(api.kick).toHaveBeenLastCalledWith('g1', 'u2')
+    expect(g.standings.value.map((s) => s.user_id)).toEqual(['u1'])
+  })
+
+  it('si me expulsan lo sé por el aviso y dejo de consultar el estado; si expulsan a otro no cambia nada', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'waiting', current_round: 0 }, round: null }) })
+    const g = await mountGame('u1')
+
+    handlers['.stop.player.removed']({ user_id: 'u9' })
+    expect(g.removed.value).toBe(false)
+
+    handlers['.stop.player.removed']({ user_id: 'u1' })
+    expect(g.removed.value).toBe(true)
+    api.show.mockClear()
+    await g.refresh()
+    expect(api.show).not.toHaveBeenCalled() // ya no participo: no se consulta (daría 404)
   })
 
   it('reportar una respuesta la marca como reportada y el estado recupera las ya reportadas', async () => {

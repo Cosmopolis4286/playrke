@@ -57,6 +57,12 @@ final class StopGameRunner
     /** Cierra la ronda y anuncia la revisión. No repite el aviso si ya estaba cerrada. */
     public function closeRound(string $roundId, ?CarbonInterface $now = null) : void
     {
+        // Partida cancelada a mano (un admin cerró la sala): el cierre programado ya no puntúa ni anuncia nada.
+        $gameId = StopRound::query()->whereKey($roundId)->value('game_id');
+        if ($gameId && StopGame::query()->whereKey($gameId)->value('status') === 'cancelled') {
+            return;
+        }
+
         $summary = $this->rounds->closeRound($roundId, $now);
         if ($summary['already_closed']) {
             return;

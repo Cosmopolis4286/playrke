@@ -161,6 +161,7 @@ async function create(): Promise<void> {
       <span class="flex gap-3 text-sm font-bold text-amber-200">
         <a href="/stop/admin/metrics" class="underline">{{ t('metrics.title') }}</a>
         <a href="/stop/admin/words" class="underline">{{ t('metrics.words') }}</a>
+        <a href="/stop/admin/rooms" class="underline">{{ t('rooms.link') }}</a>
       </span>
     </template>
     <p class="text-center text-lg text-amber-100">

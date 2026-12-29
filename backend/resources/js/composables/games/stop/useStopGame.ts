@@ -13,7 +13,7 @@ import type { StopReveal, StopRound, StopSnapshot, StopStanding, StopViewer } fr
 /** Desfase máximo antes de pedir la revisión tras el aviso de cierre (reparte la carga de una sala llena). */
 const REFRESH_JITTER_MS = 1500
 
-export function useStopGame(gameId: string, t: StopT = stopText('es')) {
+export function useStopGame(gameId: string, t: StopT = stopText('es'), myUserId = '') {
   const clock = useServerClock(null)
   const status = ref<StopSnapshot['game']['status']>('waiting')
   const round = ref<StopRound | null>(null)
@@ -34,6 +34,8 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   const connected = ref(true)
   /** Sala de revancha abierta de esta partida terminada (la crea el anfitrión). */
   const rematchGameId = ref<string | null>(null)
+  /** Me expulsaron de esta sala: la pantalla lo dice y deja de consultar el estado (ya no participo). */
+  const removed = ref(false)
 
   const saveTimers: Record<string, ReturnType<typeof setTimeout>> = {}
   /** Categorías con texto escrito que aún no llegó al servidor: un resync no debe pisarlas. */
@@ -59,6 +61,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
   }
 
   async function refresh(): Promise<void> {
+    if (removed.value) return
     const res = await stopApi.show<StopSnapshot & { message?: string }>(gameId)
     if (res.ok) {
       applySnapshot(res.data)
@@ -171,6 +174,13 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     else error.value = res.data.message ?? t('err.leave')
   }
 
+  /** El anfitrión expulsa a un jugador de la sala de espera. La lista se actualiza con el aviso de jugadores. */
+  async function kick(userId: string): Promise<void> {
+    const res = await stopApi.kick(gameId, userId)
+    if (res.ok) standings.value = standings.value.filter((s) => s.user_id !== userId)
+    else error.value = res.data.message ?? t('err.kick')
+  }
+
   /** El anfitrión crea la revancha (mismos ajustes) y entra a ella. */
   async function startRematch(): Promise<void> {
     const res = await stopApi.rematch(gameId)
@@ -256,6 +266,12 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
         else refreshSoon()
       })
       // Sala de espera: entra o sale alguien. El aviso trae la lista de nombres; no hace falta consultar.
+      .listen('.stop.player.removed', (e: { user_id: string }) => {
+        if (myUserId && e.user_id === myUserId) {
+          removed.value = true
+          error.value = null
+        }
+      })
       .listen('.stop.rematch.ready', (e: { rematch_game_id: string }) => {
         rematchGameId.value = e.rematch_game_id
       })
@@ -321,5 +337,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es')) {
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, viewer, spectating, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
+  return { room, viewer, spectating, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, removed, kick, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
 }
