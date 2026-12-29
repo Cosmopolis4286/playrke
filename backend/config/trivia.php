@@ -153,6 +153,8 @@ return [
         'seconds_per_question' => (int) env('TRIVIA_PVP_SECONDS', 15),
         // Búsqueda: segundos hasta vencer el ticket (sin cobrar nada) y ventana de rating (+ ampliación cada 10 s de espera).
         'search_timeout_seconds' => (int) env('TRIVIA_PVP_SEARCH_TIMEOUT', 60),
+        // Reto a amigos por código: cuánto espera la mesa a que se unan todos.
+        'challenge_timeout_seconds' => (int) env('TRIVIA_PVP_CHALLENGE_TIMEOUT', 300),
         'rating_window' => (int) env('TRIVIA_PVP_RATING_WINDOW', 200),
         'rating_widen_per_10s' => (int) env('TRIVIA_PVP_RATING_WIDEN', 100),
         'default_rating' => 1000,

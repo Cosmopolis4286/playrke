@@ -57,23 +57,29 @@ export function usePvpQueue(initial: PvpStatus | null) {
     timer = setInterval(() => { void refresh() }, POLL_MS)
   }
 
-  async function search(currencyId: string, entry: number, size: number): Promise<void> {
+  /** Envía la petición de búsqueda/reto y, si el servidor la acepta, empieza a consultar el estado. */
+  async function submit(url: string, payload: Record<string, unknown>): Promise<void> {
     busy.value = true
     error.value = null
-    const res = await fetch(getRoute('pvpQueue'), {
-      method: 'POST',
-      headers: headers(),
-      body: JSON.stringify({ currency_id: currencyId, entry, size })
-    }).catch(() => null)
+    const res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(payload) }).catch(() => null)
     const body = await res?.json().catch(() => null) as { message?: string, status?: PvpStatus } | null
     busy.value = false
     if (!res?.ok) {
-      error.value = body?.message ?? 'No se pudo empezar la búsqueda. Inténtalo de nuevo.'
+      error.value = body?.message ?? 'No se pudo completar la acción. Inténtalo de nuevo.'
       return
     }
     status.value = body?.status ?? null
     startPolling()
   }
+
+  const search = (currencyId: string, entry: number, size: number) =>
+    submit(getRoute('pvpQueue'), { currency_id: currencyId, entry, size })
+
+  /** Crea un reto por código: el jugador espera y comparte el código con sus amigos. */
+  const createChallenge = (currencyId: string, entry: number, size: number) =>
+    submit(getRoute('pvpChallenge'), { currency_id: currencyId, entry, size })
+
+  const joinChallenge = (code: string) => submit(getRoute('pvpChallengeJoin'), { code })
 
   async function cancel(): Promise<void> {
     stopPolling()
@@ -84,5 +90,5 @@ export function usePvpQueue(initial: PvpStatus | null) {
   if (searching.value) startPolling()
   onBeforeUnmount(stopPolling)
 
-  return { status, busy, error, searching, search, cancel }
+  return { status, busy, error, searching, search, createChallenge, joinChallenge, cancel }
 }

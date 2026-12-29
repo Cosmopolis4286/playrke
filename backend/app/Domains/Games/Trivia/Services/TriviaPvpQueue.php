@@ -32,12 +32,43 @@ final class TriviaPvpQueue
     ) {
     }
 
-    /** Cancela la búsqueda abierta del jugador. true si había una. */
+    /**
+     * Cancela la búsqueda abierta del jugador. true si había una. Si quien cancela es quien creó un reto por código
+     * (su ticket es el más antiguo del código), el reto se cierra para todos.
+     */
     public function cancel(string $userId) : bool
     {
-        return $this->db()->table('trivia_pvp_tickets')
-            ->where('user_id', $userId)->where('status', 'searching')
-            ->update(['status' => 'cancelled', 'closed_at' => now()]) > 0;
+        $db = $this->db();
+        $ticket = $db->table('trivia_pvp_tickets')->where('user_id', $userId)->where('status', 'searching')->first(['id', 'challenge_code']);
+        if (! $ticket) {
+            return false;
+        }
+
+        $db->table('trivia_pvp_tickets')->where('id', $ticket->id)->where('status', 'searching')->update(['status' => 'cancelled', 'closed_at' => now()]);
+
+        if ($ticket->challenge_code !== null) {
+            $host = $db->table('trivia_pvp_tickets')->where('challenge_code', $ticket->challenge_code)->orderBy('created_at')->orderBy('id')->value('id');
+            if ((string) $host === (string) $ticket->id) {
+                $db->table('trivia_pvp_tickets')->where('challenge_code', $ticket->challenge_code)->where('status', 'searching')->update(['status' => 'cancelled', 'closed_at' => now()]);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Crea un reto por código: el jugador queda esperando y comparte el código; los amigos que lo escriben entran en la
+     * misma mesa (misma moneda, entrada y tamaño) y se juega cuando están todos.
+     *
+     * @return array{ok: true, ticket_id: string, code: string}|array{ok: false, code: string, message: string}
+     */
+    public function createChallenge(string $userId, string $currencyId, float $entry, int $size, ?string $ipHash, ?string $clientId) : array
+    {
+        $code = $this->newChallengeCode();
+        $expires = now()->addSeconds(max(30, (int) config('trivia.pvp.challenge_timeout_seconds', 300)));
+        $result = $this->place($userId, $currencyId, $entry, $size, $ipHash, $clientId, $code, $expires);
+
+        return $result['ok'] ? $result + ['code' => $code] : $result;
     }
 
     /**
@@ -47,51 +78,7 @@ final class TriviaPvpQueue
      */
     public function enqueue(string $userId, string $currencyId, float $entry, int $size, ?string $ipHash, ?string $clientId) : array
     {
-        if (! $this->options->enabled()) {
-            return $this->error('disabled', 'Las partidas rápidas no están disponibles ahora.');
-        }
-        if (! $this->options->allows($currencyId, $entry, $size)) {
-            return $this->error('invalid_option', 'Esa combinación de entrada y mesa no está disponible.');
-        }
-
-        // Un solo ticket abierto por jugador: un 'matching' en curso no se puede cambiar; uno 'searching' se reemplaza.
-        $open = $this->db()->table('trivia_pvp_tickets')->where('user_id', $userId)->whereIn('status', ['searching', 'matching'])->value('status');
-        if ($open === 'matching') {
-            return $this->error('matching', 'Tu mesa se está armando; espera unos segundos.');
-        }
-
-        $violation = $this->spendingViolation($userId, $currencyId, $entry);
-        if ($violation !== null) {
-            return $this->error('limit_exceeded', $violation);
-        }
-
-        $id = BaseModel::generateSnowflakeId();
-
-        try {
-            $this->db()->transaction(function() use ($userId, $currencyId, $entry, $size, $ipHash, $clientId, $id) : void {
-                $this->cancel($userId);
-                $this->db()->table('trivia_pvp_tickets')->insert([
-                    'id' => $id,
-                    'user_id' => $userId,
-                    'currency_id' => $currencyId,
-                    'entry_fee' => $entry,
-                    'size' => $size,
-                    'rating' => $this->ratingOf($userId),
-                    'ip_hash' => $ipHash,
-                    'client_id' => $clientId !== null ? substr($clientId, 0, 64) : null,
-                    'status' => 'searching',
-                    'created_at' => now(),
-                    'expires_at' => now()->addSeconds(max(10, (int) config('trivia.pvp.search_timeout_seconds', 60))),
-                ]);
-            });
-        } catch (Throwable $e) {
-            // El índice único parcial rechaza una segunda búsqueda abierta que se coló en paralelo.
-            Log::info('[TriviaPvpQueue] enqueue rechazado', ['user_id' => $userId, 'error' => $e->getMessage()]);
-
-            return $this->error('already_searching', 'Ya estás buscando partida.');
-        }
-
-        return ['ok' => true, 'ticket_id' => $id];
+        return $this->place($userId, $currencyId, $entry, $size, $ipHash, $clientId, null, null);
     }
 
     /** Vence las búsquedas que pasaron su plazo sin mesa. Devuelve cuántas. */
@@ -100,6 +87,35 @@ final class TriviaPvpQueue
         return $this->db()->table('trivia_pvp_tickets')
             ->where('status', 'searching')->where('expires_at', '<=', now())
             ->update(['status' => 'expired', 'closed_at' => now()]);
+    }
+
+    /**
+     * Entra a un reto por su código.
+     *
+     * @return array{ok: true, ticket_id: string, code: string}|array{ok: false, code: string, message: string}
+     */
+    public function joinChallenge(string $userId, string $code, ?string $ipHash, ?string $clientId) : array
+    {
+        $code = strtoupper(trim($code));
+        $db = $this->db();
+        $head = $db->table('trivia_pvp_tickets')->where('challenge_code', $code)->where('status', 'searching')->where('expires_at', '>', now())
+            ->orderBy('created_at')->orderBy('id')->first();
+        if (! $head) {
+            return $this->error('challenge_not_found', 'Ese reto no existe o ya terminó.');
+        }
+
+        if ((string) $head->user_id === $userId) {
+            return $this->error('own_challenge', 'Ese reto es tuyo: comparte el código con tus amigos.');
+        }
+
+        $joined = (int) $db->table('trivia_pvp_tickets')->where('challenge_code', $code)->where('status', 'searching')->count();
+        if ($joined >= (int) $head->size) {
+            return $this->error('challenge_full', 'Ese reto ya está completo.');
+        }
+
+        $result = $this->place($userId, (string) $head->currency_id, (float) $head->entry_fee, (int) $head->size, $ipHash, $clientId, $code, \Illuminate\Support\Carbon::parse($head->expires_at));
+
+        return $result['ok'] ? $result + ['code' => $code] : $result;
     }
 
     /** Borra los tickets cerrados más antiguos que la retención. */
@@ -156,6 +172,10 @@ final class TriviaPvpQueue
             'game_id' => $t->game_id,
             'fail_reason' => $t->fail_reason,
             'message' => $t->fail_reason ? (self::FAIL_REASONS[$t->fail_reason] ?? null) : null,
+            'challenge_code' => $t->challenge_code,
+            'joined' => $t->challenge_code !== null && $t->status === 'searching'
+                ? (int) $this->db()->table('trivia_pvp_tickets')->where('challenge_code', $t->challenge_code)->where('status', 'searching')->count()
+                : null,
         ];
     }
 
@@ -168,6 +188,72 @@ final class TriviaPvpQueue
     private function error(string $code, string $message) : array
     {
         return ['ok' => false, 'code' => $code, 'message' => $message];
+    }
+
+    /** Código corto sin caracteres ambiguos (sin 0/O ni 1/I) que no coincide con un reto abierto. */
+    private function newChallengeCode() : string
+    {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+        do {
+            $code = '';
+            for ($i = 0; $i < 6; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+        } while ($this->db()->table('trivia_pvp_tickets')->where('challenge_code', $code)->whereIn('status', ['searching', 'matching'])->exists());
+
+        return $code;
+    }
+
+    /** @return array{ok: true, ticket_id: string}|array{ok: false, code: string, message: string} */
+    private function place(string $userId, string $currencyId, float $entry, int $size, ?string $ipHash, ?string $clientId, ?string $challengeCode, ?\Illuminate\Support\Carbon $expiresAt) : array
+    {
+        if (! $this->options->enabled()) {
+            return $this->error('disabled', 'Las partidas rápidas no están disponibles ahora.');
+        }
+        if (! $this->options->allows($currencyId, $entry, $size)) {
+            return $this->error('invalid_option', 'Esa combinación de entrada y mesa no está disponible.');
+        }
+
+        // Un solo ticket abierto por jugador: un 'matching' en curso no se puede cambiar; uno 'searching' se reemplaza.
+        $open = $this->db()->table('trivia_pvp_tickets')->where('user_id', $userId)->whereIn('status', ['searching', 'matching'])->value('status');
+        if ($open === 'matching') {
+            return $this->error('matching', 'Tu mesa se está armando; espera unos segundos.');
+        }
+
+        $violation = $this->spendingViolation($userId, $currencyId, $entry);
+        if ($violation !== null) {
+            return $this->error('limit_exceeded', $violation);
+        }
+
+        $id = BaseModel::generateSnowflakeId();
+
+        try {
+            $this->db()->transaction(function() use ($userId, $currencyId, $entry, $size, $ipHash, $clientId, $id, $challengeCode, $expiresAt) : void {
+                $this->cancel($userId);
+                $this->db()->table('trivia_pvp_tickets')->insert([
+                    'id' => $id,
+                    'user_id' => $userId,
+                    'currency_id' => $currencyId,
+                    'entry_fee' => $entry,
+                    'size' => $size,
+                    'rating' => $this->ratingOf($userId),
+                    'ip_hash' => $ipHash,
+                    'client_id' => $clientId !== null ? substr($clientId, 0, 64) : null,
+                    'status' => 'searching',
+                    'challenge_code' => $challengeCode,
+                    'created_at' => now(),
+                    'expires_at' => $expiresAt ?? now()->addSeconds(max(10, (int) config('trivia.pvp.search_timeout_seconds', 60))),
+                ]);
+            });
+        } catch (Throwable $e) {
+            // El índice único parcial rechaza una segunda búsqueda abierta que se coló en paralelo.
+            Log::info('[TriviaPvpQueue] enqueue rechazado', ['user_id' => $userId, 'error' => $e->getMessage()]);
+
+            return $this->error('already_searching', 'Ya estás buscando partida.');
+        }
+
+        return ['ok' => true, 'ticket_id' => $id];
     }
 
     private function ratingOf(string $userId) : int

@@ -13,6 +13,7 @@ use App\Models\Currency;
 use App\Models\User;
 use App\Services\ExchangeRate\CurrencyExchangeRateService;
 use App\Services\Games\ResponsibleGamingService;
+use App\Services\NotificationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -61,7 +62,7 @@ final class TriviaPvpTableService
 
         // 2. Sala privada con pozo, creada por el sistema.
         try {
-            $room = $this->createRoom($currencyId, $entry, $size);
+            $room = $this->createRoom($currencyId, $entry, $size, $first->challenge_code !== null);
         } catch (Throwable $e) {
             Log::error('[TriviaPvp] No se pudo crear la sala', ['error' => $e->getMessage()]);
             $this->release($ids);
@@ -110,6 +111,8 @@ final class TriviaPvpTableService
             'matched_at' => now(),
         ]);
 
+        $this->notifyMatched($tickets, (string) $state->gameId);
+
         return true;
     }
 
@@ -127,13 +130,13 @@ final class TriviaPvpTableService
         }
     }
 
-    private function createRoom(string $currencyId, float $entry, int $size) : \App\Domains\Games\Trivia\DTOs\RoomDTO
+    private function createRoom(string $currencyId, float $entry, int $size, bool $challenge = false) : \App\Domains\Games\Trivia\DTOs\RoomDTO
     {
         $symbol = (string) (Currency::query()->whereKey($currencyId)->value('symbol') ?? '');
         $split = $this->options->payoutSplit($size);
 
         return $this->rooms->createRoom([
-            'title' => "PvP {$size} jugadores · {$symbol}" . rtrim(rtrim(number_format($entry, 2, '.', ''), '0'), '.'),
+            'title' => ($challenge ? 'Reto' : 'PvP') . " {$size} jugadores · {$symbol}" . rtrim(rtrim(number_format($entry, 2, '.', ''), '0'), '.'),
             'host_id' => (string) config('trivia.pvp.system_host_id', '0'),
             'visibility' => TriviaRoom::VISIBILITY_PRIVATE,
             'max_players' => $size,
@@ -146,7 +149,7 @@ final class TriviaPvpTableService
             'prize_type' => 'accumulated',
             'platform_rake_percent' => $this->options->rakePercent(),
             'prize_payouts' => $split,
-            'settings' => ['pvp' => true, 'pvp_size' => $size],
+            'settings' => ['pvp' => true, 'pvp_size' => $size] + ($challenge ? ['pvp_challenge' => true] : []),
         ]);
     }
 
@@ -158,6 +161,18 @@ final class TriviaPvpTableService
     private function fail(string $ticketId, string $reason) : void
     {
         $this->db()->table('trivia_pvp_tickets')->where('id', $ticketId)->update(['status' => 'failed', 'fail_reason' => $reason, 'closed_at' => now()]);
+    }
+
+    /** Avisa a cada jugador (campana/push): quien cerró la pantalla de búsqueda se entera de que ya le cobraron y la partida empezó. */
+    private function notifyMatched(array $tickets, string $gameId) : void
+    {
+        foreach ($tickets as $t) {
+            try {
+                app(NotificationService::class)->createTriviaPvpMatchedNotification((string) $t->user_id, $gameId, count($tickets));
+            } catch (Throwable $e) {
+                Log::warning('[TriviaPvp] No se pudo avisar de la mesa lista', ['user_id' => (string) $t->user_id, 'error' => $e->getMessage()]);
+            }
+        }
     }
 
     /** ¿Puede pagar la entrada ahora? Devuelve el motivo si no. */

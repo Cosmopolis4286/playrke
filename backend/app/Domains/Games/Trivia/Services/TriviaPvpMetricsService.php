@@ -51,6 +51,8 @@ final class TriviaPvpMetricsService
                 'expired' => (int) ($byStatus['expired'] ?? 0),
                 'cancelled' => (int) ($byStatus['cancelled'] ?? 0),
                 'failed' => (int) ($byStatus['failed'] ?? 0),
+                // Jugadores que jugaron en un reto por código entre amigos (incluidos en 'matched').
+                'challenge_matched' => (int) $tickets()->where('status', 'matched')->whereNotNull('challenge_code')->count(),
                 // De cada 100 que buscaron y terminaron su búsqueda, cuántos jugaron.
                 'fill_pct' => ($matched + $unmatched) > 0 ? round($matched / ($matched + $unmatched) * 100, 1) : null,
             ],

@@ -54,6 +54,37 @@ class TriviaPvpTest extends TestCase
         TriviaQuestion::create(['question_text' => 'P1', 'options' => ['A', 'B', 'C', 'D'], 'correct_option_index' => 0, 'is_active' => true]);
     }
 
+    public function test_a_challenge_by_code_seats_only_the_friends_who_join_it() : void
+    {
+        [$host, $friend, $stranger] = [$this->player(100), $this->player(100), $this->player(100)];
+        $queue = app(TriviaPvpQueue::class);
+        $cid = (string) $this->usd->id;
+
+        // Misma red y dispositivo a propósito: entre amigos no se aplican las reglas anti-colusión del emparejamiento abierto.
+        $created = $queue->createChallenge((string) $host->id, $cid, 5.0, 2, 'home', 'dev');
+        $this->assertTrue($created['ok']);
+        $this->assertSame(6, strlen($created['code']));
+
+        $this->search($stranger); // busca partida abierta del mismo bucket: nunca se mezcla con el reto
+        $this->assertSame(0, app(TriviaPvpMatcher::class)->matchBucket($cid, 5.0, 2));
+        $this->assertSame([], app(TriviaPvpMatcher::class)->readyChallenges());
+
+        $this->assertSame('own_challenge', $queue->joinChallenge((string) $host->id, $created['code'], 'home', 'dev')['code']);
+        $this->assertSame('challenge_not_found', $queue->joinChallenge((string) $friend->id, 'ZZZZZZ', 'home', 'dev')['code']);
+        $this->assertTrue($queue->joinChallenge((string) $friend->id, strtolower($created['code']), 'home', 'dev')['ok']);
+        $this->assertSame('challenge_full', $queue->joinChallenge((string) $stranger->id, $created['code'], 'x', 'y')['code']);
+
+        $this->assertSame([$created['code']], app(TriviaPvpMatcher::class)->readyChallenges());
+        $this->assertTrue(app(TriviaPvpMatcher::class)->matchChallenge($created['code']));
+
+        $this->assertSame('matched', $this->tickets()->where('user_id', $host->id)->value('status'));
+        $this->assertSame('matched', $this->tickets()->where('user_id', $friend->id)->value('status'));
+        $this->assertSame('searching', $this->tickets()->where('user_id', $stranger->id)->value('status'));
+        $this->assertSame(95.0, $this->balance($friend));
+        $room = TriviaRoom::findOrFail($this->tickets()->where('user_id', $host->id)->value('room_id'));
+        $this->assertTrue($room->settings['pvp_challenge']);
+    }
+
     public function test_a_player_who_can_no_longer_pay_fails_alone_and_the_others_keep_searching() : void
     {
         [$a, $broke] = [$this->player(100), $this->player(100)];
@@ -68,6 +99,29 @@ class TriviaPvpTest extends TestCase
         $this->assertSame('searching', $this->tickets()->where('user_id', $a->id)->value('status'));
         $this->assertSame(100.0, $this->balance($a), 'no se cobró a nadie');
         $this->assertSame(0, TriviaRoom::count(), 'no se creó ninguna sala');
+    }
+
+    public function test_a_player_who_stops_answering_still_pays_and_the_pot_goes_to_those_who_score() : void
+    {
+        $players = [$this->player(100), $this->player(100), $this->player(100)];
+        foreach ($players as $p) {
+            $this->search($p, 5.0, 3);
+        }
+        app(TriviaPvpMatcher::class)->matchBucket((string) $this->usd->id, 5.0, 3);
+        $gameId = (string) $this->tickets()->first()->game_id;
+
+        // El tercero se desconectó: sin respuestas. Los otros dos puntúan.
+        foreach ([[$players[0], 900, 2000], [$players[1], 400, 3000]] as [$user, $points, $avgMs]) {
+            TriviaScore::updateOrCreate(['game_id' => $gameId, 'player_id' => (string) $user->id], [
+                'final_score' => $points, 'correct_answers' => 1, 'wrong_answers' => 0,
+                'average_response_time_ms' => $avgMs, 'max_streak' => 1, 'total_questions' => 1,
+            ]);
+        }
+        app(GameEngineService::class)->finishGame($gameId);
+
+        $this->assertEqualsWithDelta(95.0, $this->balance($players[2]), 0.001, 'quien no responde pierde su entrada');
+        $this->assertEqualsWithDelta(100 - 5 + 9.45, $this->balance($players[0]), 0.001);
+        $this->assertEqualsWithDelta(100 - 5 + 4.05, $this->balance($players[1]), 0.001);
     }
 
     public function test_a_table_of_three_pays_two_places_by_the_configured_split() : void
@@ -92,6 +146,25 @@ class TriviaPvpTest extends TestCase
         $this->assertEqualsWithDelta(100 - 5 + 9.45, $this->balance($players[0]), 0.001);
         $this->assertEqualsWithDelta(100 - 5 + 4.05, $this->balance($players[1]), 0.001);
         $this->assertEqualsWithDelta(95.0, $this->balance($players[2]), 0.001);
+    }
+
+    public function test_cancelling_a_challenge_as_its_creator_closes_it_for_everyone() : void
+    {
+        [$host, $friend] = [$this->player(100), $this->player(100)];
+        $queue = app(TriviaPvpQueue::class);
+        $created = $queue->createChallenge((string) $host->id, (string) $this->usd->id, 5.0, 3, null, null);
+        $queue->joinChallenge((string) $friend->id, $created['code'], null, null);
+
+        $status = $queue->statusFor((string) $friend->id);
+        $this->assertSame($created['code'], $status['challenge_code']);
+        $this->assertSame(2, $status['joined']);
+
+        $queue->cancel((string) $friend->id); // un amigo que se va no cierra el reto
+        $this->assertSame('searching', $this->tickets()->where('user_id', $host->id)->value('status'));
+
+        $queue->joinChallenge((string) $friend->id, $created['code'], null, null);
+        $queue->cancel((string) $host->id); // el creador sí
+        $this->assertSame(0, $this->tickets()->where('status', 'searching')->count());
     }
 
     public function test_far_ratings_wait_for_the_window_to_widen() : void
@@ -157,6 +230,27 @@ class TriviaPvpTest extends TestCase
         $this->assertSame('disabled', $queue->enqueue((string) $user->id, $cid, 5.0, 2, null, null)['code']);
     }
 
+    public function test_the_challenge_endpoints_create_join_and_report_progress() : void
+    {
+        $role = Role::where('name', 'player')->where('guard_name', 'web')->first();
+        if (! $role) {
+            $role = new Role(['name' => 'player', 'guard_name' => 'web', 'prefix' => 'PLAYER', 'type' => 'web', 'status' => true]);
+            $role->id = (string) BaseModel::generateSnowflakeId();
+            $role->save();
+        }
+        [$host, $friend] = [$this->player(100), $this->player(100)];
+        $host->assignRole('player');
+        $friend->assignRole('player');
+        $cid = (string) $this->usd->id;
+
+        $code = $this->actingAs($host)->postJson('/trivia-game/pvp/challenge', ['currency_id' => $cid, 'entry' => 5, 'size' => 3])
+            ->assertOk()->assertJsonPath('status.joined', 1)->json('status.challenge_code');
+
+        $this->actingAs($friend)->postJson('/trivia-game/pvp/challenge/join', ['code' => 'NOEXISTE'])->assertStatus(422)->assertJsonPath('code', 'challenge_not_found');
+        $this->actingAs($friend)->postJson('/trivia-game/pvp/challenge/join', ['code' => $code])->assertOk()->assertJsonPath('status.joined', 2);
+        $this->actingAs($host)->getJson('/trivia-game/pvp/status')->assertJsonPath('status.joined', 2);
+    }
+
     public function test_the_http_flow_searches_reports_status_and_cancels() : void
     {
         $role = Role::where('name', 'player')->where('guard_name', 'web')->first();
@@ -205,6 +299,35 @@ class TriviaPvpTest extends TestCase
         $this->assertSame([['size' => 2, 'players' => 2, 'tables' => 1]], $report['by_size']);
         $this->assertSame([['currency' => 'USD', 'tables' => 1, 'collected' => 10.0, 'paid_out' => 9.0, 'house' => 1.0]], $report['money']);
         $this->assertStringNotContainsString((string) $a->id, json_encode($report));
+    }
+
+    public function test_the_players_are_notified_when_the_table_starts_and_ratings_are_updated_at_the_end() : void
+    {
+        [$a, $b] = [$this->player(100), $this->player(100)];
+        $this->search($a);
+        $this->search($b);
+        app(TriviaPvpMatcher::class)->matchBucket((string) $this->usd->id, 5.0, 2);
+        $gameId = (string) $this->tickets()->first()->game_id;
+
+        $this->assertSame(1, DB::table('notifications')->where('user_id', $a->id)->where('type', 'TRIVIA_PVP_MATCHED')->count());
+        $this->assertSame(1, DB::table('notifications')->where('user_id', $b->id)->where('type', 'TRIVIA_PVP_MATCHED')->count());
+
+        foreach ([[$a, 1], [$b, 0]] as $position => [$user, $correct]) {
+            TriviaScore::updateOrCreate(['game_id' => $gameId, 'player_id' => (string) $user->id], [
+                'final_score' => 100 + $correct * 800, 'correct_answers' => $correct, 'wrong_answers' => 1 - $correct,
+                'average_response_time_ms' => 2000, 'max_streak' => $correct, 'total_questions' => 1,
+            ]);
+        }
+        app(GameEngineService::class)->finishGame($gameId);
+        (new \App\Jobs\Games\Trivia\FinalizeTriviaGame($gameId, (string) TriviaRoom::query()->whereIn('id', fn ($q) => $q->select('room_id')->from('trivia_games')->where('id', $gameId))->value('id')))->handle(
+            app(\App\Domains\Games\Trivia\Services\SkillRatingService::class),
+            app(\App\Services\Games\GameCompletionService::class),
+            app(\App\Services\User\UserLevelService::class),
+        );
+
+        $ratingA = (int) DB::connection('pgsql_trivia')->table('trivia_skill_ratings')->where('user_id', $a->id)->value('rating');
+        $ratingB = (int) DB::connection('pgsql_trivia')->table('trivia_skill_ratings')->where('user_id', $b->id)->value('rating');
+        $this->assertGreaterThan($ratingB, $ratingA, 'el ganador de una partida PvP sube de rating por encima del perdedor');
     }
 
     public function test_the_preview_matches_the_example_five_times_ten_pays_forty_five() : void

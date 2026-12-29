@@ -440,6 +440,18 @@ final class NotificationService
         );
     }
 
+    /** La mesa de Trivia PvP se completó y la partida empieza: avisa a quien ya no tiene la pantalla de búsqueda abierta. */
+    public function createTriviaPvpMatchedNotification(string $userId, string $gameId, int $players) : Notification
+    {
+        return $this->create(
+            userId: $userId,
+            type: 'TRIVIA_PVP_MATCHED',
+            title: '⚔️ Tu partida PvP está lista',
+            message: "Se completó tu mesa de {$players} jugadores: la partida de Trivia empieza ya. Entra para jugar.",
+            data: ['game_id' => $gameId, 'players' => $players, 'url' => '/trivia/play/' . $gameId],
+        );
+    }
+
     /** Aviso a un admin de que una pregunta del banco acumula reportes de jugadores sin revisar. */
     public function createTriviaQuestionReportedNotification(string $adminId, string $questionText, int $reports) : Notification
     {

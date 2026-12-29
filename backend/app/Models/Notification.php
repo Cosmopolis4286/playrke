@@ -46,6 +46,7 @@ class Notification extends Model
         'STOP_INVITATION' => 'Invitación a Stop',
         'STOP_INVITATION_DECLINED' => 'Invitación a Stop rechazada',
         'TRIVIA_QUESTION_REPORTED' => 'Pregunta de Trivia reportada',
+        'TRIVIA_PVP_MATCHED' => 'Partida PvP lista',
     ];
 
     /**
@@ -142,6 +143,7 @@ class Notification extends Model
             'STOP_INVITATION' => '🎮',
             'STOP_INVITATION_DECLINED' => '🎮',
             'TRIVIA_QUESTION_REPORTED' => '⚑',
+            'TRIVIA_PVP_MATCHED' => '⚔️',
             default => '📢',
         };
     }
