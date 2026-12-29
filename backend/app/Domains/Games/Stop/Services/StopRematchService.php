@@ -65,6 +65,7 @@ final class StopRematchService
                 'round_seconds' => $room->round_seconds,
                 'grace_seconds' => $room->grace_seconds,
                 'hard_letters' => $room->hard_letters,
+                'category_ids' => $room->category_ids,
             ]));
             $new = $this->games->createGame($newRoom);
             $old->update(['rematch_game_id' => $new->id]);

@@ -235,6 +235,14 @@ final class StopRoundService
                 ->map(fn ($id) => (string) $id)
                 ->all();
 
+            // Si el anfitrión eligió categorías, se juega solo con ellas (las que sigan activas); si ya no alcanzan, se sortea como siempre.
+            if (! empty($room->category_ids)) {
+                $chosen = array_values(array_intersect($eligible, array_map('strval', $room->category_ids)));
+                if (count($chosen) >= $room->categories_per_round) {
+                    $eligible = $chosen;
+                }
+            }
+
             // Se prefieren las categorías con palabras aprobadas en el idioma de la sala (las de apellido, comida, etc. son solo en
             // español: una sala en inglés no puede puntuar «Apellido»). Si no alcanzan, se usan todas las activas (una categoría
             // creada a mano se sostiene con el consenso de los jugadores).

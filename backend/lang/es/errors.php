@@ -230,6 +230,7 @@ return [
     'STOP_GAME_NOT_JOINABLE' => 'La partida ya empezó o terminó: no se puede entrar.',
     'STOP_GAME_NOT_PLAYING' => 'La partida no está en juego.',
     'STOP_INCOMPLETE_ANSWERS' => 'Completa todas las categorías antes de pulsar ¡STOP!.',
+    'STOP_INVALID_CATEGORY_SELECTION' => 'Elige al menos tantas categorías como las que se juegan por ronda, y solo categorías disponibles en el idioma de la sala.',
     'STOP_NOT_ENOUGH_CATEGORIES' => 'No hay suficientes categorías activas para armar la ronda.',
     'STOP_NOT_ENOUGH_PLAYERS' => 'Se necesitan al menos :min jugadores para empezar.',
     'STOP_NOT_HOST' => 'Solo el anfitrión puede empezar la partida.',

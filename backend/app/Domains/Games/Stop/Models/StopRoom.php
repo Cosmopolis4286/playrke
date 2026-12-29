@@ -12,6 +12,7 @@ class StopRoom extends BaseModel
         'hard_letters' => 'boolean',
         'is_practice' => 'boolean',
         'scoring' => 'array',
+        'category_ids' => 'array',
         'max_players' => 'integer',
         'rounds_count' => 'integer',
         'categories_per_round' => 'integer',

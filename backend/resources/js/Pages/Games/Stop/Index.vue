@@ -21,7 +21,8 @@ const props = defineProps<{
   lobbyMeta: StopLobbyMeta
   liveRooms: StopLiveRoom[]
   invitations: StopInvitation[]
-  limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number } }
+  categoriesByLocale: Record<string, Array<{ slug: string; name: string; name_es: string }>>
+  limits: { rounds: { min: number; max: number; default: number }, round_seconds: { min: number; max: number; default: number }, categories_per_round: { default: number } }
 }>()
 
 const t = stopText(props.uiLocale)
@@ -32,6 +33,13 @@ const title = ref('')
 const rounds = ref(props.limits.rounds.default)
 const seconds = ref(props.limits.round_seconds.default)
 const locale = ref(props.locales.includes('es') ? 'es' : (props.locales[0] ?? 'en'))
+/** Categorías disponibles en el idioma elegido; por defecto todas marcadas (no se envía nada = se sortean entre todas). */
+const available = computed(() => props.categoriesByLocale[locale.value] ?? [])
+const chosen = ref<string[]>(available.value.map((c) => c.slug))
+watch(locale, () => { chosen.value = available.value.map((c) => c.slug) })
+const perRound = computed(() => props.limits.categories_per_round?.default ?? 5)
+const categoryLabel = (c: { name: string; name_es: string }): string => (props.uiLocale === 'es' ? c.name_es : c.name)
+const selectionValid = computed(() => available.value.length === 0 || chosen.value.length >= perRound.value)
 const visibility = ref<'public' | 'private'>(props.isStaff ? 'public' : 'private')
 const view = ref<LobbyView>({ rooms: [...props.rooms], meta: { ...props.lobbyMeta } })
 const invitations = ref<StopInvitation[]>([...props.invitations])
@@ -143,7 +151,7 @@ async function practice(): Promise<void> {
 async function create(): Promise<void> {
   busy.value = true
   error.value = null
-  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value, visibility: visibility.value })
+  const res = await stopApi.create({ title: title.value, rounds_count: rounds.value, round_seconds: seconds.value, locale: locale.value, visibility: visibility.value, ...(chosen.value.length < available.value.length ? { category_slugs: chosen.value } : {}) })
   if (res.ok && res.data.game_id) {
     busy.value = false
     router.visit(`/stop/play/${res.data.game_id}`)
@@ -381,7 +389,21 @@ async function create(): Promise<void> {
             >
           </div>
         </div>
-        <button class="rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14] disabled:opacity-50" :disabled="busy || !title.trim()">
+        <details v-if="available.length > perRound" class="rounded-lg bg-white/5 p-2">
+          <summary class="cursor-pointer font-bold">
+            {{ t('lobby.categories', { chosen: chosen.length, total: available.length }) }}
+          </summary>
+          <div class="mt-2 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
+            <label v-for="c in available" :key="c.slug" class="flex items-center gap-2">
+              <input v-model="chosen" type="checkbox" :value="c.slug">
+              {{ categoryLabel(c) }}
+            </label>
+          </div>
+          <p v-if="!selectionValid" role="alert" class="mt-2 text-sm text-red-200">
+            {{ t('lobby.categoriesMin', { min: perRound }) }}
+          </p>
+        </details>
+        <button class="rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14] disabled:opacity-50" :disabled="busy || !title.trim() || !selectionValid">
           {{ t('lobby.createAndEnter') }}
         </button>
       </form>

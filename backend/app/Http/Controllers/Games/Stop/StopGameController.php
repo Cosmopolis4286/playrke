@@ -9,6 +9,7 @@ use App\Domains\Games\Stop\Exceptions\StopException;
 use App\Domains\Games\Stop\Models\StopGame;
 use App\Domains\Games\Stop\Models\StopPlayer;
 use App\Domains\Games\Stop\Models\StopRoom;
+use App\Domains\Games\Stop\Services\StopCategoryCatalog;
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopHealth;
@@ -39,6 +40,7 @@ final class StopGameController extends Controller
         private readonly StopPracticeService $practice,
         private readonly StopHostingRules $hosting,
         private readonly StopRoomModeration $moderation,
+        private readonly StopCategoryCatalog $categories,
     ) {
     }
 
@@ -223,12 +225,19 @@ final class StopGameController extends Controller
             'round_seconds' => ['nullable', 'integer', 'min:' . $cfg['round_seconds']['min'], 'max:' . $cfg['round_seconds']['max']],
             'hard_letters' => ['nullable', 'boolean'],
             'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
+            'category_slugs' => ['nullable', 'array', 'max:60'],
+            'category_slugs.*' => ['string', 'max:60'],
         ]);
 
         $user = $request->user();
         $this->hosting->assertCanOpenRoom($user);
 
+        $locale = $data['locale'] ?? config('stop.default_locale');
+        $perRound = (int) ($data['categories_per_round'] ?? $cfg['categories_per_round']['default']);
+        $categoryIds = $this->categories->resolve($data['category_slugs'] ?? null, (string) $locale, $perRound);
+
         $room = StopRoom::create($this->hosting->constrain($user, [
+            'category_ids' => $categoryIds,
             'code' => StopRoomCode::generate(),
             'title' => $this->hosting->title($user, $data['title']),
             'host_id' => Auth::id(),
