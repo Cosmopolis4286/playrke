@@ -25,6 +25,11 @@ final class TriviaRoomRules
     /** Cuántos jugadores (sin contar al anfitrión) hacen falta para iniciar la sala. */
     public function minPlayers(TriviaRoom $room) : int
     {
+        // Mesa PvP: arranca solo cuando están todos los jugadores de la mesa (el pozo y el reparto se calcularon para ese tamaño).
+        if ($room->settings['pvp'] ?? false) {
+            return max(2, (int) ($room->settings['pvp_size'] ?? 2));
+        }
+
         $base = max(1, (int) config('trivia.game.min_players', 1));
 
         return $this->hasPrize($room)

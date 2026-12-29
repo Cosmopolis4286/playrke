@@ -52,6 +52,7 @@ final class ScheduledCommandService
         'permissions:notify-expiring-specific-grants' => '0 8 * * *',
         'suspensions:expire-temporary' => '*/5 * * * *',
         'trivia:cancel-stale-rooms' => '*/5 * * * *',
+        'trivia:pvp-sweep' => '* * * * *',
         'kyc:notify-pending' => '0 8 * * *',
         'kyc:prune' => '30 3 * * *',
         'wallet:notify-stale-movements' => '*/15 * * * *',

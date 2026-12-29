@@ -17,6 +17,7 @@ use App\Http\Controllers\Games\Trivia\Game\TriviaGamesController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPauseController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPowerUpController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaPracticeController;
+use App\Http\Controllers\Games\Trivia\Game\TriviaPvpController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaQuestionReportController;
 use App\Http\Controllers\Games\Trivia\Game\TriviaStartController;
 use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionController;
@@ -92,6 +93,12 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     Route::post('/practice/start', [TriviaPracticeController::class, 'start'])->middleware('throttle:trivia-daily')->name('practice.start');
     Route::post('/practice/begin', [TriviaPracticeController::class, 'begin'])->middleware('throttle:trivia-daily')->name('practice.begin');
     Route::post('/practice/answer', [TriviaPracticeController::class, 'answer'])->middleware('throttle:trivia-daily')->name('practice.answer');
+
+    // Partida rápida PvP: el jugador elige entrada y mesa (contrincantes); el pozo es entrada × jugadores menos la comisión.
+    Route::get('/pvp', [TriviaPvpController::class, 'show'])->name('pvp');
+    Route::get('/pvp/status', [TriviaPvpController::class, 'status'])->middleware('throttle:trivia-pvp')->name('pvp.status');
+    Route::post('/pvp/queue', [TriviaPvpController::class, 'queue'])->middleware('throttle:trivia-pvp')->name('pvp.queue');
+    Route::delete('/pvp/queue', [TriviaPvpController::class, 'cancel'])->middleware('throttle:trivia-pvp')->name('pvp.cancel');
 
     // Reportar una pregunta jugada (respuesta incorrecta, confusa, desactualizada…).
     Route::post('/game/{gameId}/report-question', [TriviaQuestionReportController::class, 'store'])->middleware('throttle:trivia-report')->name('game.report-question');

@@ -82,6 +82,8 @@ schedule_dynamic('permissions:expire-specific-grants', fn (Event $e) => $e->ever
 schedule_dynamic('permissions:notify-expiring-specific-grants', fn (Event $e) => $e->dailyAt('08:00'));
 schedule_dynamic('suspensions:expire-temporary', fn (Event $e) => $e->everyFiveMinutes());
 schedule_dynamic('trivia:cancel-stale-rooms', fn (Event $e) => $e->everyFiveMinutes());
+// Trivia PvP: vence búsquedas, arma mesas pendientes (red de seguridad del job de emparejamiento) y limpia tickets.
+schedule_dynamic('trivia:pvp-sweep', fn (Event $e) => $e->everyMinute());
 schedule_dynamic('kyc:notify-pending', fn (Event $e) => $e->dailyAt('08:00'));
 schedule_dynamic('kyc:prune', fn (Event $e) => $e->dailyAt('03:30'));
 schedule_dynamic('notifications:rollup-stats', fn (Event $e) => $e->dailyAt('00:10'));
