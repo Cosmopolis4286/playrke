@@ -49,3 +49,10 @@ El registro de preguntas enviadas/cerradas es *best-effort*: un fallo se deja en
 - **Gasto de Trivia:** suma `trivia_participants.paid_amount_usd` (lo pagado convertido a USD con la tasa del momento; antes la columna no se llenaba, así que las inscripciones anteriores cuentan 0) de inscripciones vigentes: no abandonadas, no reembolsadas ni de salas canceladas. Salir del lobby devuelve la entrada y libera el gasto. No incluye el bono por separado: cuenta lo pagado.
 - **Métrica:** cada inscripción frenada queda en `trivia_blocked_joins` (motivo, periodo, importe en USD). El reporte muestra solo conteos (jugadores con límites, autoexcluidos ahora, frenadas, % sobre los intentos de pago, por motivo y periodo, importe no gastado); nunca los montos de límite de un jugador concreto.
 - **Jugador:** `/trivia/responsible-gaming` (mismas pantalla y acciones que `/bingo/responsible-gaming`, con el desglose de gasto Bingo/Trivia) y un aviso en la sala de espera de las salas de pago.
+
+## Partida rápida PvP
+
+- **Endpoint:** `GET /trivia/metrics/pvp?from=&to=` (permiso `games.trivia.stats.view`), bloque «Partida rápida PvP» en `/trivia/metrics`. Servicio `TriviaPvpMetricsService`.
+- **Búsquedas:** buscando ahora, tickets por estado (emparejados, vencidos, cancelados, fallidos), % de búsquedas que terminan en partida (`matched / (matched + vencidos + cancelados + fallidos)`), espera media y p90 hasta emparejarse, y motivos de fallo (saldo, límite, sin billetera, no pudo empezar).
+- **Mesas y dinero:** mesas y jugadores por tamaño; por moneda, lo cobrado, lo pagado en premios y la diferencia (la comisión de la casa), solo de salas PvP cerradas en el rango.
+- **Abuso:** banderas anti-trampa de partidas PvP agrupadas por señal (conteo de banderas y de jugadores). Solo agregados: nunca identidades.

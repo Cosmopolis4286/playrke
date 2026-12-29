@@ -12,8 +12,10 @@ use App\Domains\Games\Trivia\Services\TriviaPvpMatcher;
 use App\Domains\Games\Trivia\Services\TriviaPvpOptions;
 use App\Domains\Games\Trivia\Services\TriviaPvpQueue;
 use App\Domains\Wallet\Models\Wallet;
+use App\Models\BaseModel;
 use App\Models\Currency;
 use App\Models\MovementType;
+use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\MovementTypeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -153,6 +155,56 @@ class TriviaPvpTest extends TestCase
 
         config(['trivia.pvp.enabled' => false]);
         $this->assertSame('disabled', $queue->enqueue((string) $user->id, $cid, 5.0, 2, null, null)['code']);
+    }
+
+    public function test_the_http_flow_searches_reports_status_and_cancels() : void
+    {
+        $role = Role::where('name', 'player')->where('guard_name', 'web')->first();
+        if (! $role) {
+            $role = new Role(['name' => 'player', 'guard_name' => 'web', 'prefix' => 'PLAYER', 'type' => 'web', 'status' => true]);
+            $role->id = (string) BaseModel::generateSnowflakeId();
+            $role->save();
+        }
+        $user = $this->player(100);
+        $user->assignRole('player');
+        $cid = (string) $this->usd->id;
+
+        $this->actingAs($user)->postJson('/trivia-game/pvp/queue', ['currency_id' => $cid, 'entry' => 7, 'size' => 2])
+            ->assertStatus(422)->assertJsonPath('code', 'invalid_option');
+
+        $this->actingAs($user)->postJson('/trivia-game/pvp/queue', ['currency_id' => $cid, 'entry' => 5, 'size' => 2])
+            ->assertOk()->assertJsonPath('status.status', 'searching')->assertJsonPath('status.size', 2);
+        Queue::assertPushed(\App\Jobs\Games\Trivia\TriviaPvpMatchJob::class);
+
+        $this->actingAs($user)->getJson('/trivia-game/pvp/status')->assertOk()->assertJsonPath('status.status', 'searching');
+        $this->actingAs($user)->deleteJson('/trivia-game/pvp/queue')->assertOk();
+        $this->actingAs($user)->getJson('/trivia-game/pvp/status')->assertOk()->assertJsonPath('status.status', 'cancelled');
+    }
+
+    public function test_the_metrics_report_fill_rate_wait_and_house_take_without_identities() : void
+    {
+        [$a, $b] = [$this->player(100), $this->player(100)];
+        $this->search($a);
+        $this->search($b);
+        app(TriviaPvpMatcher::class)->matchBucket((string) $this->usd->id, 5.0, 2);
+        $gameId = (string) $this->tickets()->first()->game_id;
+        foreach ([[$a, 1], [$b, 0]] as [$user, $correct]) {
+            TriviaScore::updateOrCreate(['game_id' => $gameId, 'player_id' => (string) $user->id], [
+                'final_score' => 100 + $correct * 800, 'correct_answers' => $correct, 'wrong_answers' => 1 - $correct,
+                'average_response_time_ms' => 2000, 'max_streak' => $correct, 'total_questions' => 1,
+            ]);
+        }
+        app(GameEngineService::class)->finishGame($gameId);
+        $this->search($this->player(100)); // uno que sigue buscando
+
+        $report = app(\App\Domains\Games\Trivia\Services\TriviaPvpMetricsService::class)->report(now()->subDay(), now()->addDay());
+
+        $this->assertSame(1, $report['searching_now']);
+        $this->assertSame(2, $report['tickets']['matched']);
+        $this->assertSame(100.0, $report['tickets']['fill_pct']);
+        $this->assertSame([['size' => 2, 'players' => 2, 'tables' => 1]], $report['by_size']);
+        $this->assertSame([['currency' => 'USD', 'tables' => 1, 'collected' => 10.0, 'paid_out' => 9.0, 'house' => 1.0]], $report['money']);
+        $this->assertStringNotContainsString((string) $a->id, json_encode($report));
     }
 
     public function test_the_preview_matches_the_example_five_times_ten_pays_forty_five() : void
