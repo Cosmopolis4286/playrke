@@ -23,8 +23,8 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::get('/', [StopPageController::class, 'index'])->name('index');
     Route::get('/play/{gameId}', [StopPageController::class, 'play'])->name('play');
 
-    // Crear sala: solo admin/superadmin, como en Trivia.
-    Route::post('/games', [StopGameController::class, 'store'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.store');
+    // Crear sala: admin/superadmin (públicas o privadas) y jugadores (solo privadas, con límites: ver StopHostingRules).
+    Route::post('/games', [StopGameController::class, 'store'])->middleware('throttle:stop-join')->name('games.store');
     // Práctica en solitario contra bots: cualquier jugador (no cuenta para el ranking).
     Route::post('/practice', [StopGameController::class, 'practice'])->middleware('throttle:stop-join')->name('practice');
     Route::post('/join', [StopGameController::class, 'join'])->middleware('throttle:stop-join')->name('games.join');
@@ -33,7 +33,7 @@ Route::prefix('stop')->name('stop.')->middleware('auth')->group(function() {
     Route::get('/games/{gameId}', [StopGameController::class, 'show'])->middleware('throttle:stop-state')->name('games.show');
     Route::post('/games/{gameId}/cancel', [StopGameController::class, 'cancel'])->name('games.cancel');
     Route::post('/games/{gameId}/leave', [StopGameController::class, 'leave'])->name('games.leave');
-    Route::post('/games/{gameId}/rematch', [StopGameController::class, 'rematch'])->middleware(['role:admin,superadmin', 'throttle:stop-join'])->name('games.rematch');
+    Route::post('/games/{gameId}/rematch', [StopGameController::class, 'rematch'])->middleware('throttle:stop-join')->name('games.rematch');
     Route::post('/games/{gameId}/rematch/join', [StopGameController::class, 'joinRematch'])->middleware('throttle:stop-join')->name('games.rematch.join');
     Route::post('/games/{gameId}/start', [StopGameController::class, 'start'])->name('games.start');
 

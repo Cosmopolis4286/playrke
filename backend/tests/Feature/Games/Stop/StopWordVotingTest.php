@@ -24,6 +24,7 @@ use Tests\TestCase;
 class StopWordVotingTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\MakesStopStaff;
 
     private User $author;
     private string $categoryId;
@@ -42,7 +43,7 @@ class StopWordVotingTest extends TestCase
         foreach (['Uno', 'Dos', 'Tres'] as $name) {
             StopCategory::create(['name' => $name, 'slug' => Str::slug($name) . '-' . Str::random(4)]);
         }
-        [$this->author, $this->voterA, $this->voterB] = [User::factory()->create(), User::factory()->create(), User::factory()->create()];
+        [$this->author, $this->voterA, $this->voterB] = [$this->stopStaff(), User::factory()->create(), User::factory()->create()];
         $this->playRoundWithUnknownWord();
     }
 

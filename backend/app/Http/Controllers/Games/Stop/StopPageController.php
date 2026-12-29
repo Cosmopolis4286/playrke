@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Games\Stop;
 
+use App\Domains\Games\Stop\Services\StopHostingRules;
 use App\Domains\Games\Stop\Services\StopInvitationService;
 use App\Domains\Games\Stop\Services\StopLobby;
 use App\Http\Controllers\Controller;
-use App\Services\Auth\RoleAuthorizationService;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -15,13 +15,16 @@ use Inertia\Response;
 /** Páginas de Stop: entrada (crear/unirse por código) y sala de juego. */
 final class StopPageController extends Controller
 {
-    public function index(RoleAuthorizationService $roles, StopLobby $lobby, StopInvitationService $invitations) : Response
+    public function index(StopHostingRules $hosting, StopLobby $lobby, StopInvitationService $invitations) : Response
     {
         $open = $lobby->openRooms(null, (string) Auth::id());
 
         return Inertia::render('Games/Stop/Index', [
             'uiLocale' => app()->getLocale(),
-            'canCreate' => $roles->hasAnyRole(Auth::user(), ['admin', 'superadmin']),
+            // canCreate: puede ver el formulario (jugadores: solo privadas). isStaff: además ve los enlaces de administración.
+            'canCreate' => $hosting->canHost(Auth::user()),
+            'isStaff' => $hosting->isStaff(Auth::user()),
+            'playerRoomMaxPlayers' => (int) config('stop.player_rooms.max_players'),
             'limits' => config('stop.rooms'),
             'locales' => array_values((array) config('stop.locales')),
             'rooms' => $open['rooms'],

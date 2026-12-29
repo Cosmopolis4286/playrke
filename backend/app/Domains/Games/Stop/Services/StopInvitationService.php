@@ -25,6 +25,7 @@ final class StopInvitationService
     public function __construct(
         private readonly StopGameService $games,
         private readonly NotificationService $notifications,
+        private readonly StopHostingRules $hosting,
     ) {
     }
 
@@ -87,6 +88,9 @@ final class StopInvitationService
         if (StopPlayer::query()->where(['game_id' => $game->id, 'user_id' => $invitee->id])->exists()) {
             throw StopException::alreadyInGame();
         }
+
+        // Un jugador anfitrión no reinvita a quien ya lo rechazó ni invita sin límite a desconocidos.
+        $this->hosting->assertCanInvite(User::query()->findOrFail($hostId), (string) $invitee->id);
 
         $invitation = DB::transaction(function() use ($game, $hostId, $invitee) : array {
             // Bloquea la partida para que dos invitaciones simultáneas no se salten el tope.

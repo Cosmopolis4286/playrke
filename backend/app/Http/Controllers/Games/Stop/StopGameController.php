@@ -12,6 +12,7 @@ use App\Domains\Games\Stop\Models\StopRoom;
 use App\Domains\Games\Stop\Services\StopGameRunner;
 use App\Domains\Games\Stop\Services\StopGameService;
 use App\Domains\Games\Stop\Services\StopHealth;
+use App\Domains\Games\Stop\Services\StopHostingRules;
 use App\Domains\Games\Stop\Services\StopLobby;
 use App\Domains\Games\Stop\Services\StopPracticeService;
 use App\Domains\Games\Stop\Services\StopRematchService;
@@ -35,6 +36,7 @@ final class StopGameController extends Controller
         private readonly StopRematchService $rematches,
         private readonly StopSpectating $spectating,
         private readonly StopPracticeService $practice,
+        private readonly StopHostingRules $hosting,
     ) {
     }
 
@@ -213,14 +215,12 @@ final class StopGameController extends Controller
             'locale' => ['nullable', 'string', Rule::in((array) config('stop.locales'))],
         ]);
 
-        $open = StopRoom::query()->where('host_id', Auth::id())->where('status', StopGameStatus::WAITING->value)->count();
-        if ($open >= (int) config('stop.max_open_rooms_per_host')) {
-            throw StopException::tooManyOpenRooms();
-        }
+        $user = $request->user();
+        $this->hosting->assertCanOpenRoom($user);
 
-        $room = StopRoom::create([
+        $room = StopRoom::create($this->hosting->constrain($user, [
             'code' => StopRoomCode::generate(),
-            'title' => $data['title'],
+            'title' => $this->hosting->title($user, $data['title']),
             'host_id' => Auth::id(),
             'locale' => $data['locale'] ?? config('stop.default_locale'),
             'visibility' => $data['visibility'] ?? 'public',
@@ -230,7 +230,7 @@ final class StopGameController extends Controller
             'round_seconds' => $data['round_seconds'] ?? $cfg['round_seconds']['default'],
             'grace_seconds' => $cfg['grace_seconds'],
             'hard_letters' => (bool) ($data['hard_letters'] ?? false),
-        ]);
+        ]));
         $game = $this->games->createGame($room);
         // El anfitrión entra en la misma petición: una sala nunca queda sin su anfitrión jugando.
         $this->games->join($game, (string) Auth::id());

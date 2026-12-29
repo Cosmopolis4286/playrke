@@ -22,6 +22,7 @@ use Tests\TestCase;
 class StopRematchTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\MakesStopStaff;
 
     private User $guest;
 
@@ -38,6 +39,7 @@ class StopRematchTest extends TestCase
         $this->withoutMiddleware(RoleMiddleware::class);
         Queue::fake();
         [$this->host, $this->guest, $this->left, $this->outsider] = User::factory()->count(4)->create()->all();
+        $this->stopStaff($this->host);
     }
 
     #[Test]
