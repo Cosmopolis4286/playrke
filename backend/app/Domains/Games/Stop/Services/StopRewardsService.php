@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domains\Games\Stop\Services;
 
 use App\Domains\Games\Stop\Models\StopPlayer;
+use App\Domains\Games\Stop\Models\StopPlayerStat;
 use App\Domains\Games\Stop\Models\StopRound;
 use App\Models\GameParticipation;
 use App\Models\User;
@@ -59,6 +60,13 @@ final class StopRewardsService
         $answered = DB::table('stop_answers')->whereIn('round_id', $rounds)->whereNull('deleted_at')->where('raw', '!=', '')
             ->groupBy('user_id')->selectRaw('user_id, COUNT(DISTINCT round_id) AS rounds')->pluck('rounds', 'user_id');
 
+        // Respuestas por jugador en toda la partida (para «partida perfecta»: todas escritas y todas válidas).
+        $perRound = DB::table('stop_answers')->whereIn('round_id', $rounds)->whereNull('deleted_at')
+            ->groupBy('user_id')->selectRaw("user_id, COUNT(*) AS total, SUM(CASE WHEN status = 'valid' THEN 1 ELSE 0 END) AS valid")->get()
+            ->mapWithKeys(fn ($r) => [(string) $r->user_id => ['total' => (int) $r->total, 'valid' => (int) $r->valid]])->all();
+        $categoriesPerRound = (int) StopRound::query()->whereIn('id', $rounds)->get(['category_ids'])->avg(fn ($r) => count($r->category_ids));
+        $expectedAnswers = count($rounds) * max(1, $categoriesPerRound);
+
         $already = GameParticipation::query()->where(['game' => GameParticipation::GAME_STOP, 'room_id' => $gameId])->pluck('user_id')->map(fn ($id) => (string) $id)->flip()->all();
         $levels = app(UserLevelService::class);
         $xpPlayed = $levels->calculateXpReward('game_played');
@@ -79,9 +87,17 @@ final class StopRewardsService
             }
 
             $won = (int) $player->position === 1;
+            $stat = StopPlayerStat::query()->find($id);
+            $mine = $perRound[$id] ?? ['total' => 0, 'valid' => 0];
+            $context = ['stop' => [
+                // Acumulados (las estadísticas ya incluyen esta partida: se guardan justo antes) y si esta partida fue perfecta.
+                'wins' => (int) ($stat->games_won ?? 0),
+                'stops' => (int) ($stat->stops_pressed ?? 0),
+                'perfect' => $mine['total'] > 0 && $mine['total'] === $mine['valid'] && $mine['total'] >= $expectedAnswers && count($rounds) >= 3,
+            ]];
 
             try {
-                $completion->reportParticipation(user: $user, game: GameParticipation::GAME_STOP, won: $won, xp: $won ? $xpWon : $xpPlayed, roomId: $gameId);
+                $completion->reportParticipation(user: $user, game: GameParticipation::GAME_STOP, won: $won, xp: $won ? $xpWon : $xpPlayed, roomId: $gameId, customContext: $context);
             } catch (Throwable $e) {
                 Log::warning('[Stop] error al dar XP/logros a un jugador', ['game_id' => $gameId, 'user_id' => $id, 'error' => $e->getMessage()]);
             }

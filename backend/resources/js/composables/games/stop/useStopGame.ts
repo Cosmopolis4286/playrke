@@ -34,6 +34,8 @@ export function useStopGame(gameId: string, t: StopT = stopText('es'), myUserId 
   const connected = ref(true)
   /** Sala de revancha abierta de esta partida terminada (la crea el anfitrión). */
   const rematchGameId = ref<string | null>(null)
+  /** XP y logros de esta partida, una vez terminada (null mientras no hay o no hubo recompensa). */
+  const rewards = ref<{ xp: number; won: boolean; achievements: string[] } | null>(null)
   /** Me expulsaron de esta sala: la pantalla lo dice y deja de consultar el estado (ya no participo). */
   const removed = ref(false)
 
@@ -50,6 +52,7 @@ export function useStopGame(gameId: string, t: StopT = stopText('es'), myUserId 
     viewer.value = s.viewer ?? 'player'
     status.value = s.game.status
     rematchGameId.value = s.game.rematch_game_id ?? null
+    rewards.value = s.my_rewards ?? null
     standings.value = s.standings
     round.value = s.round
     reveal.value = s.reveal
@@ -337,5 +340,5 @@ export function useStopGame(gameId: string, t: StopT = stopText('es'), myUserId 
     try { getEchoInstance().leave(channelName) } catch { /* ya cerrado */ }
   })
 
-  return { room, viewer, spectating, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, removed, kick, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
+  return { room, viewer, spectating, status, round, standings, reveal, answers, myVotes, vote, reported, reportAnswer, error, loading, stopping, countdown, remaining, nextIn, connected, writing, allFilled, stopReady, rematchGameId, rewards, removed, kick, startRematch, joinRematch, leaveRoom, leaveGame, setAnswer, flushPending, pressStop, start, refresh }
 }

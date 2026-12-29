@@ -238,6 +238,13 @@ class AchievementService
                 && $context['at'] instanceof Carbon
                 && (int) $context['at']->format('H') < 2,
 
+            // Logros propios de Stop: StopRewardsService informa en `stop` las victorias y STOPs acumulados y si la partida fue perfecta.
+            'stop_champion' => ($context['game'] ?? null) === GameParticipation::GAME_STOP && (int) ($context['stop']['wins'] ?? 0) >= 1,
+            'stop_king' => ($context['game'] ?? null) === GameParticipation::GAME_STOP && (int) ($context['stop']['wins'] ?? 0) >= 5,
+            'stop_legend' => ($context['game'] ?? null) === GameParticipation::GAME_STOP && (int) ($context['stop']['wins'] ?? 0) >= 25,
+            'stop_quick_finger' => ($context['game'] ?? null) === GameParticipation::GAME_STOP && (int) ($context['stop']['stops'] ?? 0) >= 10,
+            'stop_perfect_game' => ($context['game'] ?? null) === GameParticipation::GAME_STOP && ! empty($context['stop']['perfect']),
+
             default => false,
         };
     }

@@ -295,6 +295,16 @@ describe('useStopGame', () => {
     expect(api.show).not.toHaveBeenCalled() // ya no participo: no se consulta (daría 404)
   })
 
+  it('al terminar la partida guarda el XP y los logros que recibió; sin recompensa queda en null', async () => {
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'finished', current_round: 1 }, my_rewards: { xp: 100, won: true, achievements: ['Campeón de Stop'] } }) })
+    const g = await mountGame('u1')
+    expect(g.rewards.value).toEqual({ xp: 100, won: true, achievements: ['Campeón de Stop'] })
+
+    api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ game: { id: 'g1', status: 'finished', current_round: 1 }, my_rewards: null }) })
+    await g.refresh()
+    expect(g.rewards.value).toBeNull()
+  })
+
   it('reportar una respuesta la marca como reportada y el estado recupera las ya reportadas', async () => {
     api.show.mockResolvedValue({ ok: true, status: 200, data: snapshot({ my_reports: ['a1'] }) })
     api.reportAnswer.mockResolvedValue({ ok: true, status: 200, data: { success: true, hidden: false } })

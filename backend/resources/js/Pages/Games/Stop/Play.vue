@@ -223,6 +223,14 @@ function medal(position: number | null): string {
           <span>{{ medal(s.position) }} {{ s.name }}</span><strong>{{ t('play.pts', { n: s.total_score }) }}</strong>
         </li>
       </ol>
+      <div v-if="g.rewards.value" class="mt-4 rounded-xl bg-green-500/20 p-3 text-center" role="status">
+        <p class="text-lg font-black">
+          {{ t('play.xpEarned', { n: g.rewards.value.xp }) }}
+        </p>
+        <p v-for="a in g.rewards.value.achievements" :key="a" class="text-sm font-bold text-amber-200">
+          🏆 {{ t('play.achievement', { name: a }) }}
+        </p>
+      </div>
       <button v-if="g.rematchGameId.value && !iLeft && !g.spectating.value && !g.room.value?.practice" class="mt-4 w-full rounded-xl bg-green-500 p-3 text-lg font-black text-[#0b2a14]" @click="g.joinRematch">
         {{ t('play.joinRematch') }}
       </button>
