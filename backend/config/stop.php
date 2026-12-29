@@ -205,6 +205,20 @@ return [
         'cache_seconds' => (int) env('STOP_LEADERBOARD_CACHE_SECONDS', 60),
     ],
 
+    // XP, misiones diarias y logros al terminar una partida (GameCompletionService, el mismo punto que Bingo y Trivia).
+    // Mismas cantidades que los demás juegos (game_played / game_won). Contra el abuso (salas privadas con cuentas propias):
+    // la práctica no da nada, hacen falta 2+ jugadores que llegaron al final, el jugador debe haber participado de verdad
+    // y hay un tope diario de partidas con recompensa.
+    'rewards' => [
+        'enabled' => filter_var(env('STOP_REWARDS', true), FILTER_VALIDATE_BOOLEAN),
+        // Jugadores humanos que llegaron al final (no abandonaron) para que la partida dé recompensas.
+        'min_players' => (int) env('STOP_REWARDS_MIN_PLAYERS', 2),
+        // Rondas distintas en las que el jugador escribió algo: al menos esto y la mitad de las jugadas.
+        'min_rounds_answered' => (int) env('STOP_REWARDS_MIN_ROUNDS', 2),
+        // Partidas con recompensa por jugador y día (0 = sin tope).
+        'max_games_per_day' => (int) env('STOP_REWARDS_MAX_PER_DAY', 5),
+    ],
+
     // Retención (stop:prune, diario): salas terminadas o canceladas y palabras pendientes sin votos.
     'retention' => [
         'games_days' => (int) env('STOP_RETENTION_GAMES_DAYS', 90),
