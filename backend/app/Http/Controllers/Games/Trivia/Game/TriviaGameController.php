@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Games\Trivia\Game;
 
 use App\Domains\Games\Trivia\Actions\JoinRoomAction;
 use App\Domains\Games\Trivia\Contracts\GameStateRepositoryInterface;
-use App\Domains\Games\Trivia\Services\RoomService;
 use App\Domains\Games\Trivia\Services\TriviaPlayerName;
 use App\Domains\Games\Trivia\Services\TriviaPrivateRoomAccess;
 use App\Domains\Games\Trivia\Services\TriviaRoomAccess;
@@ -12,7 +11,6 @@ use App\Exceptions\Domain\DomainException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -152,145 +150,13 @@ final class TriviaGameController extends Controller
      * Muestra todas las salas en espera/jugando, agrupadas por categoría.
      * GET /trivia/lobby
      */
-    public function lobby(Request $request) : Response
+    public function lobby(Request $request, \App\Domains\Games\Trivia\Services\TriviaLobbyPresenter $presenter) : Response
     {
-        $pgsql = DB::connection('pgsql_trivia');
-
-        $search = $request->get('search', '');
-        $category = $request->get('category', '');
-
-        // ── Salas activas ─────────────────────────────────────────────────────
-        // Las salas privadas solo las ve quien las creó o ya está inscrito; al
-        // resto no se les muestra ni aparecen al buscar por código o categoría.
-        $userId = (string) Auth::id();
-        $visibleToUser = function($q) use ($userId) : void {
-            $q->where('visibility', 'public')
-                ->orWhere('host_id', $userId)
-                ->orWhereIn('id', function($sub) use ($userId) : void {
-                    $sub->select('room_id')
-                        ->from('trivia_participants')
-                        ->where('user_id', $userId)
-                        ->whereNull('deleted_at')
-                        ->where('status', '!=', 'abandoned');
-                });
-        };
-
-        $query = $pgsql->table('trivia_rooms')
-            ->whereNull('deleted_at')
-            ->whereIn('status', ['waiting', 'playing'])
-            ->where($visibleToUser)
-            ->orderByRaw("CASE WHEN status = 'waiting' THEN 0 ELSE 1 END")
-            ->orderBy('created_at', 'desc');
-
-        if ($search !== '') {
-            $query->where(function($q) use ($search) {
-                $q->where('title', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search))
-                    ->orWhere('code', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search))
-                    ->orWhere('category', 'ilike', \App\Support\Search\SearchTerm::contains((string) $search));
-            });
-        }
-
-        if ($category !== '') {
-            $query->where('category', $category);
-        }
-
-        // Tope de salas por consulta: el lobby no se pagina y una lista enorme solo encarece la página y el cliente.
-        $rooms = $query->limit(200)->select(
-            'id',
-            'code',
-            'title',
-            'description',
-            'category',
-            'status',
-            'visibility',
-            'game_mode_id',
-            'max_players',
-            'question_count',
-            'time_per_question',
-            'created_at',
-            'entry_fee',
-            'entry_currency_id',
-            'prize_amount',
-            'prize_type',
-            'prize_currency_id',
-        )->get();
-
-        // ── Contar participantes reales desde trivia_participants ─────────────
-        // current_players en trivia_rooms es denormalizado y puede estar desactualizado.
-        // La fuente de verdad es trivia_participants (igual que waitingRoom).
-        $roomIds = $rooms->pluck('id')->all();
-        $participantCounts = [];
-        if (! empty($roomIds)) {
-            $participantCounts = $pgsql->table('trivia_participants')
-                ->whereIn('room_id', $roomIds)
-                ->whereNull('deleted_at')
-                ->whereNotIn('status', ['abandoned'])
-                ->selectRaw('room_id, COUNT(*) as cnt')
-                ->groupBy('room_id')
-                ->pluck('cnt', 'room_id')
-                ->all();
-        }
-
-        // ── Resolver símbolos de moneda (cacheados 5 min, ver Currency::symbolsByIds) ──
-        $currencyIds = collect($rooms)
-            ->flatMap(fn ($r) => array_filter([$r->entry_currency_id, $r->prize_currency_id]))
-            ->unique()
-            ->values()
-            ->all();
-
-        $currencySymbols = \App\Models\Currency::symbolsByIds($currencyIds);
-
-        // El frontend (Lobby.vue) espera 'game_mode' como código legible en
-        // minúsculas ('free_for_all'|'teams'|'duel'), no el game_mode_id crudo
-        // — se resuelve vía el catálogo (MySQL, cross-conexión con trivia_rooms
-        // en Postgres, igual patrón que TriviaRoom::gameModeCode()).
-        // El catálogo de modos casi no cambia: se recuerda unos minutos en vez de consultarlo en cada visita al lobby.
-        $gameModeIds = collect($rooms)->pluck('game_mode_id')->filter()->unique()->values()->all();
-        $gameModeCodes = empty($gameModeIds)
-            ? []
-            : array_intersect_key(
-                Cache::remember('trivia:game-mode-codes', 300, fn () => \App\Models\Games\Common\GameMode\GameMode::query()
-                    ->pluck('code', 'id')->map(fn ($code) => strtolower($code))->all()),
-                array_flip(array_map('strval', $gameModeIds)),
-            );
-
-        $rooms = $rooms->map(function($room) use ($currencySymbols, $participantCounts, $gameModeCodes) {
-            return array_merge((array) $room, [
-                'current_players' => (int) ($participantCounts[$room->id] ?? 0),
-                'entry_currency_symbol' => $room->entry_currency_id
-                    ? ($currencySymbols[$room->entry_currency_id] ?? null)
-                    : null,
-                'prize_currency_symbol' => $room->prize_currency_id
-                    ? ($currencySymbols[$room->prize_currency_id] ?? null)
-                    : null,
-                'game_mode' => $gameModeCodes[$room->game_mode_id] ?? 'free_for_all',
-            ]);
-        });
-
-        // ── Categorías disponibles para filtro ────────────────────────────────
-        $categories = $pgsql->table('trivia_rooms')
-            ->whereNull('deleted_at')
-            ->whereIn('status', ['waiting', 'playing'])
-            ->where($visibleToUser)
-            ->whereNotNull('category')
-            ->distinct()
-            ->orderBy('category')
-            ->pluck('category')
-            ->all();
-
-        // ── Stats rápidas ─────────────────────────────────────────────────────
-        // Un solo recorrido con conteos condicionales (antes eran tres consultas iguales).
-        $counts = $pgsql->table('trivia_rooms')->whereNull('deleted_at')->whereIn('status', ['waiting', 'playing'])->where($visibleToUser)
-            ->selectRaw("COUNT(*) FILTER (WHERE status = 'waiting') AS waiting, COUNT(*) FILTER (WHERE status = 'playing') AS playing, COUNT(*) AS total")
-            ->first();
-        $stats = ['waiting' => (int) ($counts->waiting ?? 0), 'playing' => (int) ($counts->playing ?? 0), 'total' => (int) ($counts->total ?? 0)];
-
-        return Inertia::render('Games/Trivia/Lobby', [
-            'rooms' => $rooms,
-            'categories' => $categories,
-            'stats' => $stats,
-            'filters' => compact('search', 'category'),
-        ]);
+        return Inertia::render('Games/Trivia/Lobby', $presenter->present(
+            (string) Auth::id(),
+            (string) $request->get('search', ''),
+            (string) $request->get('category', ''),
+        ));
     }
 
     /**
@@ -664,226 +530,13 @@ final class TriviaGameController extends Controller
      * Sala de espera de una sala específica (WaitingRoom).
      * Ruta: GET /trivia/room/{code}/lobby
      */
-    public function waitingRoom(string $code) : Response|\Illuminate\Http\RedirectResponse
+    public function waitingRoom(string $code, \App\Domains\Games\Trivia\Services\TriviaWaitingRoomPresenter $presenter) : Response|\Illuminate\Http\RedirectResponse
     {
-        $roomService = app(RoomService::class);
-        $user = Auth::user();
+        $result = $presenter->present($code, Auth::user());
 
-        $room = \App\Domains\Games\Trivia\Models\TriviaRoom::with('teams')
-            ->where('code', $code)
-            ->whereIn('status', ['waiting', 'playing'])
-            ->firstOrFail();
-
-        $roomId = (string) $room->id;
-        $roomDto = $roomService->getRoom($roomId);
-
-        // ── Jugadores desde trivia_participants (fuente de verdad — no Redis) ──
-        $participants = DB::connection('pgsql_trivia')
-            ->table('trivia_participants')
-            ->where('room_id', $roomId)
-            ->whereNull('deleted_at')
-            ->whereNotIn('status', ['abandoned'])
-            ->orderBy('registered_at')
-            ->select('user_id', 'team_id', 'status', 'registered_at')
-            ->get();
-
-        $userIds = $participants->pluck('user_id')->all();
-        $names = $userIds
-            ? DB::table('users')
-                ->whereIn('id', $userIds)
-                ->select('id', DB::raw(TriviaPlayerName::sql() . ' as display_name'))
-                ->get()->pluck('display_name', 'id')->all()
-            : [];
-
-        $initialPlayers = $participants->map(fn ($p) => [
-            'id' => $p->user_id,
-            'name' => $names[$p->user_id] ?? 'Jugador',
-            'roomCode' => $roomDto->code,
-            'joinedAt' => $p->registered_at
-                ? \Carbon\Carbon::parse($p->registered_at)->toISOString()
-                : null,
-            'teamId' => $p->team_id,
-        ])->values()->all();
-
-        // ── Detectar si el usuario ya está inscrito ───────────────────────────
-        $alreadyJoined = collect($initialPlayers)
-            ->contains('id', (string) $user->id);
-
-        // Llegó tarde (o recargó) con la partida ya empezada: directo al juego.
-        if ($alreadyJoined && $room->status === 'playing' && ($gameId = $this->activeGameId($roomId))) {
-            return redirect('/trivia/play/' . $gameId);
-        }
-
-        // ── Resolver monedas de entrada y wallets del usuario ────────────────
-        // fee_by_currency = { currency_id => amount, ... } (multidivisa)
-        // Fallback: entry_currency_id / entry_fee (legado, una sola moneda)
-        $entryCurrencySymbol = null;
-        $userWallet = null;
-        $displayEntryFee = $room->entry_fee ? (float) $room->entry_fee : null;
-        $feeByCurrency = $room->fee_by_currency; // array|null (cast en el modelo)
-
-        // Recopilar todos los currency_ids relevantes para la sala
-        $feeCurrencyIds = [];
-        if (! empty($feeByCurrency) && is_array($feeByCurrency)) {
-            $feeCurrencyIds = array_keys($feeByCurrency);
-        } elseif ($room->entry_currency_id) {
-            $feeCurrencyIds = [(string) $room->entry_currency_id];
-        }
-
-        // Cargar símbolos de moneda (cacheados 5 min, ver Currency::symbolsByIds)
-        // y wallets del usuario en una sola pasada.
-        $currencySymbols = [];
-        $walletsByCurrency = [];
-        if (! empty($feeCurrencyIds)) {
-            $feeCurrencyIds = array_map('strval', $feeCurrencyIds);
-
-            $currencySymbols = \App\Models\Currency::symbolsByIds($feeCurrencyIds);
-
-            $userWallets = $user->wallets()
-                ->whereIn('currency_id', $feeCurrencyIds)
-                ->with('currency')
-                ->get();
-
-            foreach ($userWallets as $w) {
-                $walletsByCurrency[(string) $w->currency_id] = $w;
-            }
-        }
-
-        // Construir entryCurrencySymbol (primera moneda o la única)
-        if (! empty($feeCurrencyIds)) {
-            $firstId = $feeCurrencyIds[0];
-            $entryCurrencySymbol = $currencySymbols[$firstId]
-                ?? $walletsByCurrency[$firstId]?->currency?->symbol
-                ?? null;
-        }
-
-        // Construir userWallet: para multidivisa se expone la primera wallet
-        // que el usuario tiene; el frontend mostrará todas cuando haya varias.
-        if (! empty($feeCurrencyIds)) {
-            // Intentar encontrar cualquier wallet del usuario para estas monedas
-            $matchedWallet = null;
-            $matchedCurrency = null;
-            foreach ($feeCurrencyIds as $cid) {
-                if (isset($walletsByCurrency[$cid])) {
-                    $matchedWallet = $walletsByCurrency[$cid];
-                    $matchedCurrency = $cid;
-
-                    break;
-                }
-            }
-
-            $entryCurrencySymbol = $currencySymbols[$feeCurrencyIds[0]] ?? $entryCurrencySymbol;
-
-            $userWallet = [
-                'balance' => $matchedWallet ? (float) $matchedWallet->balance : 0.0,
-                'symbol' => $matchedWallet?->currency?->symbol
-                                ?? $currencySymbols[$matchedCurrency ?? $feeCurrencyIds[0]]
-                                ?? '',
-                'currencyId' => $matchedCurrency ?? $feeCurrencyIds[0],
-                'found' => $matchedWallet !== null,
-                // Wallets por moneda para que el frontend muestre el balance correcto
-                // cuando la sala acepta múltiples monedas.
-                'byCurrency' => collect($feeCurrencyIds)->mapWithKeys(function($cid) use ($walletsByCurrency, $currencySymbols, $feeByCurrency, $room) {
-                    $w = $walletsByCurrency[$cid] ?? null;
-                    $sym = $w?->currency?->symbol ?? $currencySymbols[$cid] ?? '';
-                    $fee = $feeByCurrency ? (float) ($feeByCurrency[$cid] ?? 0) : (float) ($room->entry_fee ?? 0);
-
-                    return [$cid => [
-                        'balance' => $w ? (float) $w->balance : 0.0,
-                        'symbol' => $sym,
-                        'fee' => $fee,
-                        'found' => $w !== null,
-                    ]];
-                })->all(),
-            ];
-        } else {
-            // Sala sin moneda específica configurada: si tiene un costo base
-            // (entry_fee / entry_fee_usd), se muestra convertido a la moneda
-            // de la wallet activa del jugador (igual que en Bingo).
-            $baseFeeUsd = (float) ($room->entry_fee_usd ?: $room->entry_fee ?? 0);
-
-            if ($baseFeeUsd > 0) {
-                $wallet = $user->wallets()
-                    ->where('status', 'ACTIVE')
-                    ->with('currency')
-                    ->orderByDesc('balance')
-                    ->first();
-
-                if ($wallet) {
-                    $exchangeRate = (float) \App\Models\ExchangeRate::where('currency_id', (string) $wallet->currency_id)
-                        ->where('status', 'ACTIVE')
-                        ->orderByDesc('created_at')
-                        ->value('amount') ?: 1.0;
-
-                    $convertedFee = round($baseFeeUsd * $exchangeRate, 2);
-
-                    $entryCurrencySymbol = $wallet->currency?->symbol ?? '';
-                    $displayEntryFee = $convertedFee;
-
-                    $userWallet = [
-                        'balance' => (float) $wallet->balance,
-                        'symbol' => $wallet->currency?->symbol ?? '',
-                        'currencyId' => (string) $wallet->currency_id,
-                        'found' => true,
-                    ];
-                } else {
-                    $userWallet = [
-                        'balance' => 0.0,
-                        'symbol' => '',
-                        'currencyId' => null,
-                        'found' => false,
-                    ];
-                }
-            }
-        }
-
-        // ── Preparar datos de equipos si aplica ────────────────────────────────
-        $teams = null;
-        if ($room->usesTeams() && $room->teams) {
-            $teams = $room->teams->map(fn ($t) => [
-                'id' => $t->id,
-                'name' => $t->name,
-                'color' => $t->color,
-                'icon' => $t->icon,
-                'maxPlayers' => $t->max_players,
-                'currentPlayers' => $t->current_players,
-            ])->toArray();
-        }
-
-        return Inertia::render('Games/Trivia/WaitingRoom', [
-            'room' => [
-                'id' => (string) $roomDto->roomId,
-                'code' => $room->code,
-                'visibility' => $room->visibility ?? 'public',
-                'title' => $roomDto->title,
-                'description' => $room->description,
-                'category' => $room->category ?? null,
-                'hostId' => $roomDto->hostId,
-                'status' => $roomDto->status,
-                'maxPlayers' => $roomDto->maxPlayers,
-                // Jugadores necesarios para iniciar (sin contar al anfitrión); 1 si no hay mínimo especial.
-                'minPlayers' => app(\App\Domains\Games\Trivia\Services\TriviaRoomRules::class)->minPlayers($room),
-                'currentPlayers' => count($initialPlayers),
-                'questionCount' => $room->question_count,
-                'timePerQuestion' => $room->time_per_question,
-                'entryFee' => $displayEntryFee,
-                'entryCurrencyId' => $room->entry_currency_id,
-                'entryCurrencySymbol' => $entryCurrencySymbol,
-                'feeByCurrency' => $room->fee_by_currency ?: null,
-                'prizeAmount' => $room->prize_amount ? (float) $room->prize_amount : null,
-                'prizeCurrencyId' => $room->prize_currency_id,
-                'prizeType' => $room->prize_type,
-                'scheduledAt' => $room->scheduled_at?->toISOString(),
-                'createdAt' => $room->created_at->toISOString(),
-                'updatedAt' => $room->updated_at->toISOString(),
-            ],
-            'teams' => $teams,
-            'gameMode' => strtolower($room->gameModeCode() ?? 'free_for_all'),
-            'initialPlayers' => $initialPlayers,
-            'alreadyJoined' => $alreadyJoined,
-            'currentUserId' => (string) $user->id,
-            'userWallet' => $userWallet,
-        ]);
+        return isset($result['redirect'])
+            ? redirect($result['redirect'])
+            : Inertia::render('Games/Trivia/WaitingRoom', $result['props']);
     }
 
     /** Partida en curso de la sala, si la hay. */
