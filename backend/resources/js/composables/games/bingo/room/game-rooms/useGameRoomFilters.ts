@@ -14,6 +14,7 @@ export function useGameRoomFilters(
 ) {
   const filters = ref<GameRoomFilters>({ dateFrom: null, dateTo: null, variant: null })
   const loading = ref(false)
+  const error = ref<string | null>(null)
   const page = ref(1)
 
   const isFiltered = computed(() =>
@@ -29,6 +30,7 @@ export function useGameRoomFilters(
   async function fetchPage(): Promise<void> {
     const token = ++requestToken
     loading.value = true
+    error.value = null
     try {
       const { data } = await backendClient.get<{ rooms: BingoGameRoom[]; pagination: Pagination; kpis: GameRoomKpisPayload }>(
         '/bingo/game-rooms/filter-data',
@@ -44,6 +46,10 @@ export function useGameRoomFilters(
       )
       if (token !== requestToken) return
       onResult(data.rooms, data.pagination, data.kpis)
+    } catch {
+      if (token === requestToken) {
+        error.value = 'No pudimos cargar las salas. Comprueba tu conexión e inténtalo de nuevo.'
+      }
     } finally {
       if (token === requestToken) loading.value = false
     }
@@ -56,6 +62,11 @@ export function useGameRoomFilters(
   }
 
   function resetFilters(): void {
+    // Invalida cualquier petición en curso para que no reemplace la lista inicial
+    // después de que el usuario haya restablecido los filtros.
+    requestToken++
+    loading.value = false
+    error.value = null
     filters.value = { dateFrom: null, dateTo: null, variant: null }
     page.value = 1
   }
@@ -68,6 +79,7 @@ export function useGameRoomFilters(
   return {
     filters,
     loading,
+    error,
     isFiltered,
     page,
     applyFilters,
