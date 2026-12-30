@@ -115,7 +115,7 @@ function handleClick(event: MouseEvent) {
 </script>
 
 <template>
-  <div
+  <article
     class="rc"
     :class="{
       'rc--active': isAvailable,
@@ -123,11 +123,17 @@ function handleClick(event: MouseEvent) {
       'rc--off':    !isAvailable && !isInProgress,
     }"
     :style="{ '--d': animDelay }"
-    :tabindex="!isAvailable && !isInProgress ? -1 : undefined"
-    @click="handleClick"
   >
     <div class="rc__glow" />
     <div class="rc__shimmer" />
+
+    <button
+      type="button"
+      class="rc__select-overlay"
+      :disabled="!isAvailable && !isInProgress"
+      :aria-label="`Ver detalles de la sala ${room.uuid_code || room.id}`"
+      @click="handleClick"
+    />
 
     <div class="rc__inner">
 
@@ -227,7 +233,7 @@ function handleClick(event: MouseEvent) {
       :style="{ left: ripple.x + 'px', top: ripple.y + 'px' }"
       @animationend="ripple = null"
     />
-  </div>
+  </article>
 </template>
 
 <style scoped>
@@ -334,9 +340,22 @@ function handleClick(event: MouseEvent) {
 @keyframes shimmer { to { transform: translateX(110%); } }
 
 /* inner */
+.rc__select-overlay {
+  position: absolute; inset: 0; z-index: 2;
+  display: block; width: 100%; height: 100%;
+  padding: 0; border: 0; border-radius: inherit;
+  background: transparent; cursor: pointer;
+}
+.rc__select-overlay:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.rc__select-overlay:disabled { cursor: default; }
+
 .rc__inner {
-  position: relative; z-index: 2;
+  position: relative; z-index: 3;
   display: flex; flex-direction: column; align-items: stretch;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .rc__inner { animation: none; }
