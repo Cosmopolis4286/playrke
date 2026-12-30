@@ -36,7 +36,7 @@ final class TriviaLobbyPresenter
             'categories' => $this->categories($pgsql, $visibleToUser),
             'stats' => $this->stats($pgsql, $visibleToUser),
             'filters' => compact('search', 'category'),
-            'pvpEnabled' => (bool) config('trivia.pvp.enabled', false),
+            'pvpEnabled' => app(TriviaPvpOptions::class)->enabled(),
         ];
     }
 
