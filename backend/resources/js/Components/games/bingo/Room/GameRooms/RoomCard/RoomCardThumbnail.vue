@@ -189,6 +189,7 @@ function openTopBuyers(): void {
    ámbar de privacidad. Ligeramente más grande que el candado: es un botón
    real (clickeable), no solo un indicador informativo. */
 .rc__rank-icon {
+  position: relative; z-index: 4; pointer-events: auto;
   display: inline-flex; align-items: center; justify-content: center;
   width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
   background: rgba(42,32,6,.75); border: 1px solid rgba(255,215,90,.4);
