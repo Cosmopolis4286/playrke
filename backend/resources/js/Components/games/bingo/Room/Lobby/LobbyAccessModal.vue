@@ -91,6 +91,8 @@ function submit() {
   position: fixed; inset: 0; z-index: 9500;
   background: rgba(2,5,16,.86); backdrop-filter: blur(6px);
   display: flex; align-items: center; justify-content: center; padding: 20px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow-y: auto;
 }
 .lby-modal {
   position: relative; width: 100%; max-width: 380px;
@@ -98,6 +100,7 @@ function submit() {
   border: 1px solid rgba(255,255,255,.1); border-radius: 18px;
   box-shadow: 0 24px 60px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.04) inset;
   display: flex; flex-direction: column; overflow: hidden;
+  max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain;
 }
 .lby-modal__header {
   display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px;
