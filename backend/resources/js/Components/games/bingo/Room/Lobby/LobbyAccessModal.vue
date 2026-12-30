@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
 defineProps<{
   show: boolean
@@ -12,6 +12,16 @@ const emit = defineEmits<{ verify: [accessCode: string, password: string]; leave
 // La sala ya se conoce por su URL: basta la contraseña. El código solo se
 // pide en "Tengo un código" (listado de salas), donde la sala es desconocida.
 const password = ref('')
+const passwordInput = ref<HTMLInputElement | null>(null)
+
+watch(() => props.show, async (visible) => {
+  if (visible) {
+    await nextTick()
+    passwordInput.value?.focus()
+  } else {
+    password.value = ''
+  }
+})
 
 function submit() {
   if (!password.value) return
@@ -29,7 +39,7 @@ function submit() {
           <div class="lby-modal__header">
             <i class="fas fa-lock lby-modal__icon" />
             <div>
-              <h3 class="lby-modal__title">
+              <h3 id="lby-access-title" class="lby-modal__title">
                 Sala Privada
               </h3>
               <p class="lby-modal__sub">
@@ -46,7 +56,7 @@ function submit() {
               type="password"
               class="lby-access-modal__input"
               placeholder="Contraseña"
-              autocomplete="off"
+              autocomplete="current-password"\n              autocapitalize="none"\n              spellcheck="false"
               :disabled="loading"
             >
 
@@ -108,7 +118,7 @@ function submit() {
   margin: 8px 0 4px;
 }
 .lby-access-modal__input {
-  width: 100%; padding: 9px 12px; border-radius: 8px;
+  width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 8px;
   background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12);
   color: #e0eaff; font-size: 13px;
   transition: border-color .15s, background .15s;
@@ -127,20 +137,20 @@ function submit() {
   display: flex; gap: 10px; padding: 16px 18px 18px;
 }
 .lby-access-modal__leave {
-  flex: 1; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  flex: 1; min-height: 44px; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;
   background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); color: #7a96c8;
   cursor: pointer; transition: background .15s;
 }
 .lby-access-modal__leave:hover:not(:disabled) { background: rgba(255,255,255,.09); }
 .lby-access-modal__submit {
-  flex: 2; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  flex: 2; min-height: 44px; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;
   letter-spacing: .3px; cursor: pointer;
   background: linear-gradient(135deg, #2af598 0%, #009efd 100%); border: none; color: #06111f;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   transition: filter .15s, opacity .15s;
 }
 .lby-access-modal__submit:hover:not(:disabled) { filter: brightness(1.08); }
-.lby-access-modal__submit:disabled { opacity: .55; cursor: not-allowed; }
+.lby-access-modal__submit:disabled { opacity: .55; cursor: not-allowed; }\n.lby-access-modal__leave:focus-visible, .lby-access-modal__submit:focus-visible { outline: 2px solid #2af598; outline-offset: 3px; }\n@media (max-width: 380px) { .lby-modal__header { padding: 14px 14px 12px; } .lby-access-modal__body { padding: 12px 14px 4px; } .lby-access-modal__actions { padding: 12px 14px 14px; } }
 
 .lby-modal-enter-active, .lby-modal-leave-active { transition: opacity .2s, transform .25s cubic-bezier(.22,1,.36,1); }
 .lby-modal-enter-from, .lby-modal-leave-to { opacity: 0; }
