@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 
-defineProps<{
+const props = defineProps<{
   show: boolean
   loading: boolean
   error: string | null
