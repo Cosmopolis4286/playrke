@@ -44,13 +44,24 @@ describe('useGameRoomFilters', () => {
     expect(filters.error.value).toContain('No pudimos cargar las salas')
   })
 
-  it('restablecer filtros invalida la petición y limpia el error', () => {
-    const filters = useGameRoomFilters(vi.fn())
-    filters.error.value = 'Error anterior'
-    filters.loading.value = true
+  it('ignora una respuesta que llega después de restablecer los filtros', async () => {
+    const onResult = vi.fn()
+    let resolveRequest: ((value: { data: { rooms: never[]; pagination: { current_page: number; last_page: number }; kpis: object } }) => void) | undefined
+    get.mockImplementation(() => new Promise(resolve => { resolveRequest = resolve }))
 
+    const filters = useGameRoomFilters(onResult)
+    const pendingRequest = filters.applyFilters()
     filters.resetFilters()
+    resolveRequest?.({
+      data: {
+        rooms: [],
+        pagination: { current_page: 1, last_page: 1 },
+        kpis: {},
+      },
+    })
+    await pendingRequest
 
+    expect(onResult).not.toHaveBeenCalled()
     expect(filters.loading.value).toBe(false)
     expect(filters.error.value).toBeNull()
     expect(filters.filters.value).toEqual({ dateFrom: null, dateTo: null, variant: null })
