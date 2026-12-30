@@ -92,6 +92,7 @@
             :style="{ width: boxSize + 'px', height: boxSize + 'px' }"
             @mouseenter="showTooltip(number, $event)"
             @mouseleave="hideTooltip"
+            @click="toggleTooltip(number, $event)"
           >
             <span class="bb-cell__n">{{ number }}</span>
             <!-- badge solo en celdas llamadas que NO son la última -->
@@ -266,6 +267,18 @@ function showTooltip(number, event) {
 }
 function hideTooltip() {
   tooltipTimer = setTimeout(() => { tooltip.visible = false; }, 120);
+}
+
+// En pantallas táctiles no existe hover: un toque muestra el detalle del número;
+// volver a tocar la misma celda lo cierra.
+function toggleTooltip(number, event) {
+  if (!props.calledNumbers.includes(number)) return;
+  if (tooltip.visible && tooltip.number === number) {
+    clearTimeout(tooltipTimer);
+    tooltip.visible = false;
+    return;
+  }
+  showTooltip(number, event);
 }
 
 // ── Responsive layout ─────────────────────────────────────────────────────────
