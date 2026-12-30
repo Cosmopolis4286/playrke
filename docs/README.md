@@ -14,6 +14,7 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 ## Arquitectura y dominios
 
 - [Arquitectura general](architecture/OVERVIEW.md)
+- [Auditoría UX móvil de Bingo](audits/BINGO-MOBILE-UX-AUDIT.md)
 - [Mapa de rutas Laravel](architecture/ROUTES.md)
 - [Bingo](domains/BINGO.md)
 - [Trivia](domains/TRIVIA.md)
