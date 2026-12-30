@@ -68,6 +68,8 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
         class="grfb-icon-btn"
         :class="{ 'grfb-icon-btn--active': !!filters.dateFrom || showDatePicker }"
         title="Filtrar por fecha"
+        aria-label="Filtrar por fecha"
+        :aria-expanded="showDatePicker"
         @click="showDatePicker = !showDatePicker"
       >
         <i class="fas fa-calendar-day" />
@@ -85,7 +87,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
           Rango
         </button>
         <input v-if="showRange" v-model="filters.dateTo" type="date" class="grfb-date__input" :disabled="loading" />
-        <button type="button" class="grfb-apply" :disabled="loading || !filters.dateFrom" @click="applyDateFilter">
+        <button type="button" class="grfb-apply" aria-label="Aplicar filtro de fecha" :disabled="loading || !filters.dateFrom" @click="applyDateFilter">
           <i class="fas fa-check" />
         </button>
       </div>
@@ -95,6 +97,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
       <button
         type="button"
         class="grfb-pill"
+        :aria-pressed="filters.variant === null"
         :class="{ 'grfb-pill--active': filters.variant === null }"
         :disabled="loading"
         @click="setVariant(null)"
@@ -106,6 +109,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
         :key="code"
         type="button"
         class="grfb-pill"
+        :aria-pressed="filters.variant === code"
         :class="{ 'grfb-pill--active': filters.variant === code }"
         :disabled="loading"
         @click="setVariant(code)"
@@ -119,6 +123,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
       type="button"
       class="grfb-icon-btn"
       title="Restablecer filtros"
+      aria-label="Restablecer filtros"
       :disabled="loading"
       @click="handleReset"
     >
@@ -135,7 +140,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
 
 .grfb-icon-btn {
   position: relative;
-  width: 26px; height: 26px; border-radius: 8px;
+  width: 36px; min-width: 36px; height: 36px; border-radius: 8px;
   display: inline-flex; align-items: center; justify-content: center;
   background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1);
   color: #7a96c8; font-size: 10.5px; cursor: pointer;
@@ -179,7 +184,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
 }
 .grfb-date__toggle--active { background: rgba(42,245,152,.12); color: #2af598; border-color: rgba(42,245,152,.3); }
 .grfb-apply {
-  width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+  width: 36px; min-width: 36px; height: 36px; border-radius: 7px; flex-shrink: 0;
   background: linear-gradient(135deg, #2af598 0%, #009efd 100%); border: none;
   color: #06111f; cursor: pointer; font-size: 11px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -189,7 +194,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
 .grfb-apply:disabled { opacity: .5; cursor: not-allowed; }
 
 .grfb-pill {
-  padding: 4px 9px; border-radius: 16px; font-size: 9.5px; font-weight: 700;
+  min-height: 36px; padding: 6px 11px; border-radius: 18px; font-size: 10.5px; font-weight: 700;
   background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1);
   color: #7a96c8; cursor: pointer; white-space: nowrap; flex-shrink: 0;
   transition: background .15s, color .15s, border-color .15s;
@@ -197,7 +202,22 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
 .grfb-pill--active { background: rgba(123,79,255,.16); color: #c8b8ff; border-color: rgba(123,79,255,.4); }
 .grfb-pill:disabled { opacity: .5; cursor: not-allowed; }
 
+@media (max-width: 640px) {
+  .grfb-icon-btn,
+  .grfb-apply { width: 44px; min-width: 44px; height: 44px; }
+  .grfb-pill { min-height: 44px; padding: 8px 13px; font-size: 11px; }
+  .grfb-date__toggle { min-height: 40px; padding: 8px 10px; }
+  .grfb-date-popover { flex-wrap: wrap; justify-content: center; }
+  .grfb-date__input { min-height: 40px; }
+}
 @media (max-width: 380px) {
   .grfb-date__input { width: 108px; }
+}
+.grfb-icon-btn:focus-visible,
+.grfb-apply:focus-visible,
+.grfb-pill:focus-visible,
+.grfb-date__toggle:focus-visible {
+  outline: 2px solid #2af598;
+  outline-offset: 2px;
 }
 </style>
