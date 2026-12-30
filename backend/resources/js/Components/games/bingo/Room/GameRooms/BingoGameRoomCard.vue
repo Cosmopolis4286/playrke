@@ -123,6 +123,7 @@ function handleClick(event: MouseEvent) {
       'rc--off':    !isAvailable && !isInProgress,
     }"
     :style="{ '--d': animDelay }"
+    @click="handleClick"
   >
     <div class="rc__glow" />
     <div class="rc__shimmer" />
@@ -132,7 +133,6 @@ function handleClick(event: MouseEvent) {
       class="rc__select-overlay"
       :disabled="!isAvailable && !isInProgress"
       :aria-label="`Ver detalles de la sala ${room.uuid_code || room.id}`"
-      @click="handleClick"
     />
 
     <div class="rc__inner">
@@ -345,17 +345,17 @@ function handleClick(event: MouseEvent) {
   display: block; width: 100%; height: 100%;
   padding: 0; border: 0; border-radius: inherit;
   background: transparent; cursor: pointer;
+  pointer-events: none;
 }
-.rc__select-overlay:focus-visible {
+.rc:focus-within {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 .rc__select-overlay:disabled { cursor: default; }
 
 .rc__inner {
   position: relative; z-index: 3;
   display: flex; flex-direction: column; align-items: stretch;
-  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .rc__inner { animation: none; }
