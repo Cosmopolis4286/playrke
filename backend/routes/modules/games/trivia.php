@@ -25,6 +25,7 @@ use App\Http\Controllers\Games\Trivia\Question\TriviaQuestionReportReviewControl
 use App\Http\Controllers\Games\Trivia\Report\TriviaMetricsController;
 use App\Http\Controllers\Games\Trivia\Report\TriviaReportController;
 use App\Http\Controllers\Games\Trivia\Room\TriviaPrizeDisputeController;
+use App\Http\Controllers\Games\Trivia\Room\TriviaPvpAdminController;
 use App\Http\Controllers\Games\Trivia\Room\TriviaRoomAdminController;
 use Illuminate\Support\Facades\Route;
 
@@ -47,6 +48,13 @@ Route::prefix('trivia-rooms')->name('trivia-rooms-admin.')->middleware(['auth', 
     // Disputar/revertir un premio ya pagado (prize_status=claimed → disputed)
     Route::post('/{roomId}/participants/{participantId}/dispute', [TriviaPrizeDisputeController::class, 'store'])
         ->name('participants.dispute');
+});
+
+// Configuración de Trivia PvP (entradas, mesas, comisión y reparto): solo admin/superadmin. Mueve dinero: cada cambio queda auditado.
+Route::prefix('trivia-pvp-admin')->name('trivia-pvp-admin.')->middleware(['auth', 'role:admin,superadmin'])->group(function() {
+    Route::get('/', [TriviaPvpAdminController::class, 'show'])->name('show');
+    Route::put('/', [TriviaPvpAdminController::class, 'update'])->name('update');
+    Route::delete('/', [TriviaPvpAdminController::class, 'reset'])->name('reset');
 });
 
 // ====================================

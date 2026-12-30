@@ -183,6 +183,13 @@ class SidebarMenuService
                     'route' => 'trivia-rooms-admin.index',
                     'permission' => 'games.trivia.rooms.manage',
                 ],
+                // Configuración de las partidas rápidas PvP (entradas, mesas, comisión, reparto): solo admin/superadmin
+                'pvp_settings' => [
+                    'title' => 'Configurar PvP',
+                    'group' => 'Administración',
+                    'route' => 'trivia-pvp-admin.show',
+                    'permission' => 'games.trivia.rooms.manage',
+                ],
                 // Banco de preguntas: solo admin/superadmin
                 'questions' => [
                     'title' => 'Banco de Preguntas',

@@ -42,7 +42,7 @@ final class TriviaPvpMetricsService
             ->groupBy('signal_type')->selectRaw('signal_type, COUNT(*) as flags, COUNT(DISTINCT user_id) as users')->get();
 
         return [
-            'enabled' => (bool) config('trivia.pvp.enabled'),
+            'enabled' => app(TriviaPvpOptions::class)->enabled(),
             'range' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'searching_now' => (int) $pg->table('trivia_pvp_tickets')->where('status', 'searching')->where('expires_at', '>', now())->count(),
             'tickets' => [

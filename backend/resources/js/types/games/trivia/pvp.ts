@@ -46,3 +46,32 @@ export interface PvpPreview {
   net: number
   prizes: { rank: number, amount: number }[]
 }
+
+/** Parámetros de Trivia PvP que edita el administrador (pisan a la configuración del servidor). */
+export interface PvpSettings {
+  enabled: boolean
+  rake_percent: number
+  sizes: number[]
+  /** Entradas por moneda (ISO) en importe de esa moneda. */
+  entries: Record<string, number[]>
+  /** Reparto del pozo neto por tamaño de mesa, en % por puesto (suma 100). */
+  payouts: Record<string, number[]>
+  questions: number
+  seconds_per_question: number
+}
+
+export interface PvpSettingsChange {
+  at: string
+  user: string | null
+  before: Partial<PvpSettings>
+  after: Partial<PvpSettings>
+}
+
+export interface PvpSettingsProps {
+  settings: PvpSettings
+  defaults: PvpSettings
+  has_overrides: boolean
+  currencies: { iso: string, name: string, symbol: string }[]
+  history: PvpSettingsChange[]
+  max_rake_percent: number
+}

@@ -8,10 +8,14 @@ use App\Models\Currency;
 
 /**
  * Opciones de Trivia PvP (monedas con entradas, tamaños de mesa, comisión y reparto) y la vista previa del premio que ve
- * el jugador antes de buscar partida. Todo sale de `config('trivia.pvp')`; nada se guarda aquí.
+ * el jugador antes de buscar partida. Los valores vienen de `TriviaPvpSettings` (lo que guardó el administrador sobre `config('trivia.pvp')`); nada se guarda aquí.
  */
 final class TriviaPvpOptions
 {
+    public function __construct(private readonly TriviaPvpSettings $settings)
+    {
+    }
+
     /** ¿La combinación está permitida? (moneda, entrada y tamaño) */
     public function allows(string $currencyId, float $entry, int $size) : bool
     {
@@ -39,7 +43,7 @@ final class TriviaPvpOptions
      */
     public function currencies() : array
     {
-        $entries = (array) config('trivia.pvp.entries', []);
+        $entries = (array) $this->settings->all()['entries'];
         if ($entries === []) {
             return [];
         }
@@ -62,7 +66,7 @@ final class TriviaPvpOptions
 
     public function enabled() : bool
     {
-        return (bool) config('trivia.pvp.enabled');
+        return (bool) $this->settings->all()['enabled'];
     }
 
     /**
@@ -72,7 +76,7 @@ final class TriviaPvpOptions
      */
     public function payoutSplit(int $size) : array
     {
-        $raw = array_values(array_filter(array_map('floatval', (array) (config('trivia.pvp.payouts', [])[$size] ?? [100])), fn ($p) => $p > 0));
+        $raw = array_values(array_filter(array_map('floatval', (array) (((array) $this->settings->all()['payouts'])[(string) $size] ?? [100])), fn ($p) => $p > 0));
         $raw = array_slice($raw, 0, max(1, $size - 1));
         $sum = array_sum($raw);
 
@@ -112,15 +116,27 @@ final class TriviaPvpOptions
         ];
     }
 
+    /** Preguntas por partida. */
+    public function questions() : int
+    {
+        return max(1, (int) $this->settings->all()['questions']);
+    }
+
     public function rakePercent() : float
     {
-        return max(0.0, min(30.0, (float) config('trivia.pvp.rake_percent', 10)));
+        return max(0.0, min(30.0, (float) $this->settings->all()['rake_percent']));
+    }
+
+    /** Segundos por pregunta. */
+    public function secondsPerQuestion() : int
+    {
+        return max(5, (int) $this->settings->all()['seconds_per_question']);
     }
 
     /** @return array<int, int> */
     public function sizes() : array
     {
-        $sizes = array_values(array_unique(array_filter(array_map('intval', (array) config('trivia.pvp.sizes', [])), fn ($s) => $s >= 2 && $s <= 50)));
+        $sizes = array_values(array_unique(array_filter(array_map('intval', (array) $this->settings->all()['sizes']), fn ($s) => $s >= 2 && $s <= 50)));
         sort($sizes);
 
         return $sizes;
