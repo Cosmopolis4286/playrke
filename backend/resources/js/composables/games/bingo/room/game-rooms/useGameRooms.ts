@@ -154,7 +154,9 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
     // Filtros / paginación / KPIs
     filters: filtersApi.filters,
     filtersLoading: filtersApi.loading,
+    filtersError: filtersApi.error,
     isFiltered: filtersApi.isFiltered,
+    retryFilters: filtersApi.applyFilters,
     applyFilters: filtersApi.applyFilters,
     resetFilters: resetFiltersToInitial,
     goToFilterPage: filtersApi.goToPage,
