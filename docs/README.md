@@ -14,6 +14,7 @@ Toda la documentación propia del proyecto vive aquí. El [README raíz](../READ
 ## Arquitectura y dominios
 
 - [Arquitectura general](architecture/OVERVIEW.md)
+- [ADR-001: frontend oficial y estrategia móvil](architecture/ADR-001-FRONTEND-OFICIAL-Y-MOVIL.md)
 - [Mapa de rutas Laravel](architecture/ROUTES.md)
 - [Bingo](domains/BINGO.md)
 - [Trivia](domains/TRIVIA.md)
