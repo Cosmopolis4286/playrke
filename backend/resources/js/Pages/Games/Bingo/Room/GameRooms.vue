@@ -166,7 +166,7 @@ function closeTopBuyers() {
          N cards el resultado es siempre el conjunto centrado, sin depender
          de un conteo condicional frágil. Columnas de ancho fijo (220px) +
          auto-fit: el navegador decide cuántas caben, sin breakpoints manuales. -->
-    <div v-else class="game-rooms-page__grid-wrap mx-auto w-full max-w-[1180px] px-1">
+    <div v-if="filteredRooms.length" class="game-rooms-page__grid-wrap mx-auto w-full max-w-[1180px] px-1" :aria-busy="filtersLoading">
       <div class="grp-cards-grid">
         <div
           v-for="(room, index) in filteredRooms"
