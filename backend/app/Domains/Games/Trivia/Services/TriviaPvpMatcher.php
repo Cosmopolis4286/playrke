@@ -72,8 +72,8 @@ final class TriviaPvpMatcher
 
             $group = array_slice($tickets, 0, (int) $tickets[0]->size);
             $ids = array_map(fn ($t) => (string) $t->id, $group);
-            if ($db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'searching')->update(['status' => 'matching']) !== count($ids)) {
-                $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->whereNull('room_id')->update(['status' => 'searching']);
+            if ($db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'searching')->update(['status' => 'matching', 'claimed_at' => now()]) !== count($ids)) {
+                $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->whereNull('room_id')->update(['status' => 'searching', 'claimed_at' => null]);
 
                 return false;
             }
@@ -132,14 +132,14 @@ final class TriviaPvpMatcher
             }
 
             $ids = array_map(fn ($t) => (string) $t->id, $group);
-            $claimed = $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'searching')->update(['status' => 'matching']);
+            $claimed = $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'searching')->update(['status' => 'matching', 'claimed_at' => now()]);
 
             if ($claimed === count($ids)) {
                 return $group;
             }
 
             // Alguien canceló o venció entre la lectura y la reclamación: se devuelve lo reclamado y se reintenta.
-            $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->whereNull('room_id')->update(['status' => 'searching']);
+            $db->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->whereNull('room_id')->update(['status' => 'searching', 'claimed_at' => null]);
 
             return $this->claimGroup($currencyId, $entry, $size);
         }

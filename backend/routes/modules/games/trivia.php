@@ -120,14 +120,14 @@ Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verifi
     Route::post('/game/{gameId}/battle/ability', [TriviaBattleAbilityController::class, 'store'])->middleware('throttle:trivia-power-up')->name('game.battle.ability');
 
     // Pausar/reanudar partida manualmente (solo host o admin, ver TriviaRoomPolicy::start)
-    Route::post('/game/{gameId}/pause', [TriviaPauseController::class, 'pause'])->name('game.pause');
-    Route::post('/game/{gameId}/resume', [TriviaPauseController::class, 'resume'])->name('game.resume');
+    Route::post('/game/{gameId}/pause', [TriviaPauseController::class, 'pause'])->middleware('throttle:trivia-control')->name('game.pause');
+    Route::post('/game/{gameId}/resume', [TriviaPauseController::class, 'resume'])->middleware('throttle:trivia-control')->name('game.resume');
 });
 
 // Inicio manual: host jugador o administrador. La policy del controlador
 // decide si el usuario autenticado puede iniciar esa sala concreta.
 Route::prefix('trivia-game')->name('trivia-games.')->middleware(['auth', 'verified', 'role:player,admin,superadmin'])->group(function() {
-    Route::post('/room/{id}/start', TriviaStartController::class)->name('room.start');
+    Route::post('/room/{id}/start', TriviaStartController::class)->middleware('throttle:trivia-control')->name('room.start');
 });
 
 // ====================================
@@ -148,8 +148,8 @@ Route::prefix('trivia')->name('trivia.')->middleware(['auth', 'role:player,admin
     // accesibles también para quien solo juega Trivia.
     Route::get('/responsible-gaming', [ResponsibleGamingController::class, 'page'])->name('responsible-gaming');
     Route::get('/responsible-gaming/data', [ResponsibleGamingController::class, 'show'])->name('responsible-gaming.data');
-    Route::put('/responsible-gaming/limits', [ResponsibleGamingController::class, 'update'])->name('responsible-gaming.limits');
-    Route::post('/responsible-gaming/self-exclude', [ResponsibleGamingController::class, 'selfExclude'])->name('responsible-gaming.self-exclude');
+    Route::put('/responsible-gaming/limits', [ResponsibleGamingController::class, 'update'])->middleware('throttle:trivia-control')->name('responsible-gaming.limits');
+    Route::post('/responsible-gaming/self-exclude', [ResponsibleGamingController::class, 'selfExclude'])->middleware('throttle:trivia-control')->name('responsible-gaming.self-exclude');
 });
 
 // ── Todos los usuarios autenticados: alias de compatibilidad con el sidebar ────
