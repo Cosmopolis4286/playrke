@@ -137,8 +137,8 @@ final class TriviaPvpQueue
     {
         return $this->db()->table('trivia_pvp_tickets')
             ->where('status', 'matching')->whereNull('room_id')
-            ->where('created_at', '<', now()->subSeconds($olderThanSeconds))
-            ->update(['status' => 'searching']);
+            ->whereRaw('COALESCE(claimed_at, created_at) < ?', [now()->subSeconds($olderThanSeconds)])
+            ->update(['status' => 'searching', 'claimed_at' => null]);
     }
 
     /**

@@ -202,6 +202,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?? $request->ip());
         });
 
+        // Acciones de control de Trivia (pausar, reanudar, iniciar, límites de juego responsable): pocas y deliberadas.
+        RateLimiter::for('trivia-control', function(Request $request) {
+            return Limit::perMinute(30)->by($request->user()?->id ?? $request->ip());
+        });
+
         RateLimiter::for('trivia-report', function(Request $request) {
             return Limit::perMinute(10)->by($request->user()?->id ?? $request->ip());
         });

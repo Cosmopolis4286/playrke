@@ -116,6 +116,37 @@ final class TriviaPvpTableService
         return true;
     }
 
+    /**
+     * Rescata mesas que se quedaron a medias (el proceso murió después de cobrar o de crear la sala). Una sala que no llegó
+     * a empezar se cancela con reembolso y sus tickets fallan; una que sí empezó deja sus tickets como emparejados.
+     * Idempotente: el reembolso lo es. Devuelve cuántas mesas se resolvieron.
+     */
+    public function recoverStuck(int $olderThanSeconds = 180) : int
+    {
+        $rows = $this->db()->table('trivia_pvp_tickets')
+            ->where('status', 'matching')->whereNotNull('room_id')
+            ->whereRaw('COALESCE(claimed_at, created_at) < ?', [now()->subSeconds($olderThanSeconds)])
+            ->get(['id', 'room_id'])->groupBy('room_id');
+
+        foreach ($rows as $roomId => $tickets) {
+            $ids = $tickets->pluck('id')->map(fn ($id) => (string) $id)->all();
+            $room = TriviaRoom::query()->find((string) $roomId);
+            $gameId = $room ? $this->db()->table('trivia_games')->where('room_id', (string) $roomId)->orderByDesc('created_at')->value('id') : null;
+
+            if ($room && $gameId !== null && ! in_array($room->status, ['waiting', 'cancelling', 'cancelled'], true)) {
+                $this->db()->table('trivia_pvp_tickets')->whereIn('id', $ids)->update(['status' => 'matched', 'game_id' => (string) $gameId, 'matched_at' => now()]);
+
+                continue;
+            }
+
+            $this->abortTable((string) $roomId, 'mesa atascada');
+            $this->db()->table('trivia_pvp_tickets')->whereIn('id', $ids)->update(['status' => 'failed', 'fail_reason' => 'start_failed', 'closed_at' => now()]);
+            Log::warning('[TriviaPvp] Mesa atascada deshecha con reembolso', ['room_id' => (string) $roomId, 'tickets' => count($ids)]);
+        }
+
+        return $rows->count();
+    }
+
     /** Cancela la sala y reembolsa a quien ya hubiera pagado. Nunca lanza. */
     private function abortTable(string $roomId, string $why) : void
     {
@@ -202,7 +233,7 @@ final class TriviaPvpTableService
     private function release(array $ids) : void
     {
         if ($ids !== []) {
-            $this->db()->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->update(['status' => 'searching', 'room_id' => null]);
+            $this->db()->table('trivia_pvp_tickets')->whereIn('id', $ids)->where('status', 'matching')->update(['status' => 'searching', 'room_id' => null, 'claimed_at' => null]);
         }
     }
 }
