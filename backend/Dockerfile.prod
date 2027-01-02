@@ -60,12 +60,16 @@ ENV PHP_MEMORY_LIMIT=512M \
     PHP_POST_MAX_SIZE=100M \
     PHP_MAX_EXECUTION_TIME=300
 
+# `apk upgrade` primero: la imagen base (php:8.4-fpm-alpine) trae una versión de musl más vieja que la que publica el
+# repositorio de Alpine; al instalar los paquetes -dev (que piden musl-dev de la versión nueva) apk falla con
+# «musl breaks musl-dev» (build de producción roto en CI). Actualizando antes, todo queda en el mismo índice.
 # Librerías de runtime (sin -dev)
 # gmp: aritmética de curva elíptica para derivación BIP32 de direcciones
 # TRON en App\Domains\Payments (módulo de pagos USDT-TRC20) — a diferencia
 # de las libs -dev de abajo, la librería gmp en sí debe quedar instalada en
 # runtime (docker-php-ext-install la enlaza dinámicamente contra ella).
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache \
     curl bash supervisor netcat-openbsd \
     libpng libzip oniguruma icu-libs \
     freetype libjpeg-turbo libwebp \
