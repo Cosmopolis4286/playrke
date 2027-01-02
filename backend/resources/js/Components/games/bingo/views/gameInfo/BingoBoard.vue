@@ -1,7 +1,6 @@
 <!-- BingoBoard.vue — Spectator board: dark theme, draw position + timestamp -->
 <template>
   <div class="bb-root">
-
     <!-- ═══════════════════════════════
          STATS BAR
     ═══════════════════════════════ -->
@@ -45,8 +44,12 @@
 
         <!-- center: info -->
         <div class="bb-last__info">
-          <div class="bb-last__tag">ÚLTIMO SORTEADO</div>
-          <div class="bb-last__pos">#{{ calledNumbers.length }}</div>
+          <div class="bb-last__tag">
+            ÚLTIMO SORTEADO
+          </div>
+          <div class="bb-last__pos">
+            #{{ calledNumbers.length }}
+          </div>
           <div v-if="lastCalledAt" class="bb-last__time">
             <i class="fas fa-clock" />{{ lastCalledAt }}
           </div>
@@ -86,12 +89,13 @@
             class="bb-cell"
             :class="{
               'bb-cell--called': calledNumbers.includes(number) && number !== currentNumber,
-              'bb-cell--last':   number === currentNumber,
-              'bb-cell--new':    number === newestNumber,
+              'bb-cell--last': number === currentNumber,
+              'bb-cell--new': number === newestNumber,
             }"
             :style="{ width: boxSize + 'px', height: boxSize + 'px' }"
             @mouseenter="showTooltip(number, $event)"
             @mouseleave="hideTooltip"
+            @click="toggleTooltip(number, $event)"
           >
             <span class="bb-cell__n">{{ number }}</span>
             <!-- badge solo en celdas llamadas que NO son la última -->
@@ -148,144 +152,155 @@
         </div>
       </div>
     </Transition>
-
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import {
   ref, reactive, computed,
   onMounted, onBeforeUnmount,
-  nextTick, watch,
-} from "vue";
+  nextTick, watch
+} from 'vue'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 const props = defineProps({
-  calledNumbers:  { type: Array,  default: () => [] },
-  currentNumber:  { type: Number, default: null },
-  variant:        { type: String, default: "BINGO_75" },
+  calledNumbers: { type: Array,  default: () => [] },
+  currentNumber: { type: Number, default: null },
+  variant: { type: String, default: 'BINGO_75' },
   // Map of number → ISO timestamp string (populated by parent when chip arrives)
-  drawTimestamps: { type: Object, default: () => ({}) },
-});
+  drawTimestamps: { type: Object, default: () => ({}) }
+})
 
-const calledNumbers = computed(() => /** @type {number[]} */ (props.calledNumbers));
+const calledNumbers = computed(() => /** @type {number[]} */ (props.calledNumbers))
 
 // ── Variant definitions ───────────────────────────────────────────────────────
 const VARIANT_DEFS = {
   BINGO_75: { columns: [
-    { label: "B", min: 1,  max: 15 },
-    { label: "I", min: 16, max: 30 },
-    { label: "N", min: 31, max: 45 },
-    { label: "G", min: 46, max: 60 },
-    { label: "O", min: 61, max: 75 },
-  ]},
+    { label: 'B', min: 1,  max: 15 },
+    { label: 'I', min: 16, max: 30 },
+    { label: 'N', min: 31, max: 45 },
+    { label: 'G', min: 46, max: 60 },
+    { label: 'O', min: 61, max: 75 }
+  ] },
   BINGO_90: { columns: [
-    { label: "1", min: 1,  max: 9  }, { label: "2", min: 10, max: 19 },
-    { label: "3", min: 20, max: 29 }, { label: "4", min: 30, max: 39 },
-    { label: "5", min: 40, max: 49 }, { label: "6", min: 50, max: 59 },
-    { label: "7", min: 60, max: 69 }, { label: "8", min: 70, max: 79 },
-    { label: "9", min: 80, max: 90 },
-  ]},
+    { label: '1', min: 1,  max: 9  }, { label: '2', min: 10, max: 19 },
+    { label: '3', min: 20, max: 29 }, { label: '4', min: 30, max: 39 },
+    { label: '5', min: 40, max: 49 }, { label: '6', min: 50, max: 59 },
+    { label: '7', min: 60, max: 69 }, { label: '8', min: 70, max: 79 },
+    { label: '9', min: 80, max: 90 }
+  ] },
   BINGO_80: { columns: [
-    { label: "1", min: 1,  max: 20 }, { label: "2", min: 21, max: 40 },
-    { label: "3", min: 41, max: 60 }, { label: "4", min: 61, max: 80 },
-  ]},
+    { label: '1', min: 1,  max: 20 }, { label: '2', min: 21, max: 40 },
+    { label: '3', min: 41, max: 60 }, { label: '4', min: 61, max: 80 }
+  ] },
   BINGO_30: { columns: [
-    { label: "1", min: 1,  max: 10 }, { label: "2", min: 11, max: 20 },
-    { label: "3", min: 21, max: 30 },
-  ]},
-};
+    { label: '1', min: 1,  max: 10 }, { label: '2', min: 11, max: 20 },
+    { label: '3', min: 21, max: 30 }
+  ] }
+}
 
-const variantDef   = computed(() => VARIANT_DEFS[props.variant] ?? VARIANT_DEFS.BINGO_75);
-const colLabels    = computed(() => variantDef.value.columns.map(c => c.label));
-const totalNumbers = computed(() => variantDef.value.columns.at(-1).max);
+const variantDef   = computed(() => VARIANT_DEFS[props.variant] ?? VARIANT_DEFS.BINGO_75)
+const colLabels    = computed(() => variantDef.value.columns.map(c => c.label))
+const totalNumbers = computed(() => variantDef.value.columns.at(-1).max)
 const pct          = computed(() => totalNumbers.value > 0
   ? Math.round((props.calledNumbers.length / totalNumbers.value) * 100)
   : 0
-);
+)
 
 const bingoGroups = computed(() =>
   variantDef.value.columns.map(col => {
-    const g = [];
-    for (let n = col.min; n <= col.max; n++) g.push(n);
-    return g;
+    const g = []
+    for (let n = col.min; n <= col.max; n++) g.push(n)
+    return g
   })
-);
+)
 
 function colLabel(n) {
   for (const col of variantDef.value.columns) {
-    if (n >= col.min && n <= col.max) return col.label;
+    if (n >= col.min && n <= col.max) return col.label
   }
-  return '?';
+  return '?'
 }
 
 // ── Draw metadata ─────────────────────────────────────────────────────────────
 function drawPos(n) {
-  const idx = props.calledNumbers.indexOf(n);
-  return idx === -1 ? '-' : idx + 1;
+  const idx = props.calledNumbers.indexOf(n)
+  return idx === -1 ? '-' : idx + 1
 }
 
 function drawTime(n) {
-  const ts = props.drawTimestamps?.[n];
-  if (!ts) return '—';
-  const d = new Date(ts);
-  const h = String(d.getHours()).padStart(2, '0');
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const s = String(d.getSeconds()).padStart(2, '0');
-  return `${h}:${m}:${s}`;
+  const ts = props.drawTimestamps?.[n]
+  if (!ts) return '—'
+  const d = new Date(ts)
+  const h = String(d.getHours()).padStart(2, '0')
+  const m = String(d.getMinutes()).padStart(2, '0')
+  const s = String(d.getSeconds()).padStart(2, '0')
+  return `${h}:${m}:${s}`
 }
 
-const lastCalledAt = computed(() => props.currentNumber !== null ? drawTime(props.currentNumber) : null);
+const lastCalledAt = computed(() => props.currentNumber !== null ? drawTime(props.currentNumber) : null)
 
 // ── Newest number (triggers entrance animation) ───────────────────────────────
-const newestNumber = ref(null);
-let newestTimer = null;
+const newestNumber = ref(null)
+let newestTimer = null
 watch(() => props.currentNumber, (n) => {
-  if (n === null) return;
-  newestNumber.value = n;
-  clearTimeout(newestTimer);
-  newestTimer = setTimeout(() => { newestNumber.value = null; }, 800);
-});
+  if (n === null) return
+  newestNumber.value = n
+  clearTimeout(newestTimer)
+  newestTimer = setTimeout(() => { newestNumber.value = null }, 800)
+})
 
 // ── Recent chips (last 10, newest first) ─────────────────────────────────────
-const recentChips = computed(() => [...calledNumbers.value].reverse().slice(0, 10));
+const recentChips = computed<number[]>(() => [...(calledNumbers.value as number[])].reverse().slice(0, 10))
 
 // ── Tooltip ───────────────────────────────────────────────────────────────────
-const tooltip = reactive({ visible: false, number: null, x: 0, y: 0 });
-let tooltipTimer = null;
+const tooltip = reactive({ visible: false, number: null, x: 0, y: 0 })
+let tooltipTimer = null
 
 function showTooltip(number, event) {
-  clearTimeout(tooltipTimer);
-  if (!props.calledNumbers.includes(number)) return;
-  const rect = event.target.getBoundingClientRect();
-  const rootRect = event.target.closest('.bb-root')?.getBoundingClientRect() ?? rect;
-  tooltip.number  = number;
-  tooltip.x       = rect.left - rootRect.left + rect.width / 2;
-  tooltip.y       = rect.top  - rootRect.top  - 8;
-  tooltip.visible = true;
+  clearTimeout(tooltipTimer)
+  if (!props.calledNumbers.includes(number)) return
+  const rect = event.target.getBoundingClientRect()
+  const rootRect = event.target.closest('.bb-root')?.getBoundingClientRect() ?? rect
+  tooltip.number  = number
+  tooltip.x       = rect.left - rootRect.left + rect.width / 2
+  tooltip.y       = rect.top  - rootRect.top  - 8
+  tooltip.visible = true
 }
 function hideTooltip() {
-  tooltipTimer = setTimeout(() => { tooltip.visible = false; }, 120);
+  tooltipTimer = setTimeout(() => { tooltip.visible = false }, 120)
+}
+
+// En pantallas táctiles no existe hover: un toque muestra el detalle del número;
+// volver a tocar la misma celda lo cierra.
+function toggleTooltip(number, event) {
+  if (!props.calledNumbers.includes(number)) return
+  if (tooltip.visible && tooltip.number === number) {
+    clearTimeout(tooltipTimer)
+    tooltip.visible = false
+    return
+  }
+  showTooltip(number, event)
 }
 
 // ── Responsive layout ─────────────────────────────────────────────────────────
-const boardRef = ref(null);
-const boxSize  = ref(38);
+const boardRef = ref(null)
+const boxSize  = ref(38)
 
 const updateLayout = () => {
-  if (!boardRef.value) return;
-  const w       = boardRef.value.getBoundingClientRect().width;
-  const numCols = variantDef.value.columns.length;
-  const gaps    = (numCols - 1) * 4; // gap between columns
-  const colW    = (w - gaps) / numCols;
+  if (!boardRef.value) return
+  const w       = boardRef.value.getBoundingClientRect().width
+  const numCols = variantDef.value.columns.length
+  const gaps    = (numCols - 1) * 4 // gap between columns
+  const colW    = (w - gaps) / numCols
   // Each column header is fixed; cell width = column width
-  const cw = Math.min(52, Math.max(26, colW));
-  boxSize.value = cw;
-};
+  const cw = Math.min(52, Math.max(26, colW))
+  boxSize.value = cw
+}
 
-onMounted(() => { nextTick(updateLayout); window.addEventListener("resize", updateLayout); });
-onBeforeUnmount(() => { window.removeEventListener("resize", updateLayout); clearTimeout(newestTimer); });
-watch(() => props.variant, () => nextTick(updateLayout));
+onMounted(() => { nextTick(updateLayout); window.addEventListener('resize', updateLayout) })
+onBeforeUnmount(() => { window.removeEventListener('resize', updateLayout); clearTimeout(newestTimer) })
+watch(() => props.variant, () => nextTick(updateLayout))
 </script>
 
 <style scoped>

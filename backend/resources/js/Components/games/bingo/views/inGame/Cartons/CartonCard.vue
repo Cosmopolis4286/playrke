@@ -42,7 +42,13 @@ defineEmits<{
     }"
     :style="{ '--i': idx }"
     translate="no"
+    role="button"
+    tabindex="0"
+    :aria-pressed="isActive"
+    :aria-label="'Abrir cartón ' + shortSerial(card.serialNumber) + (isWinner ? ', ganador' : isHot ? ', caliente' : '')"
     @click="$emit('click')"
+    @keydown.enter.prevent="$emit('click')"
+    @keydown.space.prevent="$emit('click')"
   >
     <!-- Cartón dorado: insignia + radar de fichas que faltan -->
     <div v-if="card.isSpecial" class="ctn-special-badge">
@@ -147,6 +153,7 @@ defineEmits<{
 .ctn-card:hover::after { animation: shimmer 0.5s ease forwards; }
 @keyframes shimmer { to { transform: translateX(120%); } }
 
+.ctn-card:focus-visible { outline: 3px solid #2af598; outline-offset: 3px; }
 .ctn-card:hover {
   transform: translateY(-5px) scale(1.015);
   box-shadow: 0 16px 44px rgba(0,0,0,0.18), 0 0 0 2px rgba(80,130,255,0.25);

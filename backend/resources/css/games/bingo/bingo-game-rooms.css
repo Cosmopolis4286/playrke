@@ -444,3 +444,52 @@ input[type=number] {
     font-size: 11.75px;
     color: rgb(0, 0, 0);
 }
+
+/* Estados de carga/error del listado: distintos del estado vacío real. */
+.game-rooms-page__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 420px;
+  margin: 36px auto;
+  padding: 28px 20px;
+  border-radius: 18px;
+  text-align: center;
+  background: rgba(255,255,255,.03);
+  border: 1px solid rgba(123,79,255,.16);
+}
+.game-rooms-page__status--error {
+  background: rgba(255,77,109,.055);
+  border-color: rgba(255,77,109,.22);
+}
+.grp-status-icon { color: #8ea8ff; font-size: 24px; }
+.game-rooms-page__status--error .grp-status-icon { color: #ff7189; }
+.grp-status-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid rgba(42,245,152,.28);
+  border-radius: 12px;
+  background: rgba(42,245,152,.09);
+  color: #8fffc6;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.grp-status-action:disabled { opacity: .55; cursor: wait; }
+.grp-status-action:focus-visible { outline: 2px solid #2af598; outline-offset: 3px; }
+.game-rooms-page__loading-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 12px;
+  color: #9eb3df;
+  font-size: 12px;
+}
+.game-rooms-page__loading-note i { color: #2af598; }

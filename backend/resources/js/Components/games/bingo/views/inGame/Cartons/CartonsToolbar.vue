@@ -23,7 +23,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="ctn-bar" v-if="cartonsCount > 0 || totalDrawn > 0">
+  <div v-if="cartonsCount > 0 || totalDrawn > 0" class="ctn-bar">
     <div class="ctn-bar__left">
       <i class="fas fa-ticket-alt ctn-bar__icon" />
       <span class="ctn-bar__title">CARTONES</span>
@@ -35,19 +35,26 @@ defineEmits<{
         <i class="fas fa-hourglass-half" />{{ remainingChips }}
       </span>
       <Transition name="ctn-streak">
-        <span v-if="streak >= 2" class="ctn-bar__streak" :key="streak">
+        <span v-if="streak >= 2" :key="streak" class="ctn-bar__streak">
           <i class="fas fa-bolt" />{{ streak }}
         </span>
       </Transition>
     </div>
 
-    <div class="ctn-bar__filters">
+    <div
+      class="ctn-bar__filters"
+      role="group"
+      aria-label="Filtrar cartones"
+      tabindex="0"
+    >
       <button
         v-for="f in visibleFilters"
         :key="f.value"
+        type="button"
         class="ctn-fbtn"
+        :aria-pressed="activeFilter === f.value"
         :class="{
-          'ctn-fbtn--active':  activeFilter === f.value,
+          'ctn-fbtn--active': activeFilter === f.value,
           'ctn-fbtn--new-hot': f.value === 'hot' && freshHotActive && activeFilter !== 'hot',
         }"
         @click="$emit('update:activeFilter', f.value)"
@@ -70,8 +77,28 @@ defineEmits<{
         >{{ col.label }}</span>
       </div>
       <div class="ctn-sizebar">
-        <button class="ctn-sz" :class="{ 'ctn-sz--on': cardSize === 'sm' }" @click="$emit('update:cardSize', 'sm')" title="Compacto"><i class="fas fa-th" /></button>
-        <button class="ctn-sz" :class="{ 'ctn-sz--on': cardSize === 'md' }" @click="$emit('update:cardSize', 'md')" title="Normal"><i class="fas fa-th-large" /></button>
+        <button
+          type="button"
+          class="ctn-sz"
+          :class="{ 'ctn-sz--on': cardSize === 'sm' }"
+          :aria-pressed="cardSize === 'sm'"
+          aria-label="Tamaño compacto"
+          title="Compacto"
+          @click="$emit('update:cardSize', 'sm')"
+        >
+          <i class="fas fa-th" />
+        </button>
+        <button
+          type="button"
+          class="ctn-sz"
+          :class="{ 'ctn-sz--on': cardSize === 'md' }"
+          :aria-pressed="cardSize === 'md'"
+          aria-label="Tamaño normal"
+          title="Normal"
+          @click="$emit('update:cardSize', 'md')"
+        >
+          <i class="fas fa-th-large" />
+        </button>
       </div>
     </div>
   </div>
@@ -130,10 +157,13 @@ defineEmits<{
 .ctn-streak-leave-to     { opacity: 0; transform: scale(0.8); }
 
 /* Filters */
-.ctn-bar__filters { display: flex; align-items: center; gap: 4px; flex: 1; justify-content: center; flex-wrap: wrap; }
+.ctn-bar__filters {
+  display: flex; align-items: center; gap: 4px; flex: 1;
+  justify-content: center; flex-wrap: wrap; min-width: 0;
+}
 .ctn-fbtn {
   display: flex; align-items: center; gap: 4px;
-  padding: 3px 10px; border-radius: 8px;
+  min-height: 34px; padding: 5px 10px; border-radius: 8px;
   border: 1px solid rgba(80,110,220,0.15); background: transparent;
   color: #4a5e90; font-size: 10px; font-weight: 600; cursor: pointer;
   transition: all 0.14s ease; letter-spacing: 0.2px;
@@ -175,7 +205,7 @@ defineEmits<{
 /* Size toggle */
 .ctn-sizebar { display: flex; gap: 2px; }
 .ctn-sz {
-  width: 26px; height: 26px; border-radius: 7px;
+  width: 36px; height: 36px; min-width: 36px; border-radius: 9px;
   border: 1px solid rgba(80,110,220,0.16); background: transparent;
   color: #384870; font-size: 11px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
@@ -183,4 +213,28 @@ defineEmits<{
 }
 .ctn-sz:hover  { border-color: rgba(100,140,255,0.3); color: #6a80b0; }
 .ctn-sz--on    { background: rgba(100,140,255,0.1); border-color: rgba(100,140,255,0.35); color: #b0c4ff; }
+
+.ctn-fbtn:focus-visible,
+.ctn-sz:focus-visible,
+.ctn-bar__filters:focus-visible {
+  outline: 2px solid #2af598;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .ctn-bar { align-items: center; gap: 8px; padding: 8px 10px; }
+  .ctn-bar__left { flex-wrap: wrap; min-width: 0; }
+  .ctn-bar__filters {
+    order: 3; flex: 0 0 100%; width: 100%;
+    justify-content: flex-start; flex-wrap: nowrap;
+    overflow-x: auto; overflow-y: hidden;
+    padding: 2px 2px 6px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .ctn-fbtn { min-height: 44px; padding: 8px 12px; font-size: 11px; flex-shrink: 0; }
+  .ctn-fbtn__n { min-width: 18px; height: 18px; border-radius: 9px; font-size: 10px; }
+  .ctn-bar__right { margin-left: auto; }
+  .ctn-sz { width: 44px; height: 44px; min-width: 44px; }
+}
 </style>

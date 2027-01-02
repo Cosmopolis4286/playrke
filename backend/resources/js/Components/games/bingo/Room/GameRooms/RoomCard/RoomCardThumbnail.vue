@@ -33,7 +33,12 @@ function openTopBuyers(): void {
 <template>
   <div class="rc__thumb">
     <div class="rc__stars" />
-    <img :src="BINGO_ROOM_IMG" alt="" class="rc__img" loading="lazy" />
+    <img
+      :src="BINGO_ROOM_IMG"
+      alt=""
+      class="rc__img"
+      loading="lazy"
+    >
     <div class="rc__img-veil" />
     <div class="rc__side-accent" />
 
@@ -85,9 +90,9 @@ function openTopBuyers(): void {
              mismo patrón circular que el candado de sala privada.
              stop-propagation evita disparar la navegación de compra de la card. -->
         <button
+          v-tooltip="'Ver el ranking de compradores de esta sala'"
           type="button"
           class="rc__rank-icon"
-          v-tooltip="'Ver el ranking de compradores de esta sala'"
           @click.stop="openTopBuyers"
         >
           <i class="fas fa-ranking-star" />
@@ -189,6 +194,7 @@ function openTopBuyers(): void {
    ámbar de privacidad. Ligeramente más grande que el candado: es un botón
    real (clickeable), no solo un indicador informativo. */
 .rc__rank-icon {
+  position: relative; z-index: 4; pointer-events: auto;
   display: inline-flex; align-items: center; justify-content: center;
   width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
   background: rgba(42,32,6,.75); border: 1px solid rgba(255,215,90,.4);

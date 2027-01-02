@@ -32,7 +32,7 @@ import type { Pagination } from '@js/types/common/table/pagination'
  */
 export function useGameRooms(props: BingoGameRoomsPageProps) {
   const page = usePage<AuthPageProps>()
-  const { isAdmin, canBuy, isPlayer } = useGameRoomRoles()
+  const { canBuy, isPlayer } = useGameRoomRoles()
 
   // ── Lista de salas (mutable para parches WS/filtros) ──────────────────────
   const { rooms, filteredRooms, replaceRooms } = useGameRoomList(props.rooms, isPlayer)
@@ -50,7 +50,7 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
       if (idx !== -1 && rooms.value[idx].status_code === 'ACTIVE') {
         rooms.value[idx] = { ...rooms.value[idx], status_code: 'IN_PROGRESS' }
       }
-    },
+    }
   )
 
   // ── Filtros / paginación / KPIs ────────────────────────────────────────────
@@ -58,6 +58,7 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
   // necesita invocar setServerKpis() antes de que useGameRoomKpis() exista —
   // el callback solo se ejecuta de forma async (tras el GET de applyFilters()),
   // nunca durante el setup síncrono, así que para ese punto ya está asignado.
+  // eslint-disable-next-line prefer-const -- se asigna después de crear filtersApi (ver comentario)
   let kpisApi: ReturnType<typeof useGameRoomKpis>
 
   const paginationState = ref<Pagination | null>(null)
@@ -83,7 +84,7 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
       // otra ventana temporal — no inyectar salas nuevas del "ahora" en esa vista.
       if (filtersApi.isFiltered.value) return
       if (room.config?.unix_date) updateRoomTime(room.id, room.config.unix_date)
-    },
+    }
   })
 
   // ── Modal de info de sala ─────────────────────────────────────────────────
@@ -91,7 +92,7 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
     showRoomInfoModal,
     selectedRoomForInfo,
     openRoomInfo: openRoomInfoBase,
-    closeRoomInfo,
+    closeRoomInfo
   } = useGameRoomInfoModal(rooms)
 
   // ── Modal de compra ───────────────────────────────────────────────────────
@@ -154,12 +155,14 @@ export function useGameRooms(props: BingoGameRoomsPageProps) {
     // Filtros / paginación / KPIs
     filters: filtersApi.filters,
     filtersLoading: filtersApi.loading,
+    filtersError: filtersApi.error,
     isFiltered: filtersApi.isFiltered,
+    retryFilters: filtersApi.applyFilters,
     applyFilters: filtersApi.applyFilters,
     resetFilters: resetFiltersToInitial,
     goToFilterPage: filtersApi.goToPage,
     paginationState,
     nextRoomUnixDate,
-    totalActiveRooms,
+    totalActiveRooms
   }
 }

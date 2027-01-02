@@ -6,7 +6,7 @@ import {
   GAME_VARIANT_LABELS,
   isAccumulatedPrize,
   getTimerLevel,
-  formatOpenSince,
+  formatOpenSince
 } from '@js/modules/games/bingo/room/game-rooms/gameRoomUtils'
 import { getBingoVariantDef } from '@js/modules/games/bingo/utils/bingoVariants'
 import { useSellingFastIndicator } from '@js/composables/games/bingo/room/game-rooms/useSellingFastIndicator'
@@ -115,22 +115,27 @@ function handleClick(event: MouseEvent) {
 </script>
 
 <template>
-  <div
+  <article
     class="rc"
     :class="{
       'rc--active': isAvailable,
-      'rc--live':   isInProgress,
-      'rc--off':    !isAvailable && !isInProgress,
+      'rc--live': isInProgress,
+      'rc--off': !isAvailable && !isInProgress,
     }"
     :style="{ '--d': animDelay }"
-    :tabindex="!isAvailable && !isInProgress ? -1 : undefined"
     @click="handleClick"
   >
     <div class="rc__glow" />
     <div class="rc__shimmer" />
 
-    <div class="rc__inner">
+    <button
+      type="button"
+      class="rc__select-overlay"
+      :disabled="!isAvailable && !isInProgress"
+      :aria-label="`Ver detalles de la sala ${room.uuid_code || room.id}`"
+    />
 
+    <div class="rc__inner">
       <!-- UX-02: etiqueta "Cerrada" cuando la sala no está activa ni en progreso -->
       <div v-if="!isAvailable && !isInProgress" class="rc__closed-label">
         <i class="fas fa-lock" /> Cerrada
@@ -149,7 +154,6 @@ function handleClick(event: MouseEvent) {
 
       <!-- ── Body ── -->
       <div class="rc__body">
-
         <!-- Metadata: variante · rondas · fecha, una sola línea compacta -->
         <div class="rc__meta">
           <span v-tooltip="variantLabel" class="rc__meta-item">{{ variantBalls }}B</span>
@@ -215,7 +219,6 @@ function handleClick(event: MouseEvent) {
           :max-players="maxPlayers"
           :min-players="minPlayers"
         />
-
       </div>
     </div>
 
@@ -227,7 +230,7 @@ function handleClick(event: MouseEvent) {
       :style="{ left: ripple.x + 'px', top: ripple.y + 'px' }"
       @animationend="ripple = null"
     />
-  </div>
+  </article>
 </template>
 
 <style scoped>
@@ -334,8 +337,21 @@ function handleClick(event: MouseEvent) {
 @keyframes shimmer { to { transform: translateX(110%); } }
 
 /* inner */
+.rc__select-overlay {
+  position: absolute; inset: 0; z-index: 2;
+  display: block; width: 100%; height: 100%;
+  padding: 0; border: 0; border-radius: inherit;
+  background: transparent; cursor: pointer;
+  pointer-events: none;
+}
+.rc:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rc__select-overlay:disabled { cursor: default; }
+
 .rc__inner {
-  position: relative; z-index: 2;
+  position: relative; z-index: 3;
   display: flex; flex-direction: column; align-items: stretch;
 }
 @media (prefers-reduced-motion: reduce) {

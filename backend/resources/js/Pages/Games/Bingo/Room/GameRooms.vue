@@ -37,7 +37,9 @@ const {
   joinByCode,
   filters,
   filtersLoading,
+  filtersError,
   isFiltered,
+  retryFilters,
   applyFilters,
   resetFilters,
   goToFilterPage,
@@ -117,12 +119,63 @@ function closeTopBuyers() {
       </div>
     </div>
 
-    <!-- ── Sin salas ── -->
-    <div v-if="!filteredRooms.length" class="game-rooms-page__empty">
-      <i class="fas fa-door-closed grp-empty-icon" />
+    <!-- ── Estado de consulta: carga, error o lista vacía ── -->
+    <div
+      v-if="filtersError"
+      class="game-rooms-page__status game-rooms-page__status--error"
+      role="alert"
+      aria-live="assertive"
+    >
+      <i class="fas fa-triangle-exclamation grp-status-icon" aria-hidden="true" />
       <p class="grp-empty-title">
-        No hay salas disponibles
+        {{ filtersError }}
       </p>
+      <button
+        type="button"
+        class="grp-status-action"
+        :disabled="filtersLoading"
+        @click="retryFilters"
+      >
+        <i class="fas fa-rotate" :class="{ 'fa-spin': filtersLoading }" aria-hidden="true" />
+        Reintentar
+      </button>
+    </div>
+
+    <div
+      v-else-if="filtersLoading && !filteredRooms.length"
+      class="game-rooms-page__status"
+      role="status"
+      aria-live="polite"
+    >
+      <i class="fas fa-circle-notch fa-spin grp-status-icon" aria-hidden="true" />
+      <p class="grp-empty-title">
+        Cargando salas…
+      </p>
+    </div>
+
+    <div v-else-if="!filteredRooms.length" class="game-rooms-page__empty">
+      <i class="fas fa-door-closed grp-empty-icon" aria-hidden="true" />
+      <p class="grp-empty-title">
+        {{ isFiltered ? 'No hay salas que coincidan con estos filtros' : 'No hay salas disponibles' }}
+      </p>
+      <button
+        v-if="isFiltered"
+        type="button"
+        class="grp-status-action"
+        @click="resetFilters"
+      >
+        Limpiar filtros
+      </button>
+    </div>
+
+    <div
+      v-if="filtersLoading && filteredRooms.length"
+      class="game-rooms-page__loading-note"
+      role="status"
+      aria-live="polite"
+    >
+      <i class="fas fa-circle-notch fa-spin" aria-hidden="true" />
+      Actualizando salas…
     </div>
 
     <!-- ── Grid de tarjetas ──
@@ -132,7 +185,7 @@ function closeTopBuyers() {
          N cards el resultado es siempre el conjunto centrado, sin depender
          de un conteo condicional frágil. Columnas de ancho fijo (220px) +
          auto-fit: el navegador decide cuántas caben, sin breakpoints manuales. -->
-    <div v-else class="game-rooms-page__grid-wrap mx-auto w-full max-w-[1180px] px-1">
+    <div v-if="filteredRooms.length" class="game-rooms-page__grid-wrap mx-auto w-full max-w-[1180px] px-1" :aria-busy="filtersLoading">
       <div class="grp-cards-grid">
         <div
           v-for="(room, index) in filteredRooms"

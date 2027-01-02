@@ -31,14 +31,39 @@ watch(() => props.selectedCard, (card) => {
 
 <template>
   <Transition name="ctn-modal">
-    <div v-if="selectedCard" class="ctn-modal-bg" role="dialog" aria-modal="true" :aria-label="`Detalle cartón ${selectedCard.serialNumber}`" @click.self="emit('close')" @keydown.escape.stop="emit('close')">
-      <div class="ctn-modal" ref="modalRef" tabindex="-1">
-        <button class="ctn-modal__x" @click="emit('close')"><i class="fas fa-times" /></button>
+    <div
+      v-if="selectedCard"
+      class="ctn-modal-bg"
+      @click.self="emit('close')"
+      @keydown.escape.stop="emit('close')"
+    >
+      <div
+        ref="modalRef"
+        class="ctn-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`Detalle cartón ${selectedCard.serialNumber}`"
+        tabindex="-1"
+      >
+        <button
+          type="button"
+          class="ctn-modal__x"
+          aria-label="Cerrar detalle del cartón"
+          @click="emit('close')"
+        >
+          <i class="fas fa-times" aria-hidden="true" />
+        </button>
 
         <div class="ctn-modal__header">
-          <div v-if="isWinner" class="ctn-modal__tag ctn-modal__tag--win">🏆 BINGO</div>
-          <div v-else-if="isHot" class="ctn-modal__tag ctn-modal__tag--hot">🔥 CALIENTE</div>
-          <div class="ctn-modal__serial">{{ selectedCard.serialNumber }}</div>
+          <div v-if="isWinner" class="ctn-modal__tag ctn-modal__tag--win">
+            🏆 BINGO
+          </div>
+          <div v-else-if="isHot" class="ctn-modal__tag ctn-modal__tag--hot">
+            🔥 CALIENTE
+          </div>
+          <div class="ctn-modal__serial">
+            {{ selectedCard.serialNumber }}
+          </div>
           <div v-if="bingoPattern" class="ctn-modal__pattern">
             <i class="fas fa-th-large" /> {{ bingoPattern }}
           </div>
@@ -47,11 +72,21 @@ watch(() => props.selectedCard, (card) => {
         <!-- big card -->
         <div class="ctn-dcard">
           <div class="ctn-dcard__head" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
-            <span v-for="col in variantDef.columns" :key="col.label" class="ctn-head__l" :class="`ctn-head__l--col${col.colorIdx}`">{{ col.label }}</span>
+            <span
+              v-for="col in variantDef.columns"
+              :key="col.label"
+              class="ctn-head__l"
+              :class="`ctn-head__l--col${col.colorIdx}`"
+            >{{ col.label }}</span>
           </div>
           <div class="ctn-dcard__body" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
             <template v-for="r in variantDef.numRows" :key="r">
-              <div v-for="col in variantDef.columns" :key="`d${col.label}${r}`" class="ctn-dcell" :class="cellCls(selectedCard, col.label, r)">
+              <div
+                v-for="col in variantDef.columns"
+                :key="`d${col.label}${r}`"
+                class="ctn-dcell"
+                :class="cellCls(selectedCard, col.label, r)"
+              >
                 <template v-if="isFreeCell(col, r)">
                   <span class="ctn-dfree">★</span>
                 </template>
@@ -86,7 +121,8 @@ watch(() => props.selectedCard, (card) => {
 
         <!-- Progress bar in modal -->
         <div class="ctn-modal__prog">
-          <div class="ctn-modal__prog-fill"
+          <div
+            class="ctn-modal__prog-fill"
             :class="{ 'ctn-prog__fill--hot': isHot, 'ctn-prog__fill--win': isWinner }"
             :style="{ width: `${pct}%` }"
           />
@@ -104,9 +140,12 @@ watch(() => props.selectedCard, (card) => {
   position: fixed; inset: 0; z-index: 9999;
   background: rgba(2,4,18,0.84); backdrop-filter: blur(12px);
   display: flex; align-items: center; justify-content: center; padding: 20px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 .ctn-modal {
   position: relative; width: 100%; max-width: 400px;
+  max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: linear-gradient(160deg,#0c1440 0%,#060922 100%);
   border: 1.5px solid rgba(70,120,255,0.24); border-radius: 20px;
   padding: 20px 18px 18px;
@@ -114,12 +153,13 @@ watch(() => props.selectedCard, (card) => {
 }
 .ctn-modal__x {
   position: absolute; top: 12px; right: 12px;
-  width: 26px; height: 26px; border-radius: 50%;
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%;
   border: 1px solid rgba(100,130,255,0.2); background: rgba(255,255,255,0.05);
   color: #5a70a0; font-size: 11px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.13s;
 }
+.ctn-modal__x:focus-visible { outline: 2px solid #2af598; outline-offset: 2px; }
 .ctn-modal__x:hover { background: rgba(255,255,255,0.1); color: #b0c0e0; }
 
 .ctn-modal__header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
@@ -170,6 +210,16 @@ watch(() => props.selectedCard, (card) => {
 
 .ctn-modal__prog { height: 4px; background: rgba(255,255,255,0.05); border-radius: 4px; overflow: hidden; }
 .ctn-modal__prog-fill { height: 100%; background: linear-gradient(90deg,#4a7fff,#2af598); transition: width 0.5s ease; border-radius: 4px; }
+
+@media (max-width: 380px) {
+  .ctn-modal-bg { align-items: flex-start; }
+  .ctn-modal { padding: 16px 12px 14px; border-radius: 16px; }
+  .ctn-modal__header { flex-wrap: wrap; gap: 6px; padding-right: 40px; }
+  .ctn-dnum { font-size: 12px; }
+  .ctn-dfree { font-size: 16px; }
+  .ctn-stat { padding: 8px 2px; }
+  .ctn-stat__v { font-size: 19px; }
+}
 
 /* ── Reutilizados de CartonCard (colores por columna) ── */
 .ctn-head__l {
