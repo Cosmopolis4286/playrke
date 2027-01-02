@@ -127,8 +127,15 @@ function closeTopBuyers() {
       aria-live="assertive"
     >
       <i class="fas fa-triangle-exclamation grp-status-icon" aria-hidden="true" />
-      <p class="grp-empty-title">{{ filtersError }}</p>
-      <button type="button" class="grp-status-action" :disabled="filtersLoading" @click="retryFilters">
+      <p class="grp-empty-title">
+        {{ filtersError }}
+      </p>
+      <button
+        type="button"
+        class="grp-status-action"
+        :disabled="filtersLoading"
+        @click="retryFilters"
+      >
         <i class="fas fa-rotate" :class="{ 'fa-spin': filtersLoading }" aria-hidden="true" />
         Reintentar
       </button>
@@ -141,7 +148,9 @@ function closeTopBuyers() {
       aria-live="polite"
     >
       <i class="fas fa-circle-notch fa-spin grp-status-icon" aria-hidden="true" />
-      <p class="grp-empty-title">Cargando salas…</p>
+      <p class="grp-empty-title">
+        Cargando salas…
+      </p>
     </div>
 
     <div v-else-if="!filteredRooms.length" class="game-rooms-page__empty">
@@ -149,12 +158,22 @@ function closeTopBuyers() {
       <p class="grp-empty-title">
         {{ isFiltered ? 'No hay salas que coincidan con estos filtros' : 'No hay salas disponibles' }}
       </p>
-      <button v-if="isFiltered" type="button" class="grp-status-action" @click="resetFilters">
+      <button
+        v-if="isFiltered"
+        type="button"
+        class="grp-status-action"
+        @click="resetFilters"
+      >
         Limpiar filtros
       </button>
     </div>
 
-    <div v-if="filtersLoading && filteredRooms.length" class="game-rooms-page__loading-note" role="status" aria-live="polite">
+    <div
+      v-if="filtersLoading && filteredRooms.length"
+      class="game-rooms-page__loading-note"
+      role="status"
+      aria-live="polite"
+    >
       <i class="fas fa-circle-notch fa-spin" aria-hidden="true" />
       Actualizando salas…
     </div>

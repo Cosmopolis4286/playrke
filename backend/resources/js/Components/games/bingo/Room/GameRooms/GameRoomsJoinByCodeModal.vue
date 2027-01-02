@@ -40,16 +40,33 @@ function handleClose() {
   <Teleport to="body">
     <Transition name="grjc-modal">
       <div v-if="show" class="grjc-overlay" @click.self="handleClose">
-        <form class="grjc-modal" role="dialog" aria-modal="true" aria-labelledby="grjc-title" aria-describedby="grjc-description" @submit.prevent="submit">
-          <button type="button" class="grjc-modal__close" aria-label="Cerrar ventana" :disabled="loading || redirecting" @click="handleClose">
+        <form
+          class="grjc-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="grjc-title"
+          aria-describedby="grjc-description"
+          @submit.prevent="submit"
+        >
+          <button
+            type="button"
+            class="grjc-modal__close"
+            aria-label="Cerrar ventana"
+            :disabled="loading || redirecting"
+            @click="handleClose"
+          >
             <i class="fas fa-times" />
           </button>
 
           <div class="grjc-modal__header">
             <i class="fas fa-key grjc-modal__icon" />
             <div>
-              <h3 id="grjc-title" class="grjc-modal__title">Unirse con código</h3>
-              <p id="grjc-description" class="grjc-modal__sub">Ingresa el código y la contraseña de la sala privada a la que fuiste invitado</p>
+              <h3 id="grjc-title" class="grjc-modal__title">
+                Unirse con código
+              </h3>
+              <p id="grjc-description" class="grjc-modal__sub">
+                Ingresa el código y la contraseña de la sala privada a la que fuiste invitado
+              </p>
             </div>
           </div>
 
@@ -66,7 +83,7 @@ function handleClose() {
               autocapitalize="none"
               spellcheck="false"
               :disabled="loading || redirecting"
-            />
+            >
 
             <label class="grjc-modal__label" for="grjc-access-password">Contraseña</label>
             <input
@@ -77,9 +94,8 @@ function handleClose() {
               autocapitalize="none"
               class="grjc-modal__input"
               placeholder="Contraseña"
-              autocomplete="off"
               :disabled="loading || redirecting"
-            />
+            >
 
             <p v-if="error" class="grjc-modal__error">
               <i class="fas fa-exclamation-circle" /> {{ error }}
@@ -87,7 +103,12 @@ function handleClose() {
           </div>
 
           <div class="grjc-modal__actions">
-            <button type="button" class="grjc-modal__cancel" :disabled="loading || redirecting" @click="handleClose">
+            <button
+              type="button"
+              class="grjc-modal__cancel"
+              :disabled="loading || redirecting"
+              @click="handleClose"
+            >
               Cancelar
             </button>
             <button type="submit" class="grjc-modal__submit" :disabled="loading || redirecting || !accessCode || !password">

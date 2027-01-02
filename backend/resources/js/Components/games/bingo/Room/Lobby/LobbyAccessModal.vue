@@ -35,7 +35,14 @@ function submit() {
       <!-- Sin @click.self de cierre ni botón de cerrar: sala privada, no se
            puede ver el lobby sin verificar código/contraseña. -->
       <div v-if="show" class="lby-overlay">
-        <form class="lby-modal lby-access-modal" role="dialog" aria-modal="true" aria-labelledby="lby-access-title" aria-describedby="lby-access-description" @submit.prevent="submit">
+        <form
+          class="lby-modal lby-access-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lby-access-title"
+          aria-describedby="lby-access-description"
+          @submit.prevent="submit"
+        >
           <div class="lby-modal__header">
             <i class="fas fa-lock lby-modal__icon" />
             <div>
@@ -57,7 +64,9 @@ function submit() {
               type="password"
               class="lby-access-modal__input"
               placeholder="Contraseña"
-              autocomplete="current-password"\n              autocapitalize="none"\n              spellcheck="false"
+              autocomplete="current-password"
+              autocapitalize="none"
+              spellcheck="false"
               :disabled="loading"
             >
 

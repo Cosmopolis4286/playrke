@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const get = vi.fn()
 vi.mock('@js/plugins/axios', () => ({
-  default: { get: (...args: unknown[]) => get(...args) },
+  default: { get: (...args: unknown[]) => get(...args) }
 }))
 
 import { useGameRoomFilters } from './useGameRoomFilters'
@@ -17,7 +17,7 @@ describe('useGameRoomFilters', () => {
     const response = {
       rooms: [{ id: 'room-1' }],
       pagination: { current_page: 1, last_page: 1 },
-      kpis: {},
+      kpis: {}
     }
     get.mockResolvedValue({ data: response })
 
@@ -25,7 +25,7 @@ describe('useGameRoomFilters', () => {
     await filters.applyFilters()
 
     expect(get).toHaveBeenCalledWith('/bingo/game-rooms/filter-data', expect.objectContaining({
-      params: expect.objectContaining({ page: 1, per_page: 24 }),
+      params: expect.objectContaining({ page: 1, per_page: 24 })
     }))
     expect(onResult).toHaveBeenCalledWith(response.rooms, response.pagination, response.kpis)
     expect(filters.loading.value).toBe(false)
@@ -56,8 +56,8 @@ describe('useGameRoomFilters', () => {
       data: {
         rooms: [],
         pagination: { current_page: 1, last_page: 1 },
-        kpis: {},
-      },
+        kpis: {}
+      }
     })
     await pendingRequest
 

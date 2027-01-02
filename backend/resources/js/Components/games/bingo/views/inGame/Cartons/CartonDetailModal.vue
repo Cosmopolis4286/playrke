@@ -31,14 +31,39 @@ watch(() => props.selectedCard, (card) => {
 
 <template>
   <Transition name="ctn-modal">
-    <div v-if="selectedCard" class="ctn-modal-bg" @click.self="emit('close')" @keydown.escape.stop="emit('close')">
-      <div class="ctn-modal" ref="modalRef" role="dialog" aria-modal="true" :aria-label="`Detalle cartón ${selectedCard.serialNumber}`" tabindex="-1">
-        <button type="button" class="ctn-modal__x" aria-label="Cerrar detalle del cartón" @click="emit('close')"><i class="fas fa-times" aria-hidden="true" /></button>
+    <div
+      v-if="selectedCard"
+      class="ctn-modal-bg"
+      @click.self="emit('close')"
+      @keydown.escape.stop="emit('close')"
+    >
+      <div
+        ref="modalRef"
+        class="ctn-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`Detalle cartón ${selectedCard.serialNumber}`"
+        tabindex="-1"
+      >
+        <button
+          type="button"
+          class="ctn-modal__x"
+          aria-label="Cerrar detalle del cartón"
+          @click="emit('close')"
+        >
+          <i class="fas fa-times" aria-hidden="true" />
+        </button>
 
         <div class="ctn-modal__header">
-          <div v-if="isWinner" class="ctn-modal__tag ctn-modal__tag--win">🏆 BINGO</div>
-          <div v-else-if="isHot" class="ctn-modal__tag ctn-modal__tag--hot">🔥 CALIENTE</div>
-          <div class="ctn-modal__serial">{{ selectedCard.serialNumber }}</div>
+          <div v-if="isWinner" class="ctn-modal__tag ctn-modal__tag--win">
+            🏆 BINGO
+          </div>
+          <div v-else-if="isHot" class="ctn-modal__tag ctn-modal__tag--hot">
+            🔥 CALIENTE
+          </div>
+          <div class="ctn-modal__serial">
+            {{ selectedCard.serialNumber }}
+          </div>
           <div v-if="bingoPattern" class="ctn-modal__pattern">
             <i class="fas fa-th-large" /> {{ bingoPattern }}
           </div>
@@ -47,11 +72,21 @@ watch(() => props.selectedCard, (card) => {
         <!-- big card -->
         <div class="ctn-dcard">
           <div class="ctn-dcard__head" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
-            <span v-for="col in variantDef.columns" :key="col.label" class="ctn-head__l" :class="`ctn-head__l--col${col.colorIdx}`">{{ col.label }}</span>
+            <span
+              v-for="col in variantDef.columns"
+              :key="col.label"
+              class="ctn-head__l"
+              :class="`ctn-head__l--col${col.colorIdx}`"
+            >{{ col.label }}</span>
           </div>
           <div class="ctn-dcard__body" :style="{ gridTemplateColumns: `repeat(${variantDef.columns.length}, 1fr)` }">
             <template v-for="r in variantDef.numRows" :key="r">
-              <div v-for="col in variantDef.columns" :key="`d${col.label}${r}`" class="ctn-dcell" :class="cellCls(selectedCard, col.label, r)">
+              <div
+                v-for="col in variantDef.columns"
+                :key="`d${col.label}${r}`"
+                class="ctn-dcell"
+                :class="cellCls(selectedCard, col.label, r)"
+              >
                 <template v-if="isFreeCell(col, r)">
                   <span class="ctn-dfree">★</span>
                 </template>
@@ -86,7 +121,8 @@ watch(() => props.selectedCard, (card) => {
 
         <!-- Progress bar in modal -->
         <div class="ctn-modal__prog">
-          <div class="ctn-modal__prog-fill"
+          <div
+            class="ctn-modal__prog-fill"
             :class="{ 'ctn-prog__fill--hot': isHot, 'ctn-prog__fill--win': isWinner }"
             :style="{ width: `${pct}%` }"
           />

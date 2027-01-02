@@ -33,7 +33,12 @@ function openTopBuyers(): void {
 <template>
   <div class="rc__thumb">
     <div class="rc__stars" />
-    <img :src="BINGO_ROOM_IMG" alt="" class="rc__img" loading="lazy" />
+    <img
+      :src="BINGO_ROOM_IMG"
+      alt=""
+      class="rc__img"
+      loading="lazy"
+    >
     <div class="rc__img-veil" />
     <div class="rc__side-accent" />
 
@@ -85,9 +90,9 @@ function openTopBuyers(): void {
              mismo patrón circular que el candado de sala privada.
              stop-propagation evita disparar la navegación de compra de la card. -->
         <button
+          v-tooltip="'Ver el ranking de compradores de esta sala'"
           type="button"
           class="rc__rank-icon"
-          v-tooltip="'Ver el ranking de compradores de esta sala'"
           @click.stop="openTopBuyers"
         >
           <i class="fas fa-ranking-star" />

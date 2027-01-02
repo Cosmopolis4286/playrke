@@ -40,8 +40,8 @@ export function useGameRoomFilters(
             per_page: 24,
             date_from: filters.value.dateFrom ?? undefined,
             date_to: filters.value.dateTo ?? undefined,
-            variant: filters.value.variant ?? undefined,
-          },
+            variant: filters.value.variant ?? undefined
+          }
         }
       )
       if (token !== requestToken) return
@@ -84,6 +84,6 @@ export function useGameRoomFilters(
     page,
     applyFilters,
     resetFilters,
-    goToPage,
+    goToPage
   }
 }

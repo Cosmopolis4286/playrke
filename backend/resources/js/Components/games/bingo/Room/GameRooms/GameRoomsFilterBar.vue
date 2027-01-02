@@ -1,3 +1,4 @@
+<!-- eslint-disable vue/no-mutating-props -- `filters` es el objeto reactivo compartido con el padre (useGameRoomFilters); la barra lo edita por diseño y emite `apply` -->
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { GAME_VARIANT_LABELS } from '@js/modules/games/bingo/room/game-rooms/gameRoomUtils'
@@ -60,6 +61,7 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
 </script>
 
 <template>
+  <!-- eslint-disable vue/no-mutating-props -->
   <div class="grfb-bar flex w-full flex-wrap items-center justify-center gap-1.5">
     <!-- Toggle fecha: colapsado por defecto, evita ocupar 2 inputs siempre visibles -->
     <div ref="rootEl" class="relative">
@@ -77,7 +79,12 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
       </button>
 
       <div v-if="showDatePicker" class="grfb-date-popover">
-        <input v-model="filters.dateFrom" type="date" class="grfb-date__input" :disabled="loading" />
+        <input
+          v-model="filters.dateFrom"
+          type="date"
+          class="grfb-date__input"
+          :disabled="loading"
+        >
         <button
           type="button"
           class="grfb-date__toggle"
@@ -86,8 +93,20 @@ onUnmounted(() => document.removeEventListener('mousedown', handleClickOutside))
         >
           Rango
         </button>
-        <input v-if="showRange" v-model="filters.dateTo" type="date" class="grfb-date__input" :disabled="loading" />
-        <button type="button" class="grfb-apply" aria-label="Aplicar filtro de fecha" :disabled="loading || !filters.dateFrom" @click="applyDateFilter">
+        <input
+          v-if="showRange"
+          v-model="filters.dateTo"
+          type="date"
+          class="grfb-date__input"
+          :disabled="loading"
+        >
+        <button
+          type="button"
+          class="grfb-apply"
+          aria-label="Aplicar filtro de fecha"
+          :disabled="loading || !filters.dateFrom"
+          @click="applyDateFilter"
+        >
           <i class="fas fa-check" />
         </button>
       </div>

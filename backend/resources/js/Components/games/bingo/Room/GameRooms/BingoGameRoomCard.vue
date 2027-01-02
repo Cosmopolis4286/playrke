@@ -6,7 +6,7 @@ import {
   GAME_VARIANT_LABELS,
   isAccumulatedPrize,
   getTimerLevel,
-  formatOpenSince,
+  formatOpenSince
 } from '@js/modules/games/bingo/room/game-rooms/gameRoomUtils'
 import { getBingoVariantDef } from '@js/modules/games/bingo/utils/bingoVariants'
 import { useSellingFastIndicator } from '@js/composables/games/bingo/room/game-rooms/useSellingFastIndicator'
@@ -119,8 +119,8 @@ function handleClick(event: MouseEvent) {
     class="rc"
     :class="{
       'rc--active': isAvailable,
-      'rc--live':   isInProgress,
-      'rc--off':    !isAvailable && !isInProgress,
+      'rc--live': isInProgress,
+      'rc--off': !isAvailable && !isInProgress,
     }"
     :style="{ '--d': animDelay }"
     @click="handleClick"
@@ -136,7 +136,6 @@ function handleClick(event: MouseEvent) {
     />
 
     <div class="rc__inner">
-
       <!-- UX-02: etiqueta "Cerrada" cuando la sala no está activa ni en progreso -->
       <div v-if="!isAvailable && !isInProgress" class="rc__closed-label">
         <i class="fas fa-lock" /> Cerrada
@@ -155,7 +154,6 @@ function handleClick(event: MouseEvent) {
 
       <!-- ── Body ── -->
       <div class="rc__body">
-
         <!-- Metadata: variante · rondas · fecha, una sola línea compacta -->
         <div class="rc__meta">
           <span v-tooltip="variantLabel" class="rc__meta-item">{{ variantBalls }}B</span>
@@ -221,7 +219,6 @@ function handleClick(event: MouseEvent) {
           :max-players="maxPlayers"
           :min-players="minPlayers"
         />
-
       </div>
     </div>
 

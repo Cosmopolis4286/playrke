@@ -23,7 +23,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="ctn-bar" v-if="cartonsCount > 0 || totalDrawn > 0">
+  <div v-if="cartonsCount > 0 || totalDrawn > 0" class="ctn-bar">
     <div class="ctn-bar__left">
       <i class="fas fa-ticket-alt ctn-bar__icon" />
       <span class="ctn-bar__title">CARTONES</span>
@@ -35,13 +35,18 @@ defineEmits<{
         <i class="fas fa-hourglass-half" />{{ remainingChips }}
       </span>
       <Transition name="ctn-streak">
-        <span v-if="streak >= 2" class="ctn-bar__streak" :key="streak">
+        <span v-if="streak >= 2" :key="streak" class="ctn-bar__streak">
           <i class="fas fa-bolt" />{{ streak }}
         </span>
       </Transition>
     </div>
 
-    <div class="ctn-bar__filters" role="group" aria-label="Filtrar cartones" tabindex="0">
+    <div
+      class="ctn-bar__filters"
+      role="group"
+      aria-label="Filtrar cartones"
+      tabindex="0"
+    >
       <button
         v-for="f in visibleFilters"
         :key="f.value"
@@ -49,7 +54,7 @@ defineEmits<{
         class="ctn-fbtn"
         :aria-pressed="activeFilter === f.value"
         :class="{
-          'ctn-fbtn--active':  activeFilter === f.value,
+          'ctn-fbtn--active': activeFilter === f.value,
           'ctn-fbtn--new-hot': f.value === 'hot' && freshHotActive && activeFilter !== 'hot',
         }"
         @click="$emit('update:activeFilter', f.value)"
@@ -72,8 +77,28 @@ defineEmits<{
         >{{ col.label }}</span>
       </div>
       <div class="ctn-sizebar">
-        <button type="button" class="ctn-sz" :class="{ 'ctn-sz--on': cardSize === 'sm' }" :aria-pressed="cardSize === 'sm'" aria-label="Tamaño compacto" title="Compacto" @click="$emit('update:cardSize', 'sm')"><i class="fas fa-th" /></button>
-        <button type="button" class="ctn-sz" :class="{ 'ctn-sz--on': cardSize === 'md' }" :aria-pressed="cardSize === 'md'" aria-label="Tamaño normal" title="Normal" @click="$emit('update:cardSize', 'md')"><i class="fas fa-th-large" /></button>
+        <button
+          type="button"
+          class="ctn-sz"
+          :class="{ 'ctn-sz--on': cardSize === 'sm' }"
+          :aria-pressed="cardSize === 'sm'"
+          aria-label="Tamaño compacto"
+          title="Compacto"
+          @click="$emit('update:cardSize', 'sm')"
+        >
+          <i class="fas fa-th" />
+        </button>
+        <button
+          type="button"
+          class="ctn-sz"
+          :class="{ 'ctn-sz--on': cardSize === 'md' }"
+          :aria-pressed="cardSize === 'md'"
+          aria-label="Tamaño normal"
+          title="Normal"
+          @click="$emit('update:cardSize', 'md')"
+        >
+          <i class="fas fa-th-large" />
+        </button>
       </div>
     </div>
   </div>
