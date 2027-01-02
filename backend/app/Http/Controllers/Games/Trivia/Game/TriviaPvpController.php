@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\Games\Trivia\TriviaPvpMatchJob;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -87,11 +88,7 @@ final class TriviaPvpController extends Controller
             return response()->json(['success' => false, 'code' => $result['code'], 'message' => $result['message']], $result['code'] === 'disabled' ? 403 : 422);
         }
 
-        $args = [$data['currency_id'], (string) (float) $data['entry'], (int) $data['size']];
-        TriviaPvpMatchJob::dispatch(...$args);
-        foreach (self::RETRY_DELAYS as $seconds) {
-            TriviaPvpMatchJob::dispatch(...$args)->delay(now()->addSeconds($seconds));
-        }
+        $this->kickMatcher($data['currency_id'], (string) (float) $data['entry'], (int) $data['size']);
 
         return response()->json(['success' => true, 'status' => $queue->statusFor((string) $request->user()->id)]);
     }
@@ -127,5 +124,26 @@ final class TriviaPvpController extends Controller
         TriviaPvpMatchJob::dispatch('', '0', 0, $result['code']);
 
         return response()->json(['success' => true, 'status' => $queue->statusFor((string) $request->user()->id)]);
+    }
+
+    /**
+     * Pide intentar emparejar el bucket ahora y unas cuantas veces más mientras espera. Se ahoga por bucket: con muchos
+     * jugadores buscando lo mismo bastan unos pocos intentos por segundo (cada uno mira a todos los tickets abiertos),
+     * no uno por cada jugador que llega; el barrido por minuto cubre cualquier hueco.
+     */
+    private function kickMatcher(string $currencyId, string $entry, int $size) : void
+    {
+        $bucket = $currencyId . ':' . $entry . ':' . $size;
+        $args = [$currencyId, $entry, $size];
+
+        if (Cache::add('trivia:pvp:kick:' . $bucket, 1, 2)) {
+            TriviaPvpMatchJob::dispatch(...$args);
+        }
+
+        foreach (self::RETRY_DELAYS as $seconds) {
+            if (Cache::add('trivia:pvp:kick:' . $bucket . ':' . $seconds, 1, max(1, intdiv($seconds, 2)))) {
+                TriviaPvpMatchJob::dispatch(...$args)->delay(now()->addSeconds($seconds));
+            }
+        }
     }
 }

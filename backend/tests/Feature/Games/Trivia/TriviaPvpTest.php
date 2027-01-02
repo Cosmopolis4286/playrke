@@ -11,6 +11,8 @@ use App\Domains\Games\Trivia\Services\GameEngineService;
 use App\Domains\Games\Trivia\Services\TriviaPvpMatcher;
 use App\Domains\Games\Trivia\Services\TriviaPvpOptions;
 use App\Domains\Games\Trivia\Services\TriviaPvpQueue;
+use App\Domains\Games\Trivia\Services\TriviaPvpSettings;
+use App\Domains\Games\Trivia\Services\TriviaPvpTableService;
 use App\Domains\Wallet\Models\Wallet;
 use App\Models\BaseModel;
 use App\Models\Currency;
@@ -85,6 +87,21 @@ class TriviaPvpTest extends TestCase
         $this->assertTrue($room->settings['pvp_challenge']);
     }
 
+    public function test_a_claim_only_expires_from_when_it_was_claimed_not_from_when_the_ticket_was_created() : void
+    {
+        $a = $this->player(100);
+        $this->search($a);
+        // Un reto viejo (creado hace 5 minutos) que acaba de reclamarse: no debe liberarse mientras se arma su mesa.
+        $this->tickets()->update(['status' => 'matching', 'created_at' => now()->subMinutes(5), 'claimed_at' => now()]);
+
+        $this->assertSame(0, app(TriviaPvpQueue::class)->releaseStuckMatching());
+        $this->assertSame('matching', $this->tickets()->value('status'));
+
+        $this->tickets()->update(['claimed_at' => now()->subMinutes(5)]);
+        $this->assertSame(1, app(TriviaPvpQueue::class)->releaseStuckMatching());
+        $this->assertSame('searching', $this->tickets()->value('status'));
+    }
+
     public function test_a_player_who_can_no_longer_pay_fails_alone_and_the_others_keep_searching() : void
     {
         [$a, $broke] = [$this->player(100), $this->player(100)];
@@ -122,6 +139,31 @@ class TriviaPvpTest extends TestCase
         $this->assertEqualsWithDelta(95.0, $this->balance($players[2]), 0.001, 'quien no responde pierde su entrada');
         $this->assertEqualsWithDelta(100 - 5 + 9.45, $this->balance($players[0]), 0.001);
         $this->assertEqualsWithDelta(100 - 5 + 4.05, $this->balance($players[1]), 0.001);
+    }
+
+    public function test_a_table_left_half_done_is_refunded_or_adopted_by_the_sweep() : void
+    {
+        [$a, $b] = [$this->player(100), $this->player(100)];
+        $this->search($a);
+        $this->search($b);
+        app(TriviaPvpMatcher::class)->matchBucket((string) $this->usd->id, 5.0, 2);
+        $roomId = (string) $this->tickets()->value('room_id');
+        $gameId = (string) $this->tickets()->value('game_id');
+        $this->assertSame(95.0, $this->balance($a));
+
+        // La partida sí empezó pero el proceso murió antes de marcar los tickets: se adoptan como emparejados.
+        $this->tickets()->update(['status' => 'matching', 'game_id' => null, 'matched_at' => null, 'claimed_at' => now()->subMinutes(10)]);
+        $this->assertSame(1, app(TriviaPvpTableService::class)->recoverStuck());
+        $this->assertSame(['matched'], $this->tickets()->pluck('status')->unique()->values()->all());
+        $this->assertSame($gameId, (string) $this->tickets()->value('game_id'));
+
+        // La sala quedó sin empezar con las entradas cobradas: se cancela, se reembolsa y los tickets fallan.
+        TriviaRoom::whereKey($roomId)->update(['status' => 'waiting']);
+        $this->tickets()->update(['status' => 'matching', 'game_id' => null, 'claimed_at' => now()->subMinutes(10)]);
+        $this->assertSame(1, app(TriviaPvpTableService::class)->recoverStuck());
+        $this->assertSame(['failed'], $this->tickets()->pluck('status')->unique()->values()->all());
+        $this->assertSame(100.0, $this->balance($a));
+        $this->assertSame(100.0, $this->balance($b));
     }
 
     public function test_a_table_of_three_pays_two_places_by_the_configured_split() : void
@@ -165,6 +207,24 @@ class TriviaPvpTest extends TestCase
         $queue->joinChallenge((string) $friend->id, $created['code'], null, null);
         $queue->cancel((string) $host->id); // el creador sí
         $this->assertSame(0, $this->tickets()->where('status', 'searching')->count());
+    }
+
+    public function test_changing_the_money_terms_expires_the_open_searches_but_not_cosmetic_changes() : void
+    {
+        $a = $this->player(100);
+        $this->search($a);
+        $settings = app(TriviaPvpSettings::class);
+        $base = ['enabled' => true, 'legal_confirmed' => true, 'rake_percent' => 10, 'sizes' => [2, 3, 10], 'entries' => ['USD' => [5, 10]], 'payouts' => ['2' => [100], '3' => [70, 30], '10' => [100]], 'questions' => 7, 'seconds_per_question' => 15];
+
+        $settings->save($base, '1'); // mismas condiciones que la configuración: la búsqueda sigue abierta
+        $this->assertSame('searching', $this->tickets()->value('status'));
+
+        $settings->save(['questions' => 9] + $base, '1'); // preguntas por partida no cambian lo que se paga
+        $this->assertSame('searching', $this->tickets()->value('status'));
+
+        $settings->save(['rake_percent' => 20] + $base, '1'); // la comisión sí: quien buscó aceptó otra
+        $this->assertSame('expired', $this->tickets()->value('status'));
+        $this->assertSame(100.0, $this->balance($a));
     }
 
     public function test_far_ratings_wait_for_the_window_to_widen() : void
@@ -228,6 +288,25 @@ class TriviaPvpTest extends TestCase
 
         config(['trivia.pvp.enabled' => false]);
         $this->assertSame('disabled', $queue->enqueue((string) $user->id, $cid, 5.0, 2, null, null)['code']);
+    }
+
+    public function test_repeated_searches_in_one_bucket_do_not_flood_the_queue_with_match_jobs() : void
+    {
+        $role = Role::where('name', 'player')->where('guard_name', 'web')->first();
+        if (! $role) {
+            $role = new Role(['name' => 'player', 'guard_name' => 'web', 'prefix' => 'PLAYER', 'type' => 'web', 'status' => true]);
+            $role->id = (string) BaseModel::generateSnowflakeId();
+            $role->save();
+        }
+        $cid = (string) $this->usd->id;
+        foreach (range(1, 5) as $i) {
+            $p = $this->player(100);
+            $p->assignRole('player');
+            $this->actingAs($p)->postJson('/trivia-game/pvp/queue', ['currency_id' => $cid, 'entry' => 5, 'size' => 10])->assertOk();
+        }
+
+        // 5 jugadores en el mismo bucket: los intentos de emparejar se comparten (1 inmediato + 4 diferidos), no 25.
+        Queue::assertPushed(\App\Jobs\Games\Trivia\TriviaPvpMatchJob::class, 5);
     }
 
     public function test_the_challenge_endpoints_create_join_and_report_progress() : void

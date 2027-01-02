@@ -89,6 +89,7 @@ final class TriviaPvpSettings
         $this->db()->table('trivia_pvp_settings')->where('key', 'pvp')->delete();
         $this->record($userId, $before, $this->defaults());
         Cache::forget(self::CACHE_KEY);
+        $this->expireSearchesIfTermsChanged($before, $this->defaults());
     }
 
     /**
@@ -126,6 +127,7 @@ final class TriviaPvpSettings
             $this->record($userId, $current, $clean);
         });
         Cache::forget(self::CACHE_KEY);
+        $this->expireSearchesIfTermsChanged($current, $clean);
 
         Log::info('[TriviaPvp] Configuración cambiada', ['user_id' => $userId, 'enabled' => $clean['enabled'], 'rake_percent' => $clean['rake_percent']]);
 
@@ -135,6 +137,26 @@ final class TriviaPvpSettings
     private function db() : \Illuminate\Database\Connection
     {
         return DB::connection('pgsql_trivia');
+    }
+
+    /**
+     * El jugador que busca aceptó las condiciones que vio (comisión, premio, mesas y entradas). Si el administrador las
+     * cambia o apaga el PvP, las búsquedas abiertas vencen para que nadie pague con condiciones distintas a las que
+     * aceptó. No hay dinero en juego en ellas (se cobra al emparejar); las mesas ya reclamadas siguen con lo que se creó.
+     *
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     */
+    private function expireSearchesIfTermsChanged(array $before, array $after) : void
+    {
+        $terms = ['enabled', 'rake_percent', 'sizes', 'entries', 'payouts'];
+        foreach ($terms as $key) {
+            if (($before[$key] ?? null) != ($after[$key] ?? null)) {
+                $this->db()->table('trivia_pvp_tickets')->where('status', 'searching')->update(['status' => 'expired', 'closed_at' => now()]);
+
+                return;
+            }
+        }
     }
 
     /** Las claves de reparto llegan como texto ("2") o número: se unifican como texto. @param array<int|string, mixed> $payouts */
