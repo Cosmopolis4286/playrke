@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Domains\Games\Trivia\Services\TriviaPvpMatcher;
 use App\Domains\Games\Trivia\Services\TriviaPvpQueue;
+use App\Domains\Games\Trivia\Services\TriviaPvpTableService;
 use App\Services\Commands\CommandService;
 use Illuminate\Console\Command;
 use Throwable;
@@ -17,11 +18,12 @@ class TriviaPvpSweepCommand extends Command
     protected $description = 'Trivia PvP: vence búsquedas, arma mesas pendientes y limpia tickets antiguos';
     protected $signature = 'trivia:pvp-sweep';
 
-    public function handle(TriviaPvpQueue $queue, TriviaPvpMatcher $matcher) : void
+    public function handle(TriviaPvpQueue $queue, TriviaPvpMatcher $matcher, TriviaPvpTableService $tables) : void
     {
         $status = 'SUCCESS';
 
         try {
+            $recovered = $tables->recoverStuck();
             $released = $queue->releaseStuckMatching();
             $expired = $queue->expireStale();
             $tables = 0;
@@ -35,7 +37,7 @@ class TriviaPvpSweepCommand extends Command
             }
 
             $pruned = (int) now()->format('i') === 0 ? $queue->prune() : 0;
-            $output = "Trivia PvP: {$tables} mesas armadas, {$expired} búsquedas vencidas, {$released} liberadas, {$pruned} tickets borrados.";
+            $output = "Trivia PvP: {$tables} mesas armadas, {$expired} búsquedas vencidas, {$released} liberadas, {$recovered} mesas rescatadas, {$pruned} tickets borrados.";
         } catch (Throwable $e) {
             $status = 'ERROR';
             $output = 'Error al ejecutar la tarea: ' . $e->getMessage();
