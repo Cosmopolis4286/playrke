@@ -33,7 +33,7 @@
     <link rel="stylesheet" href="{{ asset('css/animate.min.css') }}">
 
     {{-- Estilos compilados (Vite) --}}
-    @vite(['resources/css/global/styles.css', 'resources/css/global/loader.css'])
+    @vite(['resources/css/global/styles.css', 'resources/css/global/mobile.css', 'resources/css/global/loader.css'])
 
     {{-- Estilos específicos por vista --}}
     {{ $slot }}
