@@ -107,7 +107,7 @@ function medal(position: number | null): string {
     </p>
     <button
       type="button"
-      class="self-end rounded-lg border border-white/20 px-3 py-1 text-sm"
+      class="self-end rounded-lg border border-white/20 px-3 py-2 text-sm sm:py-1"
       :aria-pressed="sounds.enabled.value"
       :aria-label="sounds.enabled.value ? t('sound.on') : t('sound.off')"
       @click="sounds.toggle"
@@ -150,7 +150,7 @@ function medal(position: number | null): string {
           <button
             v-if="g.room.value?.is_host && s.user_id !== userId"
             type="button"
-            class="rounded-full bg-red-600/80 px-2 text-sm font-bold leading-6 text-white"
+            class="flex h-8 w-8 items-center justify-center rounded-full bg-red-600/80 text-sm font-bold leading-none text-white"
             :aria-label="t('play.kick', { name: s.name })"
             :title="t('play.kick', { name: s.name })"
             @click="g.kick(s.user_id)"

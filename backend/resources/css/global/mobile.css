@@ -1,0 +1,40 @@
+/*
+ * Ajustes solo para pantallas pequeñas (<768 px). El escritorio no cambia.
+ *
+ * 1) Campos de formulario a 16 px: Safari en iPhone hace zoom automático al enfocar un campo con menos de 16 px y la
+ *    página queda ampliada y desplazada. Lleva !important porque hay una utilidad `.text-sm` con
+ *    !important en otra hoja y, sin él, los campos de Trivia (`text-sm`) se quedaban en 14 px.
+ * 2) Zona táctil de enlaces y botones pequeños: se agranda el área que responde al dedo (no el dibujo) con un
+ *    pseudo-elemento, para no mover el diseño de la barra, el pie ni el menú lateral.
+ */
+@media (max-width: 767.98px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .footer-link,
+  .sidebar-favorite-toggle,
+  .sidebar-user-footer__info,
+  .nb-brand,
+  .nb-wallet-pill,
+  .avatar-btn,
+  .wb__action,
+  .ksp-link {
+    position: relative;
+  }
+
+  .footer-link::after,
+  .sidebar-favorite-toggle::after,
+  .sidebar-user-footer__info::after,
+  .nb-brand::after,
+  .nb-wallet-pill::after,
+  .avatar-btn::after,
+  .wb__action::after,
+  .ksp-link::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+}

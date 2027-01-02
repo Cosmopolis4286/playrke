@@ -21,6 +21,7 @@ const obfuscatorPlugin = obfuscatorPluginRaw as unknown as (options: {
 // ---------------------------------------------
 const cssFiles = [
   'resources/css/global/styles.css',
+  'resources/css/global/mobile.css',
   'resources/css/global/loader.css'
 ]
 

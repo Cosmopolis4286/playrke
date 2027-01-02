@@ -217,7 +217,7 @@ async function create(): Promise<void> {
           autocomplete="off"
           :placeholder="t('lobby.search')"
           :class="INPUT"
-          class="min-w-0 flex-1"
+          class="min-w-0 basis-full sm:flex-1 sm:basis-0"
         >
         <template v-if="locales.length > 1">
           <label for="stop-filter-locale" class="sr-only">{{ t('lobby.language') }}</label>
@@ -225,7 +225,7 @@ async function create(): Promise<void> {
             id="stop-filter-locale"
             v-model="filterLocale"
             :class="INPUT"
-            class="w-auto"
+            class="w-full sm:w-auto"
           >
             <option value="">
               {{ t('lobby.allLanguages') }}
